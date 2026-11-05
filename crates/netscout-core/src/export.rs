@@ -99,10 +99,11 @@ fn cells(host: &ExportHost<'_>) -> [String; 11] {
         record.hostname.clone().unwrap_or_default(),
         host.label.unwrap_or_default().to_owned(),
         record.mac.map(|mac| mac.to_string()).unwrap_or_default(),
-        match (&record.vendor, record.randomized_mac) {
-            (Some(vendor), _) => vendor.clone(),
-            (None, true) => "MAC aléatoire".to_owned(),
-            (None, false) => String::new(),
+        match (&record.vendor, record.mac, record.randomized_mac) {
+            (Some(vendor), _, _) => vendor.clone(),
+            (None, Some(_), true) => "Inconnu (MAC aléatoire)".to_owned(),
+            (None, Some(_), false) => "Inconnu".to_owned(),
+            (None, None, _) => String::new(),
         },
         record
             .rtt_ms

@@ -4,7 +4,7 @@
 
 Name:           netscout
 Version:        0.1.0
-Release:        1%{?dist}
+Release:        2%{?dist}
 Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
 Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
 
@@ -99,5 +99,8 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
+* Thu Nov 05 2026 NetScout <netscout@localhost> - 0.1.0-2
+- Icône de fenêtre (identifiant d'application), logo redessiné, fabricant « Inconnu »
+
 * Thu Nov 05 2026 NetScout <netscout@localhost> - 0.1.0-1
 - Première version

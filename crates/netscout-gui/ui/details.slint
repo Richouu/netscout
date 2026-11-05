@@ -19,6 +19,7 @@ component InfoLine inherits HorizontalLayout {
     in property <string> value;
 
     spacing: 8px;
+    vertical-stretch: 0;
 
     Secondary {
         width: 110px;
@@ -109,6 +110,8 @@ export component DetailsPanel inherits Rectangle {
                 padding-right: 16px;
                 padding-bottom: 16px;
                 spacing: 10px;
+                // Un texte sur plusieurs lignes ne doit pas écarter les autres.
+                alignment: start;
 
                 InfoLine {
                     label: @tr("Adresse IP");
@@ -120,9 +123,9 @@ export component DetailsPanel inherits Rectangle {
                     value: root.details.row.mac;
                 }
 
-                if Labels.vendor(root.details.row) != "": InfoLine {
+                if Labels.vendor-detail(root.details.row) != "": InfoLine {
                     label: @tr("Fabricant");
-                    value: Labels.vendor(root.details.row);
+                    value: Labels.vendor-detail(root.details.row);
                 }
 
                 if root.details.workgroup != "": InfoLine {

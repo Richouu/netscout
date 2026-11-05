@@ -175,7 +175,19 @@ export global Labels {
         return @tr("NetBIOS");
     }
 
+    /// Fabricant pour le tableau : « Inconnu » quand la MAC est connue mais absente de la base.
     public pure function vendor(host: HostRow) -> string {
-        return host.randomized-mac ? @tr("MAC aléatoire") : host.vendor;
+        if host.vendor != "" {
+            return host.vendor;
+        }
+        return host.mac != "" ? @tr("Inconnu") : "";
+    }
+
+    /// Fabricant pour le panneau de détails, avec la raison probable quand il est inconnu.
+    public pure function vendor-detail(host: HostRow) -> string {
+        if host.vendor == "" && host.randomized-mac {
+            return @tr("Inconnu (adresse MAC aléatoire, courante sur les téléphones et les PC récents)");
+        }
+        return Labels.vendor(host);
     }
 }

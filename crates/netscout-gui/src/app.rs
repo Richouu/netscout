@@ -81,10 +81,12 @@ impl UiState {
 
 impl App {
     pub fn new() -> Result<Self> {
+        let window = AppWindow::new().context("impossible de créer la fenêtre")?;
+        // Après la création de la fenêtre (Slint n'a pas de plateforme avant) mais avant son
+        // affichage : KWin relie la fenêtre à son .desktop, donc à son icône, par cet identifiant.
         if let Err(error) = slint::set_xdg_app_id(APP_ID) {
             tracing::warn!(%error, "identifiant d'application non défini");
         }
-        let window = AppWindow::new().context("impossible de créer la fenêtre")?;
         let runtime = Runtime::new().context("impossible de démarrer le runtime tokio")?;
         let (ui_tx, ui_rx) = mpsc::unbounded_channel();
         let cancel = Rc::new(RefCell::new(None));

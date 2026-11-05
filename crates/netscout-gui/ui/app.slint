@@ -109,6 +109,8 @@ export component AppWindow inherits Window {
     }
 
     title: @tr("NetScout");
+    // Sous Wayland, l'icône vient du .desktop via l'identifiant d'application ; celle-ci sert à X11.
+    icon: @image-url("../../../packaging/org.netscout.NetScout.svg");
     preferred-width: 1360px;
     preferred-height: 760px;
     min-width: 1040px;

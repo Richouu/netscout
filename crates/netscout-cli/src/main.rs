@@ -260,10 +260,11 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
         let rtt = host
             .rtt_ms
             .map_or_else(|| "-".to_owned(), |rtt| format!("{rtt:.1} ms"));
-        let vendor = match (&host.vendor, host.randomized_mac) {
-            (Some(vendor), _) => vendor.as_str(),
-            (None, true) => "MAC aléatoire",
-            (None, false) => "-",
+        let vendor = match (&host.vendor, host.mac, host.randomized_mac) {
+            (Some(vendor), _, _) => vendor.as_str(),
+            (None, Some(_), true) => "Inconnu (MAC aléatoire)",
+            (None, Some(_), false) => "Inconnu",
+            (None, None, _) => "-",
         };
         let name = host
             .hostname
