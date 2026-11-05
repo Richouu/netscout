@@ -1,0 +1,20 @@
+[package]
+name = "netscout-cli"
+description = "Scanner réseau NetScout en ligne de commande"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+netscout-core = { path = "../netscout-core" }
+serde_json = "1"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "signal", "sync"] }
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

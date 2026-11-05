@@ -1,0 +1,31 @@
+[package]
+name = "netscout-gui"
+description = "Interface graphique de NetScout"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+name = "netscout_gui"
+path = "src/lib.rs"
+
+[[bin]]
+name = "netscout"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1"
+netscout-core = { version = "0.1.0", path = "../netscout-core" }
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "accessibility"] }
+tokio = { version = "1.54", features = ["rt-multi-thread", "sync", "time", "macros", "fs"] }
+tokio-util = "0.7"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[build-dependencies]
+slint-build = "1.18"

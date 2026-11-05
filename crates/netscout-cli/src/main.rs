@@ -1,0 +1,360 @@
+//! Scanner réseau NetScout en ligne de commande.
+
+use std::collections::BTreeMap;
+use std::io::{IsTerminal, Write};
+use std::net::Ipv4Addr;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail};
+use clap::Parser;
+use netscout_core::arp::{self, ArpStatus, HelperSweeper};
+use netscout_core::host::{Detection, HostRecord, HostStatus};
+use netscout_core::iface::{self, NetInterface};
+use netscout_core::inspect::SystemInspector;
+use netscout_core::neighbor::NetlinkNeighbors;
+use netscout_core::oui::OuiDb;
+use netscout_core::probe::SystemProber;
+use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
+use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
+use netscout_core::services;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tracing_subscriber::EnvFilter;
+
+/// Code de sortie conventionnel d'un programme interrompu par Ctrl+C.
+const EXIT_INTERRUPTED: u8 = 130;
+
+#[derive(Parser)]
+#[command(version, about = "Scanne un réseau local sans privilège root")]
+struct Args {
+    /// Plages à scanner : 192.168.1.0/24, 192.168.1.1-254, IP isolées, séparées par des virgules.
+    /// Par défaut : le réseau de l'interface active.
+    ranges: Vec<String>,
+
+    /// Résultat au format JSON sur la sortie standard
+    #[arg(long)]
+    json: bool,
+
+    /// Délai de chaque sonde, en millisecondes
+    #[arg(long, default_value_t = scanner::DEFAULT_TIMEOUT.as_millis() as u64)]
+    timeout_ms: u64,
+
+    /// Hôtes sondés et connexions TCP simultanés
+    #[arg(long, default_value_t = scanner::DEFAULT_CONCURRENCY)]
+    concurrency: usize,
+
+    /// Ports du repli TCP, séparés par des virgules
+    #[arg(long, value_delimiter = ',')]
+    ports: Option<Vec<u16>>,
+
+    /// Ports testés pour détecter les services, séparés par des virgules
+    #[arg(long, value_delimiter = ',', conflicts_with = "no_services")]
+    services: Option<Vec<u16>>,
+
+    /// Ne cherche pas les services ouverts
+    #[arg(long)]
+    no_services: bool,
+
+    /// Ne cherche pas les noms d'hôte (DNS inverse, mDNS, NetBIOS)
+    #[arg(long)]
+    no_names: bool,
+
+    /// N'utilise pas le balayage ARP, même si netscout-arp-helper a le privilège nécessaire
+    #[arg(long)]
+    no_arp: bool,
+
+    /// Désactive le ping ICMP : sondes TCP et table des voisins uniquement
+    #[arg(long)]
+    no_icmp: bool,
+
+    /// Inclut aussi les hôtes hors ligne dans le résultat
+    #[arg(long)]
+    all: bool,
+
+    /// Lance le scan même au-delà de 65 536 adresses
+    #[arg(long)]
+    yes: bool,
+
+    /// Liste les interfaces réseau au lieu de scanner
+    #[arg(long)]
+    interfaces: bool,
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("Erreur : {error:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> Result<ExitCode> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")),
+        )
+        .with_writer(std::io::stderr)
+        .init();
+
+    let args = Args::parse();
+    let interfaces = iface::list_interfaces();
+    if args.interfaces {
+        print_interfaces(&interfaces, args.json)?;
+        if !args.json {
+            println!("\n{}", arp::detect().await.describe());
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    let targets = resolve_targets(&args, &interfaces)?;
+    if targets.len() > LARGE_SCAN_THRESHOLD && !args.yes {
+        bail!(
+            "{} adresses à scanner, cela peut être très long. Ajoutez --yes pour confirmer.",
+            targets.len()
+        );
+    }
+
+    let mut config = ScanConfig::new(targets);
+    config.timeout = Duration::from_millis(args.timeout_ms);
+    config.concurrency = args.concurrency;
+    config.interfaces = interfaces.clone();
+    config.resolve_names = !args.no_names;
+    if args.no_services {
+        config.service_ports.clear();
+    } else if let Some(ports) = &args.services {
+        config.service_ports.clone_from(ports);
+    }
+    if args.no_icmp {
+        config.icmp_attempts = 0;
+    }
+    if let Some(ports) = &args.ports {
+        config.tcp_ports.clone_from(ports);
+    }
+
+    let prober = Arc::new(SystemProber::new());
+    let inspector = Arc::new(SystemInspector::new(&interfaces));
+    // Repli silencieux : sans helper privilégié, le scan se fait sans ARP.
+    let arp = if args.no_arp {
+        None
+    } else {
+        match arp::detect().await {
+            ArpStatus::Ready(path) => Some(HelperSweeper::new(path)),
+            status => {
+                tracing::info!(status = %status.describe(), "mode ARP indisponible");
+                None
+            }
+        }
+    };
+    if !prober.icmp_available() && !args.no_icmp {
+        eprintln!(
+            "Ping ICMP indisponible (voir net.ipv4.ping_group_range) : sondes TCP uniquement."
+        );
+    }
+
+    let cancel = CancellationToken::new();
+    tokio::spawn({
+        let cancel = cancel.clone();
+        async move {
+            if tokio::signal::ctrl_c().await.is_ok() {
+                cancel.cancel();
+            }
+        }
+    });
+
+    let (events_tx, events) = mpsc::channel(256);
+    let scan = tokio::spawn(scanner::run_scan(
+        config,
+        prober,
+        inspector,
+        LinkLayer {
+            neighbors: NetlinkNeighbors,
+            arp,
+        },
+        Arc::new(OuiDb::load_default()),
+        events_tx,
+        cancel,
+    ));
+    let hosts = collect_hosts(events, args.all).await;
+    let summary = scan.await.context("arrêt anormal du scan")??;
+
+    if !summary.neighbors_available {
+        eprintln!("Table des voisins illisible : adresses MAC non disponibles.");
+    }
+    if args.json {
+        print_json(&hosts, &summary)?;
+    } else {
+        print_table(&hosts, &summary)?;
+    }
+    Ok(if summary.cancelled {
+        ExitCode::from(EXIT_INTERRUPTED)
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn resolve_targets(args: &Args, interfaces: &[NetInterface]) -> Result<TargetSet> {
+    if !args.ranges.is_empty() {
+        return Ok(TargetSet::parse(&args.ranges.join(","))?);
+    }
+    let network = iface::pick_active(interfaces)
+        .and_then(NetInterface::suggested_network)
+        .context("Aucune interface active : indiquez une plage à scanner.")?;
+    eprintln!("Réseau détecté : {network}");
+    Ok(TargetSet::from_network(network))
+}
+
+/// Reçoit les événements jusqu'à la fin du scan. La progression ne s'affiche que sur un terminal.
+async fn collect_hosts(
+    mut events: mpsc::Receiver<ScanEvent>,
+    keep_offline: bool,
+) -> BTreeMap<Ipv4Addr, HostRecord> {
+    let show_progress = std::io::stderr().is_terminal();
+    let mut hosts = BTreeMap::new();
+    while let Some(event) = events.recv().await {
+        match event {
+            ScanEvent::Host(record) => {
+                if keep_offline || record.status == HostStatus::Online {
+                    hosts.insert(record.ip, record);
+                }
+            }
+            ScanEvent::Progress { done, total } if show_progress => {
+                eprint!("\r{done}/{total} adresses, {} hôtes affichés", hosts.len());
+                let _ = std::io::stderr().flush();
+            }
+            ScanEvent::Progress { .. } => {}
+        }
+    }
+    if show_progress {
+        eprintln!();
+    }
+    hosts
+}
+
+fn print_json(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) -> Result<()> {
+    let hosts: Vec<_> = hosts.values().collect();
+    let document = serde_json::json!({ "summary": summary, "hosts": hosts });
+    println!("{}", serde_json::to_string_pretty(&document)?);
+    Ok(())
+}
+
+fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) -> Result<()> {
+    let mut out = std::io::stdout().lock();
+    writeln!(
+        out,
+        "{:<10} {:<16} {:<24} {:<18} {:<10} {:<16} {:<20} FABRICANT",
+        "STATUT", "IP", "NOM", "MAC", "TEMPS", "DÉTECTION", "SERVICES"
+    )?;
+    for host in hosts.values() {
+        let status = match host.status {
+            HostStatus::Online => "en ligne",
+            HostStatus::Offline => "hors ligne",
+        };
+        let mac = host
+            .mac
+            .map_or_else(|| "-".to_owned(), |mac| mac.to_string());
+        let rtt = host
+            .rtt_ms
+            .map_or_else(|| "-".to_owned(), |rtt| format!("{rtt:.1} ms"));
+        let vendor = match (&host.vendor, host.randomized_mac) {
+            (Some(vendor), _) => vendor.as_str(),
+            (None, true) => "MAC aléatoire",
+            (None, false) => "-",
+        };
+        let name = host
+            .hostname
+            .as_deref()
+            .map_or_else(|| "-".to_owned(), |name| fit(name, 24));
+        let services = match services::summary(&host.services) {
+            summary if summary.is_empty() => "-".to_owned(),
+            summary => summary,
+        };
+        writeln!(
+            out,
+            "{status:<10} {:<16} {name:<24} {mac:<18} {rtt:<10} {:<16} {services:<20} {vendor}",
+            host.ip.to_string(),
+            detection_label(host.detection),
+        )?;
+    }
+    writeln!(
+        out,
+        "\n{} en ligne, {}/{} adresses sondées en {:.1} s{}",
+        summary.online,
+        summary.probed,
+        summary.total,
+        summary.duration_ms as f64 / 1000.0,
+        if summary.cancelled {
+            " (interrompu)"
+        } else {
+            ""
+        },
+    )?;
+    Ok(())
+}
+
+/// Coupe un texte trop long pour sa colonne, en le signalant par « … ».
+fn fit(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_owned();
+    }
+    let mut cut: String = text.chars().take(width.saturating_sub(1)).collect();
+    cut.push('…');
+    cut
+}
+
+fn detection_label(detection: Option<Detection>) -> String {
+    match detection {
+        Some(Detection::Icmp) => "ICMP".to_owned(),
+        Some(Detection::Tcp { port, open: true }) => format!("TCP {port}"),
+        Some(Detection::Tcp { port, open: false }) => format!("TCP {port} refusé"),
+        Some(Detection::Neighbor) => "ARP seul".to_owned(),
+        Some(Detection::Arp) => "ARP".to_owned(),
+        None => "-".to_owned(),
+    }
+}
+
+fn print_interfaces(interfaces: &[NetInterface], json: bool) -> Result<()> {
+    if json {
+        println!("{}", serde_json::to_string_pretty(interfaces)?);
+        return Ok(());
+    }
+    let active = iface::pick_active(interfaces).map(|interface| interface.index);
+    for interface in interfaces {
+        let networks: Vec<_> = interface.networks.iter().map(ToString::to_string).collect();
+        println!(
+            "{} {:<12} {:<9} {:<5} {:<18} passerelle {:<16} {}",
+            if active == Some(interface.index) {
+                "*"
+            } else {
+                " "
+            },
+            interface.name,
+            format!("{:?}", interface.kind).to_lowercase(),
+            if interface.is_up { "actif" } else { "—" },
+            interface
+                .mac
+                .map_or_else(|| "-".to_owned(), |mac| mac.to_string()),
+            interface
+                .gateway
+                .map_or_else(|| "-".to_owned(), |gateway| gateway.to_string()),
+            networks.join(", "),
+        );
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fit_truncates_long_names() {
+        assert_eq!(fit("nas.lan", 24), "nas.lan");
+        assert_eq!(fit("abcdef", 4), "abc…");
+        assert_eq!(fit("éèàù", 4), "éèàù");
+    }
+}

@@ -1,0 +1,318 @@
+// Dialogues superposés à la fenêtre : historique des scans et réglages.
+
+import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { HistoryEntry, SettingsForm } from "types.slint";
+
+/// Fond assombri et carte centrée ; un clic hors de la carte ferme le dialogue.
+component Overlay inherits Rectangle {
+    in property <length> card-width: 560px;
+    in property <length> card-height: 480px;
+    in property <string> title;
+
+    callback close();
+
+    background: #00000080;
+
+    TouchArea {
+        clicked => {
+            root.close();
+        }
+    }
+
+    card := Rectangle {
+        width: min(root.card-width, root.width - 32px);
+        height: min(root.card-height, root.height - 32px);
+        border-radius: 8px;
+        background: Palette.background;
+        border-width: 1px;
+        border-color: Palette.border;
+
+        // Absorbe les clics pour qu'ils ne ferment pas le dialogue.
+        TouchArea { }
+
+        VerticalLayout {
+            padding: 20px;
+            spacing: 12px;
+
+            Text {
+                color: Palette.foreground;
+                font-size: 18px;
+                font-weight: 600;
+                text: root.title;
+            }
+
+            @children
+        }
+    }
+}
+
+export component HistoryDialog inherits Overlay {
+    in property <[HistoryEntry]> entries;
+
+    callback open(string);
+    callback clear();
+
+    title: @tr("Historique des scans");
+    card-width: 620px;
+    card-height: 520px;
+
+    if root.entries.length == 0: Text {
+        vertical-stretch: 1;
+        color: Palette.foreground;
+        opacity: 0.7;
+        text: @tr("Aucun scan enregistré pour l'instant.");
+    }
+
+    if root.entries.length > 0: ListView {
+        vertical-stretch: 1;
+
+        for entry in root.entries: HorizontalLayout {
+            padding-top: 6px;
+            padding-bottom: 6px;
+            spacing: 12px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+
+                Text {
+                    color: Palette.foreground;
+                    font-weight: 600;
+                    text: entry.date;
+                }
+
+                Text {
+                    color: Palette.foreground;
+                    opacity: 0.7;
+                    overflow: elide;
+                    text: entry.cancelled ? @tr("{0} — {1} en ligne (interrompu)", entry.range, entry.online) : @tr("{0} — {1} en ligne", entry.range, entry.online);
+                }
+            }
+
+            Button {
+                text: @tr("Afficher");
+                clicked => {
+                    root.open(entry.id);
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        Button {
+            text: @tr("Effacer l'historique");
+            enabled: root.entries.length > 0;
+            clicked => {
+                root.clear();
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        Button {
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}
+
+component Field inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> hint;
+    in-out property <string> value;
+
+    spacing: 12px;
+
+    Text {
+        width: 200px;
+        color: Palette.foreground;
+        vertical-alignment: center;
+        wrap: word-wrap;
+        text: root.label;
+    }
+
+    LineEdit {
+        horizontal-stretch: 1;
+        placeholder-text: root.hint;
+        text <=> root.value;
+    }
+}
+
+export component SettingsDialog inherits Overlay {
+    in-out property <SettingsForm> form;
+    in property <string> error;
+    /// État du mode ARP sur cette machine, et la commande qui l'active s'il manque le privilège.
+    in property <string> arp-status;
+    in property <string> arp-command;
+
+    callback save();
+    callback copy(string);
+
+    title: @tr("Réglages");
+    card-width: 640px;
+    card-height: 640px;
+
+    ScrollView {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            spacing: 10px;
+            padding-right: 12px;
+
+            Text {
+                color: Palette.foreground;
+                font-weight: 600;
+                text: @tr("Scan");
+            }
+
+            Field {
+                label: @tr("Délai par sonde (ms)");
+                value <=> root.form.timeout-ms;
+            }
+
+            Field {
+                label: @tr("Sondes simultanées");
+                value <=> root.form.concurrency;
+            }
+
+            Field {
+                label: @tr("Pings par hôte (0 : TCP seul)");
+                value <=> root.form.icmp-attempts;
+            }
+
+            Field {
+                label: @tr("Ports du repli TCP");
+                hint: "22, 80, 443";
+                value <=> root.form.tcp-ports;
+            }
+
+            Field {
+                label: @tr("Ports des services");
+                hint: @tr("vide : ne pas chercher");
+                value <=> root.form.service-ports;
+            }
+
+            CheckBox {
+                text: @tr("Chercher les noms (DNS, mDNS, NetBIOS)");
+                checked <=> root.form.resolve-names;
+            }
+
+            CheckBox {
+                text: @tr("Balayage ARP quand il est disponible");
+                checked <=> root.form.arp;
+            }
+
+            Text {
+                color: Palette.foreground;
+                opacity: 0.7;
+                // Le chemin du helper n'a pas d'espace : on coupe où il faut.
+                wrap: char-wrap;
+                text: root.arp-status;
+            }
+
+            if root.arp-command != "": HorizontalLayout {
+                alignment: start;
+
+                Button {
+                    text: @tr("Copier la commande setcap");
+                    clicked => {
+                        root.copy(root.arp-command);
+                    }
+                }
+            }
+
+            Text {
+                color: Palette.foreground;
+                font-weight: 600;
+                text: @tr("Wake-on-LAN");
+            }
+
+            Field {
+                label: @tr("Port");
+                hint: "9";
+                value <=> root.form.wol-port;
+            }
+
+            Field {
+                label: @tr("Adresse de diffusion");
+                hint: @tr("automatique");
+                value <=> root.form.wol-broadcast;
+            }
+
+            Text {
+                color: Palette.foreground;
+                font-weight: 600;
+                text: @tr("Colonnes affichées");
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+
+                VerticalLayout {
+                    CheckBox {
+                        text: @tr("Nom");
+                        checked <=> root.form.columns.name;
+                    }
+
+                    CheckBox {
+                        text: @tr("Adresse MAC");
+                        checked <=> root.form.columns.mac;
+                    }
+
+                    CheckBox {
+                        text: @tr("Fabricant");
+                        checked <=> root.form.columns.vendor;
+                    }
+                }
+
+                VerticalLayout {
+                    CheckBox {
+                        text: @tr("Temps");
+                        checked <=> root.form.columns.rtt;
+                    }
+
+                    CheckBox {
+                        text: @tr("Détection");
+                        checked <=> root.form.columns.detection;
+                    }
+
+                    CheckBox {
+                        text: @tr("Services");
+                        checked <=> root.form.columns.services;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.error != "": Text {
+        color: Palette.color-scheme == ColorScheme.dark ? #ff7b72 : #cf222e;
+        wrap: word-wrap;
+        text: root.error;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+
+        Button {
+            text: @tr("Annuler");
+            clicked => {
+                root.close();
+            }
+        }
+
+        Button {
+            primary: true;
+            text: @tr("Enregistrer");
+            clicked => {
+                root.save();
+            }
+        }
+    }
+}

@@ -1,0 +1,517 @@
+import { Button, CheckBox, LineEdit, ListView, Palette, ProgressIndicator } from "std-widgets.slint";
+import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Labels, MonitorKind, NameRow, NameSourceKind, Phase, SettingsForm, ShareRow, SharesState, SortColumn } from "types.slint";
+import { HostRowView, Layout, TableHeader } from "table.slint";
+import { DetailsPanel } from "details.slint";
+import { HistoryDialog, SettingsDialog } from "dialogs.slint";
+
+export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, SettingsForm, ShareRow, SharesState, SortColumn }
+
+export component AppWindow inherits Window {
+    in-out property <string> range-text;
+    in property <Phase> phase: Phase.idle;
+    in property <float> progress: 0;
+    in property <[HostRow]> hosts;
+    /// Un scan s'est terminé depuis le dernier lancement.
+    in property <bool> scan-ran: false;
+    /// Résumé de l'état du scan, en bas de la fenêtre.
+    in property <string> done: "0";
+    in property <string> total: "0";
+    in property <int> online: 0;
+    in property <bool> finished: false;
+    in property <bool> interrupted: false;
+    in property <string> duration: "";
+    /// Erreur à corriger par l'utilisateur (plage invalide, aucune interface).
+    in property <string> error;
+    /// Dégradation qui n'empêche pas le scan (ping ou table des voisins indisponibles).
+    in-out property <string> notice;
+    /// Nombre d'adresses du scan en attente de confirmation ; vide s'il n'y en a pas.
+    in property <string> pending-large-count;
+    in-out property <bool> online-only: true;
+    in-out property <bool> favorites-only: false;
+    in-out property <string> search-text;
+    in property <SortColumn> sort-column: SortColumn.ip;
+    in property <bool> sort-descending: false;
+    in property <ColumnVisibility> columns: { name: true, mac: true, vendor: true, rtt: true, detection: true, services: true };
+    /// Comparaison avec le scan précédent de la même plage.
+    in property <bool> has-baseline: false;
+    in property <int> new-count;
+    in property <int> gone-count;
+    /// Quelques IP des appareils disparus.
+    in property <string> gone-list;
+    /// Scan de l'historique affiché ; vide pour le scan courant.
+    in property <string> history-date;
+    in property <string> history-range;
+    in property <bool> history-open: false;
+    in property <[HistoryEntry]> history-entries;
+    in property <bool> settings-open: false;
+    in-out property <SettingsForm> settings-form;
+    in property <string> settings-error;
+    in property <string> arp-status;
+    in property <string> arp-command;
+    in-out property <string> favorite-label;
+    in-out property <string> favorite-note;
+
+    /// Force un thème, pour l'outil de capture ; par défaut le thème suit le système.
+    public function force-color-scheme(dark: bool) {
+        Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    callback start-scan(string);
+    callback stop-scan();
+    callback confirm-large-scan();
+    callback dismiss-large-scan();
+    callback range-edited();
+    callback select-host(string);
+    callback close-details();
+    /// Action lancée depuis le menu contextuel d'une ligne.
+    callback row-action(string, ActionKind);
+    callback details-action(ActionKind);
+    callback confirm-accepted();
+    callback confirm-cancelled();
+    callback stop-monitor();
+    callback open-share(string);
+    callback smb-login(string, string);
+    callback view-changed();
+    callback sort-by(SortColumn);
+    callback toggle-favorite(string);
+    callback save-favorite();
+    callback export-hosts();
+    callback import-list();
+    callback show-history();
+    callback close-history();
+    callback open-history(string);
+    callback clear-history();
+    callback show-settings();
+    callback close-settings();
+    callback save-settings();
+    callback quit();
+
+    /// Panneau de détails.
+    in property <bool> details-open: false;
+    in property <HostDetails> details;
+    in property <string> action-status;
+    in property <bool> confirming;
+    in property <ActionKind> confirm-kind;
+    in property <MonitorKind> monitor-kind: MonitorKind.none;
+    in property <string> monitor-ip;
+    in property <bool> monitor-running;
+    in property <[string]> monitor-lines;
+    in property <SharesState> shares-state: SharesState.idle;
+    in property <string> shares-error;
+    in property <[ShareRow]> shares;
+
+    /// Copie via le presse-papiers de Slint, qui gère Wayland et X11.
+    public function copy-text(text: string) {
+        clipboard.text = text;
+        clipboard.select-all();
+        clipboard.copy();
+        clipboard.text = "";
+    }
+
+    title: @tr("NetScout");
+    preferred-width: 1360px;
+    preferred-height: 760px;
+    min-width: 1040px;
+    min-height: 420px;
+    background: Palette.background;
+    forward-focus: range-input;
+
+    MenuBar {
+        Menu {
+            title: @tr("Fichier");
+            MenuItem {
+                title: @tr("Importer une liste d'adresses…");
+                shortcut: @keys(Control + O);
+                activated => {
+                    root.import-list();
+                }
+            }
+            MenuItem {
+                title: @tr("Exporter le tableau…");
+                shortcut: @keys(Control + E);
+                activated => {
+                    root.export-hosts();
+                }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Quitter");
+                shortcut: @keys(Control + Q);
+                activated => {
+                    root.quit();
+                }
+            }
+        }
+
+        Menu {
+            title: @tr("Scan");
+            MenuItem {
+                title: @tr("Scanner");
+                shortcut: @keys(Control + R);
+                enabled: root.phase == Phase.idle;
+                activated => {
+                    root.start-scan(root.range-text);
+                }
+            }
+            MenuItem {
+                title: @tr("Arrêter");
+                shortcut: @keys(Escape);
+                enabled: root.phase == Phase.scanning;
+                activated => {
+                    root.stop-scan();
+                }
+            }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Historique des scans…");
+                shortcut: @keys(Control + H);
+                activated => {
+                    root.show-history();
+                }
+            }
+        }
+
+        Menu {
+            title: @tr("Affichage");
+            MenuItem {
+                title: @tr("Rechercher");
+                shortcut: @keys(Control + F);
+                activated => {
+                    search-input.focus();
+                    search-input.select-all();
+                }
+            }
+            MenuItem {
+                title: root.details.row.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
+                shortcut: @keys(Control + D);
+                enabled: root.details-open;
+                activated => {
+                    root.toggle-favorite(root.details.row.ip);
+                }
+            }
+            MenuItem {
+                title: @tr("Fermer le panneau de détails");
+                enabled: root.details-open;
+                activated => {
+                    root.close-details();
+                }
+            }
+        }
+
+        Menu {
+            title: @tr("Outils");
+            MenuItem {
+                title: @tr("Réglages…");
+                activated => {
+                    root.show-settings();
+                }
+            }
+        }
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding: Layout.gutter;
+            spacing: 12px;
+
+            range-input := LineEdit {
+                horizontal-stretch: 1;
+                placeholder-text: @tr("Plage à scanner, par exemple 192.168.1.0/24, 10.0.0.1-50");
+                text <=> root.range-text;
+                enabled: root.phase == Phase.idle;
+                edited => {
+                    root.range-edited();
+                }
+                accepted => {
+                    root.start-scan(self.text);
+                }
+            }
+
+            if root.phase == Phase.idle: Button {
+                text: @tr("Scanner");
+                primary: true;
+                min-width: 130px;
+                clicked => {
+                    root.start-scan(root.range-text);
+                }
+            }
+            if root.phase != Phase.idle: Button {
+                text: root.phase == Phase.stopping ? @tr("Arrêt en cours…") : @tr("Arrêter");
+                enabled: root.phase == Phase.scanning;
+                min-width: 130px;
+                clicked => {
+                    root.stop-scan();
+                }
+            }
+        }
+
+        if root.error != "": HorizontalLayout {
+            padding-left: Layout.gutter;
+            padding-right: Layout.gutter;
+            padding-bottom: 12px;
+
+            Text {
+                text: root.error;
+                color: Palette.color-scheme == ColorScheme.dark ? #ff7b72 : #cf222e;
+                wrap: word-wrap;
+            }
+        }
+
+        if root.pending-large-count != "": HorizontalLayout {
+            padding-left: Layout.gutter;
+            padding-right: Layout.gutter;
+            padding-bottom: 12px;
+            spacing: 12px;
+
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                color: Palette.foreground;
+                text: @tr("{0} adresses à scanner : cela peut être très long.", root.pending-large-count);
+            }
+
+            Button {
+                text: @tr("Scanner quand même");
+                clicked => {
+                    root.confirm-large-scan();
+                }
+            }
+
+            Button {
+                text: @tr("Annuler");
+                clicked => {
+                    root.dismiss-large-scan();
+                }
+            }
+        }
+
+        ProgressIndicator {
+            height: 4px;
+            progress: root.progress;
+            indeterminate: root.phase == Phase.stopping;
+        }
+
+        HorizontalLayout {
+            padding-left: Layout.gutter;
+            padding-right: Layout.gutter;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 16px;
+
+            search-input := LineEdit {
+                max-width: 420px;
+                horizontal-stretch: 1;
+                placeholder-text: @tr("Rechercher : nom, IP, MAC, fabricant, service (Ctrl+F)");
+                text <=> root.search-text;
+                edited => {
+                    root.view-changed();
+                }
+            }
+
+            CheckBox {
+                text: @tr("En ligne seulement");
+                enabled: !root.favorites-only;
+                checked <=> root.online-only;
+                toggled => {
+                    root.view-changed();
+                }
+            }
+
+            CheckBox {
+                text: @tr("Favoris seulement");
+                checked <=> root.favorites-only;
+                toggled => {
+                    root.view-changed();
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+        }
+
+        HorizontalLayout {
+            vertical-stretch: 1;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+
+                TableHeader {
+                    compact: root.details-open;
+                    columns: root.columns;
+                    sort-column: root.sort-column;
+                    sort-descending: root.sort-descending;
+                    sort(column) => {
+                        root.sort-by(column);
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Palette.border;
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+
+                    ListView {
+                        for entry[index] in root.hosts: HostRowView {
+                            host: entry;
+                            alternate: mod(index, 2) == 1;
+                            scanning: root.phase != Phase.idle;
+                            selected: root.details-open && entry.ip == root.details.row.ip;
+                            compact: root.details-open;
+                            columns: root.columns;
+                            toggle-favorite => {
+                                root.toggle-favorite(entry.ip);
+                            }
+                            clicked => {
+                                root.select-host(entry.ip);
+                            }
+                            action(kind) => {
+                                root.row-action(entry.ip, kind);
+                            }
+                            copy(text) => {
+                                root.copy-text(text);
+                            }
+                        }
+                    }
+
+                    if root.hosts.length == 0: Text {
+                        color: Palette.foreground;
+                        opacity: 0.7;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        text: root.phase != Phase.idle ? @tr("Recherche des hôtes…") : root.scan-ran ? @tr("Aucun hôte à afficher.") : @tr("Indiquez une plage puis lancez le scan.");
+                    }
+                }
+            }
+
+            if root.details-open: DetailsPanel {
+                width: 380px;
+                details: root.details;
+                status: root.action-status;
+                confirming: root.confirming;
+                confirm-kind: root.confirm-kind;
+                monitor-kind: root.monitor-kind;
+                monitor-ip: root.monitor-ip;
+                monitor-running: root.monitor-running;
+                monitor-lines: root.monitor-lines;
+                shares-state: root.shares-state;
+                shares-error: root.shares-error;
+                shares: root.shares;
+                close => {
+                    root.close-details();
+                }
+                action(kind) => {
+                    root.details-action(kind);
+                }
+                confirm-accepted => {
+                    root.confirm-accepted();
+                }
+                confirm-cancelled => {
+                    root.confirm-cancelled();
+                }
+                stop-monitor => {
+                    root.stop-monitor();
+                }
+                open-share(name) => {
+                    root.open-share(name);
+                }
+                smb-login(user, password) => {
+                    root.smb-login(user, password);
+                }
+                copy(text) => {
+                    root.copy-text(text);
+                }
+                favorite-label <=> root.favorite-label;
+                favorite-note <=> root.favorite-note;
+                toggle-favorite => {
+                    root.toggle-favorite(root.details.row.ip);
+                }
+                save-favorite => {
+                    root.save-favorite();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 1px;
+            background: Palette.border;
+        }
+
+        HorizontalLayout {
+            padding-left: Layout.gutter;
+            padding-right: Layout.gutter;
+            padding-top: 8px;
+            padding-bottom: 8px;
+            spacing: 16px;
+
+            if root.history-date != "": Text {
+                vertical-alignment: center;
+                color: Palette.foreground;
+                overflow: elide;
+                text: @tr("Historique : scan du {0} ({1}), {2} en ligne", root.history-date, root.history-range, root.online);
+            }
+
+            if root.history-date == "": Text {
+                vertical-alignment: center;
+                color: Palette.foreground;
+                overflow: elide;
+                text: root.interrupted ? @tr("Scan interrompu : {0} en ligne, {1}/{2} adresses sondées", root.online, root.done, root.total) : root.finished ? @tr("{0} en ligne, {1} adresses sondées en {2} s", root.online, root.done, root.duration) : root.phase != Phase.idle ? @tr("{0} en ligne, {1}/{2} adresses sondées", root.online, root.done, root.total) : @tr("Prêt");
+            }
+
+            if root.has-baseline && root.history-date == "": Text {
+                vertical-alignment: center;
+                color: root.new-count > 0 ? Palette.accent-background : Palette.foreground;
+                overflow: elide;
+                text: root.gone-count == 0 ? @tr("{0} nouveau(x) depuis le dernier scan", root.new-count) : @tr("{0} nouveau(x), {1} disparu(s) : {2}", root.new-count, root.gone-count, root.gone-list);
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                color: Palette.foreground;
+                opacity: 0.7;
+                overflow: elide;
+                text: root.notice;
+            }
+        }
+    }
+
+    if root.history-open: HistoryDialog {
+        entries: root.history-entries;
+        close => {
+            root.close-history();
+        }
+        open(id) => {
+            root.open-history(id);
+        }
+        clear => {
+            root.clear-history();
+        }
+    }
+
+    if root.settings-open: SettingsDialog {
+        form <=> root.settings-form;
+        error: root.settings-error;
+        arp-status: root.arp-status;
+        arp-command: root.arp-command;
+        copy(text) => {
+            root.copy-text(text);
+        }
+        close => {
+            root.close-settings();
+        }
+        save => {
+            root.save-settings();
+        }
+    }
+
+    clipboard := TextInput {
+        visible: false;
+        width: 0;
+        height: 0;
+    }
+}

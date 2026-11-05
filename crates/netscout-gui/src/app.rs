@@ -1,0 +1,691 @@
+//! Côté interface : relie la fenêtre Slint au moteur de scan.
+//!
+//! Le modèle Slint n'est pas `Send` : il reste sur le thread UI, où une tâche locale
+//! (`slint::spawn_local`) reçoit les messages de tokio.
+
+use std::cell::RefCell;
+use std::net::Ipv4Addr;
+use std::rc::Rc;
+
+use anyhow::{Context, Result};
+use netscout_core::arp::ArpStatus;
+use netscout_core::favorites::Favorites;
+use netscout_core::history::{self, Baseline};
+use netscout_core::host::{Detection, HostRecord, HostStatus};
+use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
+use netscout_core::scanner::ScanSummary;
+use netscout_core::services;
+use netscout_core::settings::Settings;
+use netscout_core::store::Paths;
+use netscout_core::tools::Toolbox;
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
+use tokio::runtime::{Handle, Runtime};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use crate::batch::Batch;
+use crate::details::{self, DetailsState};
+use crate::engine::{self, UiMessage, UiSender};
+use crate::library;
+use crate::table::{HostTable, RowChange, View};
+use crate::ui::{AppWindow, DetectionKind, HostRow, Phase};
+
+const APP_ID: &str = "org.netscout.NetScout";
+
+pub struct App {
+    window: AppWindow,
+    runtime: Runtime,
+    cancel: Rc<RefCell<Option<CancellationToken>>>,
+}
+
+/// État du thread UI.
+pub(crate) struct UiState {
+    pub(crate) table: HostTable,
+    model: Rc<VecModel<HostRow>>,
+    cancel: Rc<RefCell<Option<CancellationToken>>>,
+    /// Grand scan en attente de confirmation, avec la plage saisie.
+    pending: Option<(TargetSet, String)>,
+    pub(crate) handle: Handle,
+    pub(crate) ui_tx: UiSender,
+    pub(crate) details: DetailsState,
+    /// `None` sans répertoire personnel : rien n'est enregistré.
+    pub(crate) paths: Option<Paths>,
+    pub(crate) settings: Settings,
+    pub(crate) favorites: Favorites,
+    /// Appareils du scan précédent de la même plage.
+    pub(crate) baseline: Option<Baseline>,
+    pub(crate) previous_hosts: Vec<HostRecord>,
+    /// Plage et début du scan affiché, pour l'historique et les exports.
+    pub(crate) scan_range: String,
+    pub(crate) scan_started_ms: u64,
+    pub(crate) viewing_history: bool,
+    pub(crate) arp: ArpStatus,
+}
+
+/// Ce qu'il faut savoir, en plus de l'hôte, pour construire une ligne.
+pub(crate) struct RowContext<'a> {
+    pub(crate) tools: &'a Toolbox,
+    pub(crate) table: &'a HostTable,
+    pub(crate) baseline: Option<&'a Baseline>,
+}
+
+impl UiState {
+    pub(crate) fn row_context(&self) -> RowContext<'_> {
+        RowContext {
+            tools: &self.details.tools,
+            table: &self.table,
+            baseline: self.baseline.as_ref(),
+        }
+    }
+}
+
+impl App {
+    pub fn new() -> Result<Self> {
+        if let Err(error) = slint::set_xdg_app_id(APP_ID) {
+            tracing::warn!(%error, "identifiant d'application non défini");
+        }
+        let window = AppWindow::new().context("impossible de créer la fenêtre")?;
+        let runtime = Runtime::new().context("impossible de démarrer le runtime tokio")?;
+        let (ui_tx, ui_rx) = mpsc::unbounded_channel();
+        let cancel = Rc::new(RefCell::new(None));
+
+        let (paths, settings, favorites, problems) = load_library();
+        window.set_online_only(settings.online_only);
+        window.set_columns(library::column_visibility(&settings.hidden_columns));
+        if let Some(range) = &settings.last_range {
+            window.set_range_text(range.as_str().into());
+        }
+        if !problems.is_empty() {
+            window.set_notice(problems.join(" ").into());
+        }
+
+        let model = Rc::new(VecModel::default());
+        window.set_hosts(ModelRc::from(Rc::clone(&model)));
+        let mut table = HostTable::new(View {
+            online_only: settings.online_only,
+            ..View::default()
+        });
+        table.set_favorites(&favorites);
+        let state = Rc::new(RefCell::new(UiState {
+            table,
+            model,
+            cancel: Rc::clone(&cancel),
+            pending: None,
+            handle: runtime.handle().clone(),
+            ui_tx: ui_tx.clone(),
+            details: DetailsState::new(&window),
+            paths,
+            settings,
+            favorites,
+            baseline: None,
+            previous_hosts: Vec::new(),
+            scan_range: String::new(),
+            scan_started_ms: 0,
+            viewing_history: false,
+            arp: ArpStatus::Missing,
+        }));
+        rebuild_rows(&state.borrow());
+
+        connect_callbacks(&window, &state);
+        slint::spawn_local(receive_messages(ui_rx, window.as_weak(), state))
+            .context("impossible de démarrer la réception des résultats")?;
+        engine::spawn_startup(runtime.handle(), ui_tx);
+
+        Ok(Self {
+            window,
+            runtime,
+            cancel,
+        })
+    }
+
+    pub fn window(&self) -> &AppWindow {
+        &self.window
+    }
+
+    /// Affiche la fenêtre jusqu'à sa fermeture, puis abandonne le scan éventuel.
+    pub fn run(self) -> Result<()> {
+        self.window
+            .run()
+            .context("erreur de la boucle d'affichage")?;
+        if let Some(cancel) = self.cancel.borrow().as_ref() {
+            cancel.cancel();
+        }
+        self.runtime.shutdown_background();
+        Ok(())
+    }
+}
+
+fn connect_callbacks(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
+    let weak = window.as_weak();
+    let shared = Rc::clone(state);
+    window.on_start_scan(move |text| {
+        if let Some(window) = weak.upgrade() {
+            request_scan(&window, &mut shared.borrow_mut(), &text);
+        }
+    });
+
+    let weak = window.as_weak();
+    let shared = Rc::clone(state);
+    window.on_confirm_large_scan(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let mut state = shared.borrow_mut();
+        window.set_pending_large_count(SharedString::new());
+        if let Some((targets, text)) = state.pending.take() {
+            start_scan(&window, &mut state, targets, &text);
+        }
+    });
+
+    let weak = window.as_weak();
+    let shared = Rc::clone(state);
+    window.on_dismiss_large_scan(move || {
+        shared.borrow_mut().pending = None;
+        if let Some(window) = weak.upgrade() {
+            window.set_pending_large_count(SharedString::new());
+        }
+    });
+
+    let weak = window.as_weak();
+    let shared = Rc::clone(state);
+    window.on_stop_scan(move || {
+        if let Some(cancel) = shared.borrow().cancel.borrow().as_ref() {
+            cancel.cancel();
+        }
+        if let Some(window) = weak.upgrade() {
+            window.set_phase(Phase::Stopping);
+        }
+    });
+
+    let weak = window.as_weak();
+    let shared = Rc::clone(state);
+    window.on_range_edited(move || {
+        shared.borrow_mut().pending = None;
+        if let Some(window) = weak.upgrade() {
+            window.set_error(SharedString::new());
+            window.set_pending_large_count(SharedString::new());
+        }
+    });
+
+    connect_details(window, state);
+    connect_library(window, state);
+}
+
+fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
+    let call = with_state(window, state);
+    window.on_view_changed(move || call(&library::view_changed));
+
+    let call = with_state(window, state);
+    window.on_sort_by(move |column| call(&|window, state| library::sort_by(window, state, column)));
+
+    let call = with_state(window, state);
+    window.on_toggle_favorite(move |ip| {
+        call(&|window, state| {
+            if let Ok(ip) = ip.parse::<Ipv4Addr>() {
+                library::toggle_favorite(window, state, ip);
+            }
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_save_favorite(move || call(&library::save_favorite));
+
+    let call = with_state(window, state);
+    window.on_export_hosts(move || call(&|window, state| library::export(window, state)));
+
+    let call = with_state(window, state);
+    window.on_import_list(move || {
+        call(&|_, state| engine::spawn_import(&state.handle, state.ui_tx.clone()));
+    });
+
+    let call = with_state(window, state);
+    window.on_show_history(move || call(&|window, state| library::show_history(window, state)));
+
+    let call = with_state(window, state);
+    window.on_close_history(move || call(&|window, _| window.set_history_open(false)));
+
+    let call = with_state(window, state);
+    window.on_open_history(move |id| {
+        call(&|window, state| library::open_history(window, state, &id));
+    });
+
+    let call = with_state(window, state);
+    window.on_clear_history(move || call(&|window, state| library::clear_history(window, state)));
+
+    let call = with_state(window, state);
+    window.on_show_settings(move || call(&|window, state| library::show_settings(window, state)));
+
+    let call = with_state(window, state);
+    window.on_close_settings(move || call(&|window, _| window.set_settings_open(false)));
+
+    let call = with_state(window, state);
+    window.on_save_settings(move || call(&library::save_settings));
+
+    window.on_quit(|| {
+        if let Err(error) = slint::quit_event_loop() {
+            tracing::warn!(%error, "fermeture de la fenêtre");
+        }
+    });
+}
+
+/// Réglages et favoris enregistrés, avec les problèmes de lecture à signaler.
+fn load_library() -> (Option<Paths>, Settings, Favorites, Vec<String>) {
+    let mut problems = Vec::new();
+    let Some(paths) = Paths::detect() else {
+        problems
+            .push("Pas de dossier personnel : réglages et favoris ne seront pas gardés.".into());
+        return (None, Settings::default(), Favorites::default(), problems);
+    };
+    let settings = Settings::load(&paths.settings_file()).unwrap_or_else(|error| {
+        problems.push(format!("Réglages ignorés : {error}."));
+        Settings::default()
+    });
+    let favorites = Favorites::load(&paths.favorites_file()).unwrap_or_else(|error| {
+        problems.push(format!("Favoris illisibles : {error}."));
+        Favorites::default()
+    });
+    (Some(paths), settings, favorites, problems)
+}
+
+/// Traitement d'un rappel sur le thread UI.
+type UiHandler<'a> = &'a dyn Fn(&AppWindow, &mut UiState);
+
+/// Branche une fonction de `details` sur un rappel de la fenêtre.
+fn with_state(
+    window: &AppWindow,
+    state: &Rc<RefCell<UiState>>,
+) -> impl Fn(UiHandler<'_>) + 'static {
+    let weak = window.as_weak();
+    let shared = Rc::clone(state);
+    move |run| {
+        if let Some(window) = weak.upgrade() {
+            run(&window, &mut shared.borrow_mut());
+        }
+    }
+}
+
+fn connect_details(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
+    let call = with_state(window, state);
+    window.on_select_host(move |ip| {
+        call(&|window, state| {
+            if let Ok(ip) = ip.parse::<Ipv4Addr>() {
+                details::select(window, state, ip);
+            }
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_close_details(move || call(&details::close));
+
+    let call = with_state(window, state);
+    window.on_row_action(move |ip, kind| {
+        call(&|window, state| {
+            if let Ok(ip) = ip.parse::<Ipv4Addr>() {
+                details::select(window, state, ip);
+                details::run(window, state, kind);
+            }
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_details_action(move |kind| call(&|window, state| details::run(window, state, kind)));
+
+    let call = with_state(window, state);
+    window.on_confirm_accepted(move || call(&details::confirm));
+
+    let call = with_state(window, state);
+    window.on_confirm_cancelled(move || call(&|window, _| window.set_confirming(false)));
+
+    let call = with_state(window, state);
+    window.on_stop_monitor(move || call(&details::stop_monitor));
+
+    let call = with_state(window, state);
+    window.on_open_share(move |name| {
+        call(&|window, state| details::open_share(window, state, &name));
+    });
+
+    let call = with_state(window, state);
+    window.on_smb_login(move |user, password| {
+        call(&|window, state| details::smb_login(window, state, &user, &password));
+    });
+}
+
+pub(crate) fn rebuild_rows(state: &UiState) {
+    let context = state.row_context();
+    let rows: Vec<HostRow> = state
+        .table
+        .visible_records()
+        .map(|record| host_row(record, &context))
+        .collect();
+    state.model.set_vec(rows);
+}
+
+/// Valide la saisie ; un très grand scan attend une confirmation.
+fn request_scan(window: &AppWindow, state: &mut UiState, text: &str) {
+    if window.get_phase() != Phase::Idle {
+        return;
+    }
+    let targets = match TargetSet::parse(text) {
+        Ok(targets) => targets,
+        Err(error) => {
+            window.set_error(capitalize(&error.to_string()).into());
+            return;
+        }
+    };
+    window.set_error(SharedString::new());
+    if targets.len() > LARGE_SCAN_THRESHOLD {
+        window.set_pending_large_count(targets.len().to_string().into());
+        state.pending = Some((targets, text.to_owned()));
+    } else {
+        start_scan(window, state, targets, text);
+    }
+}
+
+fn start_scan(window: &AppWindow, state: &mut UiState, targets: TargetSet, text: &str) {
+    details::close(window, state);
+    state.viewing_history = false;
+    state.baseline = None;
+    state.previous_hosts.clear();
+    state.scan_range = history::normalize_range(text);
+    state.scan_started_ms = history::now_millis();
+    if state.settings.last_range.as_deref() != Some(text) {
+        state.settings.last_range = Some(text.to_owned());
+        library::save_settings_file(window, state);
+    }
+    window.set_history_date(SharedString::new());
+    window.set_has_baseline(false);
+    state.table.clear();
+    rebuild_rows(state);
+    window.set_scan_ran(false);
+    window.set_finished(false);
+    window.set_interrupted(false);
+    window.set_notice(SharedString::new());
+    window.set_online(0);
+    window.set_done("0".into());
+    window.set_total(targets.len().to_string().into());
+    window.set_progress(0.0);
+    window.set_phase(Phase::Scanning);
+
+    let cancel = CancellationToken::new();
+    *state.cancel.borrow_mut() = Some(cancel.clone());
+    let history = state
+        .paths
+        .as_ref()
+        .map(|paths| (paths.history_dir(), state.scan_range.clone()));
+    let arp_helper = state
+        .settings
+        .arp
+        .then(|| state.arp.helper().map(ToOwned::to_owned))
+        .flatten();
+    let request = engine::ScanRequest {
+        targets,
+        settings: state.settings.clone(),
+        history,
+        arp_helper,
+    };
+    engine::spawn_scan(&state.handle, request, state.ui_tx.clone(), cancel);
+}
+
+async fn receive_messages(
+    mut messages: mpsc::UnboundedReceiver<UiMessage>,
+    window: Weak<AppWindow>,
+    state: Rc<RefCell<UiState>>,
+) {
+    while let Some(message) = messages.recv().await {
+        let Some(window) = window.upgrade() else {
+            return;
+        };
+        let mut state = state.borrow_mut();
+        match message {
+            UiMessage::DefaultRange(Some(range)) => {
+                if window.get_range_text().is_empty() {
+                    window.set_range_text(range.into());
+                }
+            }
+            UiMessage::DefaultRange(None) => {
+                window.set_error("Aucune interface active : indiquez une plage à scanner.".into());
+            }
+            UiMessage::Environment { tools, interfaces } => {
+                state.details.tools = tools;
+                state.details.interfaces = interfaces;
+                rebuild_rows(&state);
+                details::refresh(&window, &state);
+            }
+            UiMessage::Monitor { session, line } => details::monitor_line(&state, session, &line),
+            UiMessage::MonitorEnded { session } => {
+                details::monitor_ended(&window, &mut state, session);
+            }
+            UiMessage::Shares { ip, result } => details::shares_listed(&window, &state, ip, result),
+            UiMessage::ActionStatus(status) => window.set_action_status(status.into()),
+            UiMessage::Baseline(previous) => {
+                library::baseline_loaded(&window, &mut state, previous)
+            }
+            UiMessage::Notice(text) => append_notice(&window, &text),
+            UiMessage::Imported(result) => library::imported(&window, result),
+            UiMessage::Arp(status) => library::arp_detected(&window, &mut state, status),
+            UiMessage::IcmpUnavailable => {
+                append_notice(&window, "Ping indisponible : sondes TCP uniquement.");
+            }
+            UiMessage::Batch(batch) => apply_batch(&window, &mut state, batch),
+            UiMessage::Finished(result) => finish_scan(&window, &mut state, result),
+        }
+    }
+}
+
+fn apply_batch(window: &AppWindow, state: &mut UiState, batch: Batch) {
+    let mut selected_changed = false;
+    for record in batch.hosts {
+        selected_changed |= state.details.selected == Some(record.ip);
+        for change in state.table.upsert(record) {
+            apply_change(state, change);
+        }
+    }
+    if selected_changed {
+        details::refresh(window, state);
+    }
+    window.set_online(i32::try_from(state.table.online_count()).unwrap_or(i32::MAX));
+    if let Some((done, total)) = batch.progress {
+        window.set_done(done.to_string().into());
+        window.set_progress(done as f32 / total.max(1) as f32);
+    }
+}
+
+fn apply_change(state: &UiState, change: RowChange) {
+    match change {
+        RowChange::Insert(index) => {
+            if let Some(record) = state.table.visible_record(index) {
+                state
+                    .model
+                    .insert(index, host_row(record, &state.row_context()));
+            }
+        }
+        RowChange::Update(index) => {
+            if let Some(record) = state.table.visible_record(index) {
+                state
+                    .model
+                    .set_row_data(index, host_row(record, &state.row_context()));
+            }
+        }
+        RowChange::Remove(index) => {
+            state.model.remove(index);
+        }
+    }
+}
+
+fn finish_scan(window: &AppWindow, state: &mut UiState, result: Result<ScanSummary, String>) {
+    *state.cancel.borrow_mut() = None;
+    window.set_phase(Phase::Idle);
+    window.set_scan_ran(true);
+    match result {
+        Ok(summary) => {
+            window.set_online(i32::try_from(summary.online).unwrap_or(i32::MAX));
+            window.set_done(summary.probed.to_string().into());
+            window.set_duration(format_decimal(summary.duration_ms as f64 / 1000.0).into());
+            window.set_interrupted(summary.cancelled);
+            window.set_finished(!summary.cancelled);
+            if !summary.cancelled {
+                window.set_progress(1.0);
+            }
+            if !summary.neighbors_available {
+                append_notice(
+                    window,
+                    "Table des voisins illisible : adresses MAC indisponibles.",
+                );
+            }
+            library::after_scan(window, state, &summary);
+        }
+        Err(error) => window.set_error(capitalize(&error).into()),
+    }
+}
+
+pub(crate) fn append_notice(window: &AppWindow, text: &str) {
+    let current = window.get_notice();
+    if current.is_empty() {
+        window.set_notice(text.into());
+    } else if !current.contains(text) {
+        window.set_notice(format!("{current} {text}").into());
+    }
+}
+
+pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow {
+    let (detection, port) = match record.detection {
+        Some(Detection::Icmp) => (DetectionKind::Icmp, 0),
+        Some(Detection::Tcp { port, open: true }) => (DetectionKind::TcpOpen, i32::from(port)),
+        Some(Detection::Tcp { port, open: false }) => (DetectionKind::TcpRefused, i32::from(port)),
+        Some(Detection::Neighbor) => (DetectionKind::Neighbor, 0),
+        Some(Detection::Arp) => (DetectionKind::Arp, 0),
+        None => (DetectionKind::None, 0),
+    };
+    HostRow {
+        ip: record.ip.to_string().into(),
+        online: record.status == HostStatus::Online,
+        mac: record
+            .mac
+            .map(|mac| mac.to_string())
+            .unwrap_or_default()
+            .into(),
+        vendor: record.vendor.clone().unwrap_or_default().into(),
+        randomized_mac: record.randomized_mac,
+        rtt: record
+            .rtt_ms
+            .map(|rtt| format!("{} ms", format_decimal(rtt)))
+            .unwrap_or_default()
+            .into(),
+        detection,
+        port,
+        name: context
+            .table
+            .display_name(record)
+            .unwrap_or_default()
+            .into(),
+        favorite: context.table.annotation(record.ip).is_some(),
+        is_new: context
+            .baseline
+            .is_some_and(|baseline| baseline.is_new(record)),
+        pending: record.status == HostStatus::Online && !record.inspected,
+        services: services::summary(&record.services).into(),
+        offers: details::offers(record, context.tools),
+    }
+}
+
+/// Une décimale, avec la virgule française.
+pub(crate) fn format_decimal(value: f64) -> String {
+    format!("{value:.1}").replace('.', ",")
+}
+
+/// Les erreurs du core commencent par une minuscule, pour se composer dans une phrase.
+pub(crate) fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use netscout_core::inspect::Inspection;
+    use netscout_core::mac::MacAddr;
+    use netscout_core::names::{HostName, NameLookup, NameSource};
+    use std::time::Duration;
+
+    fn row_of(record: &HostRecord) -> HostRow {
+        let tools = Toolbox::default();
+        let table = HostTable::new(View::default());
+        host_row(
+            record,
+            &RowContext {
+                tools: &tools,
+                table: &table,
+                baseline: None,
+            },
+        )
+    }
+
+    #[test]
+    fn decimal_uses_french_comma() {
+        assert_eq!(format_decimal(2.04), "2,0");
+    }
+
+    #[test]
+    fn capitalizes_accented_first_letter() {
+        assert_eq!(capitalize("« a »"), "« a »");
+        assert_eq!(capitalize("écart"), "Écart");
+        assert_eq!(capitalize(""), "");
+    }
+
+    #[test]
+    fn row_shows_online_host_details() {
+        let mut record = HostRecord::online(
+            Ipv4Addr::new(10, 0, 0, 1),
+            Detection::Tcp {
+                port: 443,
+                open: false,
+            },
+            Some(Duration::from_micros(2500)),
+        );
+        record.mac = Some(MacAddr::new([0xAA, 0, 0, 0, 0, 1]));
+        let row = row_of(&record);
+        assert_eq!(row.ip, "10.0.0.1");
+        assert!(row.online);
+        assert_eq!(row.mac, "AA:00:00:00:00:01");
+        assert_eq!(row.rtt, "2,5 ms");
+        assert_eq!(row.detection, DetectionKind::TcpRefused);
+        assert_eq!(row.port, 443);
+        assert!(row.pending);
+        assert_eq!(row.name, "");
+    }
+
+    #[test]
+    fn row_shows_names_and_services_once_inspected() {
+        let mut record = HostRecord::online(Ipv4Addr::new(10, 0, 0, 1), Detection::Icmp, None);
+        let names = NameLookup {
+            names: vec![HostName {
+                name: "NAS".into(),
+                source: NameSource::Netbios,
+            }],
+            ..NameLookup::default()
+        };
+        let oui = netscout_core::oui::OuiDb::embedded();
+        record.apply_inspection(
+            Inspection {
+                names,
+                open_ports: vec![22, 139, 445],
+            },
+            &oui,
+        );
+        let row = row_of(&record);
+        assert!(!row.pending);
+        assert_eq!(row.name, "NAS");
+        assert_eq!(row.services, "SSH, SMB");
+    }
+
+    #[test]
+    fn row_of_offline_host_is_empty() {
+        let row = row_of(&HostRecord::offline(Ipv4Addr::new(10, 0, 0, 2)));
+        assert!(!row.online);
+        assert_eq!(row.mac, "");
+        assert_eq!(row.rtt, "");
+        assert_eq!(row.detection, DetectionKind::None);
+        assert!(!row.pending);
+    }
+}

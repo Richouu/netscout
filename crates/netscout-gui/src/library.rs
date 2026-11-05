@@ -1,0 +1,450 @@
+//! Données gardées entre deux lancements : réglages, favoris, historique ; et exports.
+
+use std::net::Ipv4Addr;
+
+use netscout_core::arp::{self, ArpStatus};
+use netscout_core::history::{self, Baseline, History, Snapshot};
+use netscout_core::host::{HostRecord, HostStatus};
+use netscout_core::scanner::ScanSummary;
+use netscout_core::settings::{self, Column, Settings};
+use slint::{ModelRc, SharedString, VecModel};
+
+use crate::app::{UiState, capitalize, rebuild_rows};
+use crate::details;
+use crate::engine::{self, ExportRow};
+use crate::table::{SortColumn, View};
+use crate::ui::{AppWindow, ColumnVisibility, HistoryEntry, SettingsForm, SortColumn as UiSort};
+
+/// IP des appareils disparus citées dans le bas de la fenêtre.
+const GONE_LISTED: usize = 3;
+
+/// Lit les filtres et la recherche de la fenêtre et refait le tableau.
+pub fn view_changed(window: &AppWindow, state: &mut UiState) {
+    let mut view = state.table.view().clone();
+    view.online_only = window.get_online_only();
+    view.favorites_only = window.get_favorites_only();
+    view.query = window.get_search_text().trim().to_lowercase();
+    state.table.set_view(view);
+    rebuild_rows(state);
+    if state.settings.online_only != window.get_online_only() {
+        state.settings.online_only = window.get_online_only();
+        save_settings_file(window, state);
+    }
+}
+
+/// Trie par la colonne ; un second clic sur la même colonne inverse le sens.
+pub fn sort_by(window: &AppWindow, state: &mut UiState, column: UiSort) {
+    let column = sort_column(column);
+    let current = state.table.view();
+    let view = View {
+        descending: current.sort == column && !current.descending,
+        sort: column,
+        ..current.clone()
+    };
+    window.set_sort_column(ui_sort(view.sort));
+    window.set_sort_descending(view.descending);
+    state.table.set_view(view);
+    rebuild_rows(state);
+}
+
+pub fn toggle_favorite(window: &AppWindow, state: &mut UiState, ip: Ipv4Addr) {
+    let Some(record) = state.table.record(ip).cloned() else {
+        return;
+    };
+    state.favorites.toggle(&record);
+    favorites_changed(window, state);
+}
+
+pub fn save_favorite(window: &AppWindow, state: &mut UiState) {
+    let Some(ip) = state.details.selected else {
+        return;
+    };
+    let label = window.get_favorite_label();
+    let note = window.get_favorite_note();
+    if state.favorites.edit(ip, &label, &note) {
+        favorites_changed(window, state);
+        window.set_action_status("Nom et note enregistrés.".into());
+    }
+}
+
+fn favorites_changed(window: &AppWindow, state: &mut UiState) {
+    if let Some(paths) = &state.paths
+        && let Err(error) = state.favorites.save(&paths.favorites_file())
+    {
+        window.set_notice(format!("Favoris non enregistrés : {error}").into());
+    }
+    state.table.set_favorites(&state.favorites);
+    rebuild_rows(state);
+    details::refresh(window, state);
+    details::load_favorite_fields(window, state);
+}
+
+/// Hôtes visibles, dans l'ordre affiché, avec leur nom et leur note de favori.
+pub fn export(window: &AppWindow, state: &UiState) {
+    let rows: Vec<ExportRow> = state
+        .table
+        .visible_records()
+        .map(|record| {
+            let annotation = state.table.annotation(record.ip);
+            ExportRow {
+                record: record.clone(),
+                label: annotation
+                    .map(|a| a.label.clone())
+                    .filter(|label| !label.is_empty()),
+                note: annotation
+                    .map(|a| a.note.clone())
+                    .filter(|note| !note.is_empty()),
+            }
+        })
+        .collect();
+    if rows.is_empty() {
+        window.set_notice("Rien à exporter : le tableau est vide.".into());
+        return;
+    }
+    let title = if state.scan_range.is_empty() {
+        history::format_timestamp(history::now_millis())
+    } else {
+        format!(
+            "Scan du {} — {}",
+            history::format_timestamp(state.scan_started_ms),
+            state.scan_range
+        )
+    };
+    engine::spawn_export(&state.handle, rows, title, state.ui_tx.clone());
+}
+
+pub fn imported(window: &AppWindow, result: Result<String, String>) {
+    match result {
+        Ok(range) => {
+            window.set_range_text(range.into());
+            window.set_error(SharedString::new());
+        }
+        Err(error) => window.set_error(error.into()),
+    }
+}
+
+pub fn show_history(window: &AppWindow, state: &UiState) {
+    let Some(paths) = &state.paths else {
+        window.set_notice("Pas de dossier personnel : l'historique est désactivé.".into());
+        return;
+    };
+    let entries = match History::new(paths.history_dir()).list() {
+        Ok(entries) => entries,
+        Err(error) => {
+            window.set_notice(capitalize(&error.to_string()).into());
+            Vec::new()
+        }
+    };
+    let entries: Vec<HistoryEntry> = entries
+        .into_iter()
+        .map(|info| HistoryEntry {
+            id: info.started_ms.to_string().into(),
+            date: history::format_timestamp(info.started_ms).into(),
+            range: info.range.into(),
+            online: i32::try_from(info.online).unwrap_or(i32::MAX),
+            cancelled: info.cancelled,
+        })
+        .collect();
+    window.set_history_entries(ModelRc::new(VecModel::from(entries)));
+    window.set_history_open(true);
+}
+
+/// Affiche un scan de l'historique à la place du tableau courant.
+pub fn open_history(window: &AppWindow, state: &mut UiState, id: &str) {
+    let (Some(paths), Ok(id)) = (&state.paths, id.parse::<u64>()) else {
+        return;
+    };
+    if window.get_phase() != crate::ui::Phase::Idle {
+        window.set_notice("Arrêtez le scan en cours avant d'ouvrir l'historique.".into());
+        return;
+    }
+    let snapshot = match History::new(paths.history_dir()).load(id) {
+        Ok(snapshot) => snapshot,
+        Err(error) => {
+            window.set_notice(capitalize(&error.to_string()).into());
+            return;
+        }
+    };
+    details::close(window, state);
+    state.baseline = None;
+    state.viewing_history = true;
+    state.table.clear();
+    for mut record in snapshot.hosts {
+        record.inspected = true;
+        state.table.upsert(record);
+    }
+    rebuild_rows(state);
+    window.set_has_baseline(false);
+    window.set_history_date(history::format_timestamp(snapshot.started_ms).into());
+    window.set_history_range(snapshot.range.into());
+    window.set_online(i32::try_from(state.table.online_count()).unwrap_or(i32::MAX));
+    window.set_history_open(false);
+}
+
+pub fn clear_history(window: &AppWindow, state: &UiState) {
+    if let Some(paths) = &state.paths
+        && let Err(error) = History::new(paths.history_dir()).clear()
+    {
+        window.set_notice(capitalize(&error.to_string()).into());
+    }
+    window.set_history_entries(ModelRc::new(VecModel::<HistoryEntry>::default()));
+}
+
+/// Après un scan : comparaison avec le précédent, enregistrement, mise à jour des favoris.
+pub fn after_scan(window: &AppWindow, state: &mut UiState, summary: &ScanSummary) {
+    let current: Vec<HostRecord> = state
+        .table
+        .scanned_records()
+        .filter(|record| record.status == HostStatus::Online)
+        .cloned()
+        .collect();
+
+    if !summary.cancelled
+        && let Some(baseline) = &state.baseline
+    {
+        let new_count = current
+            .iter()
+            .filter(|record| baseline.is_new(record))
+            .count();
+        let gone = Baseline::missing(&state.previous_hosts, &current);
+        let mut listed: Vec<String> = gone
+            .iter()
+            .take(GONE_LISTED)
+            .map(|record| record.ip.to_string())
+            .collect();
+        if gone.len() > GONE_LISTED {
+            listed.push("…".to_owned());
+        }
+        window.set_new_count(i32::try_from(new_count).unwrap_or(i32::MAX));
+        window.set_gone_count(i32::try_from(gone.len()).unwrap_or(i32::MAX));
+        window.set_gone_list(listed.join(", ").into());
+        window.set_has_baseline(true);
+    }
+
+    let mut favorites_updated = false;
+    for record in &current {
+        favorites_updated |= state.favorites.observe(record);
+    }
+    if favorites_updated {
+        favorites_changed(window, state);
+    }
+
+    if let Some(paths) = &state.paths
+        && (!summary.cancelled || !current.is_empty())
+    {
+        let snapshot = Snapshot::new(
+            state.scan_started_ms,
+            &state.scan_range,
+            summary.clone(),
+            current,
+        );
+        engine::spawn_save_snapshot(
+            &state.handle,
+            paths.history_dir(),
+            snapshot,
+            state.ui_tx.clone(),
+        );
+    }
+}
+
+pub fn baseline_loaded(window: &AppWindow, state: &mut UiState, previous: Option<Snapshot>) {
+    match previous {
+        Some(snapshot) => {
+            state.baseline = Some(Baseline::from_hosts(&snapshot.hosts));
+            state.previous_hosts = snapshot.hosts;
+        }
+        None => {
+            state.baseline = None;
+            state.previous_hosts.clear();
+        }
+    }
+    window.set_has_baseline(false);
+    rebuild_rows(state);
+}
+
+/// Mode ARP vérifié au démarrage : l'état va dans les réglages, et un helper sans privilège
+/// est signalé une fois, avec la commande qui l'active.
+pub fn arp_detected(window: &AppWindow, state: &mut UiState, status: ArpStatus) {
+    window.set_arp_status(status.describe().into());
+    let command = match &status {
+        ArpStatus::NoPermission(path) => arp::setcap_command(path),
+        _ => String::new(),
+    };
+    window.set_arp_command(command.into());
+    if state.settings.arp && matches!(status, ArpStatus::NoPermission(_)) {
+        crate::app::append_notice(window, &status.describe());
+    }
+    state.arp = status;
+}
+
+pub fn show_settings(window: &AppWindow, state: &UiState) {
+    window.set_settings_form(settings_form(&state.settings));
+    window.set_settings_error(SharedString::new());
+    window.set_settings_open(true);
+}
+
+pub fn save_settings(window: &AppWindow, state: &mut UiState) {
+    match read_form(&window.get_settings_form(), &state.settings) {
+        Ok(settings) => {
+            state.settings = settings;
+            window.set_columns(column_visibility(&state.settings.hidden_columns));
+            save_settings_file(window, state);
+            window.set_settings_open(false);
+        }
+        Err(error) => window.set_settings_error(capitalize(&error).into()),
+    }
+}
+
+pub fn save_settings_file(window: &AppWindow, state: &UiState) {
+    if let Some(paths) = &state.paths
+        && let Err(error) = state.settings.save(&paths.settings_file())
+    {
+        window.set_notice(format!("Réglages non enregistrés : {error}").into());
+    }
+}
+
+pub fn column_visibility(hidden: &[Column]) -> ColumnVisibility {
+    let shown = |column| !hidden.contains(&column);
+    ColumnVisibility {
+        name: shown(Column::Name),
+        mac: shown(Column::Mac),
+        vendor: shown(Column::Vendor),
+        rtt: shown(Column::Rtt),
+        detection: shown(Column::Detection),
+        services: shown(Column::Services),
+    }
+}
+
+fn settings_form(settings: &Settings) -> SettingsForm {
+    SettingsForm {
+        timeout_ms: settings.timeout_ms.to_string().into(),
+        concurrency: settings.concurrency.to_string().into(),
+        icmp_attempts: settings.icmp_attempts.to_string().into(),
+        tcp_ports: settings::format_ports(&settings.tcp_ports).into(),
+        service_ports: settings::format_ports(&settings.service_ports).into(),
+        resolve_names: settings.resolve_names,
+        arp: settings.arp,
+        wol_port: settings.wol_port.to_string().into(),
+        wol_broadcast: settings
+            .wol_broadcast
+            .map(|address| address.to_string())
+            .unwrap_or_default()
+            .into(),
+        columns: column_visibility(&settings.hidden_columns),
+    }
+}
+
+/// Réglages saisis, validés ; le reste (filtre, dernière plage) vient de `current`.
+fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String> {
+    fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T, String> {
+        text.trim()
+            .parse()
+            .map_err(|_| format!("{what} : « {} » n'est pas un nombre valide", text.trim()))
+    }
+    let columns = &form.columns;
+    let hidden = [
+        (columns.name, Column::Name),
+        (columns.mac, Column::Mac),
+        (columns.vendor, Column::Vendor),
+        (columns.rtt, Column::Rtt),
+        (columns.detection, Column::Detection),
+        (columns.services, Column::Services),
+    ]
+    .into_iter()
+    .filter(|(shown, _)| !shown)
+    .map(|(_, column)| column)
+    .collect();
+    let settings = Settings {
+        timeout_ms: number(&form.timeout_ms, "Délai")?,
+        concurrency: number(&form.concurrency, "Sondes simultanées")?,
+        icmp_attempts: number(&form.icmp_attempts, "Pings par hôte")?,
+        tcp_ports: settings::parse_ports(&form.tcp_ports).map_err(|e| e.to_string())?,
+        service_ports: settings::parse_ports(&form.service_ports).map_err(|e| e.to_string())?,
+        resolve_names: form.resolve_names,
+        arp: form.arp,
+        wol_port: number(&form.wol_port, "Port Wake-on-LAN")?,
+        wol_broadcast: settings::parse_broadcast(&form.wol_broadcast).map_err(|e| e.to_string())?,
+        hidden_columns: hidden,
+        ..current.clone()
+    };
+    settings.validate().map_err(|error| error.to_string())?;
+    Ok(settings)
+}
+
+fn sort_column(column: UiSort) -> SortColumn {
+    match column {
+        UiSort::Status => SortColumn::Status,
+        UiSort::Ip => SortColumn::Ip,
+        UiSort::Name => SortColumn::Name,
+        UiSort::Mac => SortColumn::Mac,
+        UiSort::Vendor => SortColumn::Vendor,
+        UiSort::Rtt => SortColumn::Rtt,
+        UiSort::Detection => SortColumn::Detection,
+        UiSort::Services => SortColumn::Services,
+    }
+}
+
+fn ui_sort(column: SortColumn) -> UiSort {
+    match column {
+        SortColumn::Status => UiSort::Status,
+        SortColumn::Ip => UiSort::Ip,
+        SortColumn::Name => UiSort::Name,
+        SortColumn::Mac => UiSort::Mac,
+        SortColumn::Vendor => UiSort::Vendor,
+        SortColumn::Rtt => UiSort::Rtt,
+        SortColumn::Detection => UiSort::Detection,
+        SortColumn::Services => UiSort::Services,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn form_round_trips_settings() {
+        let settings = Settings {
+            hidden_columns: vec![Column::Mac],
+            ..Settings::default()
+        };
+        let form = settings_form(&settings);
+        assert!(!form.columns.mac);
+        assert_eq!(read_form(&form, &settings), Ok(settings));
+    }
+
+    #[test]
+    fn form_errors_are_readable() {
+        let mut form = settings_form(&Settings::default());
+        form.timeout_ms = "vite".into();
+        assert_eq!(
+            read_form(&form, &Settings::default()),
+            Err("Délai : « vite » n'est pas un nombre valide".to_owned())
+        );
+        let mut form = settings_form(&Settings::default());
+        form.timeout_ms = "20".into();
+        assert!(
+            read_form(&form, &Settings::default())
+                .unwrap_err()
+                .contains("délai")
+        );
+        let mut form = settings_form(&Settings::default());
+        form.service_ports = "22, ssh".into();
+        assert!(read_form(&form, &Settings::default()).is_err());
+    }
+
+    #[test]
+    fn sort_columns_map_both_ways() {
+        for column in [
+            SortColumn::Status,
+            SortColumn::Ip,
+            SortColumn::Name,
+            SortColumn::Mac,
+            SortColumn::Vendor,
+            SortColumn::Rtt,
+            SortColumn::Detection,
+            SortColumn::Services,
+        ] {
+            assert_eq!(sort_column(ui_sort(column)), column);
+        }
+    }
+}

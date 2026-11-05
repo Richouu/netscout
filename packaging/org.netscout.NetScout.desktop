@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=NetScout
+GenericName=Network Scanner
+GenericName[fr]=Scanner réseau
+Comment=Find the devices on your local network
+Comment[fr]=Trouver les appareils de votre réseau local
+Exec=netscout
+Icon=org.netscout.NetScout
+Terminal=false
+Categories=Network;Monitor;
+Keywords=network;scanner;ip;lan;arp;ping;wake-on-lan;
+Keywords[fr]=réseau;scanner;ip;lan;arp;ping;wake-on-lan;
+StartupWMClass=org.netscout.NetScout

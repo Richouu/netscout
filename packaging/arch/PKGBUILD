@@ -1,0 +1,64 @@
+# Construction depuis les sources : `../source-tarball.sh` puis copier l'archive ici,
+# et `makepkg -si`.
+pkgname=netscout
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Scanner réseau graphique pour Linux, équivalent d'Advanced IP Scanner"
+arch=('x86_64' 'aarch64')
+license=('GPL-3.0-or-later')
+depends=('gcc-libs' 'glibc' 'fontconfig' 'freetype2' 'libxkbcommon' 'wayland' 'libglvnd' 'libcap')
+makedepends=('cargo')
+optdepends=(
+    'xdg-desktop-portal: dialogues d’export et d’import'
+    'xdg-utils: ouvrir le navigateur, les partages et le FTP'
+    'smbclient: lister les partages SMB'
+    'openssh: terminal SSH, arrêt et redémarrage à distance'
+    'konsole: terminal pour SSH'
+    'traceroute: traceroute (sinon tracepath d’iputils)'
+    'freerdp: bureau à distance RDP'
+    'remmina: bureau à distance RDP et VNC'
+    'krdc: bureau à distance RDP et VNC'
+    'tigervnc: bureau à distance VNC'
+)
+install=netscout.install
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    # Le code généré (Slint, glutin) est inclus avec son chemin de construction : on le masque.
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
+    cargo build --frozen --release --workspace
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    export RUSTUP_TOOLCHAIN=stable
+    export CARGO_TARGET_DIR=target
+    # Mêmes options qu'en build(), sinon tout est recompilé.
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
+    cargo test --frozen --release --workspace
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 target/release/netscout "$pkgdir/usr/bin/netscout"
+    install -Dm755 target/release/netscout-cli "$pkgdir/usr/bin/netscout-cli"
+    install -Dm755 target/release/netscout-arp-helper \
+        "$pkgdir/usr/lib/netscout/netscout-arp-helper"
+    install -Dm644 packaging/org.netscout.NetScout.desktop \
+        "$pkgdir/usr/share/applications/org.netscout.NetScout.desktop"
+    install -Dm644 packaging/org.netscout.NetScout.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.netscout.NetScout.svg"
+    install -Dm644 packaging/org.netscout.NetScout.metainfo.xml \
+        "$pkgdir/usr/share/metainfo/org.netscout.NetScout.metainfo.xml"
+}

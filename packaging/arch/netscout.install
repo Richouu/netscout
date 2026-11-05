@@ -1,0 +1,16 @@
+# Seul le helper ARP reçoit cap_net_raw : la GUI et la CLI restent sans privilège.
+helper=usr/lib/netscout/netscout-arp-helper
+
+_setcap() {
+    if ! setcap cap_net_raw+ep "$helper"; then
+        echo "Impossible d'appliquer cap_net_raw : le mode ARP restera désactivé."
+    fi
+}
+
+post_install() {
+    _setcap
+}
+
+post_upgrade() {
+    _setcap
+}

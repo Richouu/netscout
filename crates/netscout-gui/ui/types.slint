@@ -1,0 +1,181 @@
+// Types partagés entre Rust et l'interface.
+
+export enum Phase { idle, scanning, stopping }
+
+export enum DetectionKind { none, icmp, tcp-open, tcp-refused, neighbor, arp }
+
+export enum ActionKind {
+    open-web,
+    open-files,
+    list-shares,
+    ssh,
+    rdp,
+    vnc,
+    ftp,
+    wake-on-lan,
+    ping,
+    traceroute,
+    reboot,
+    shutdown,
+}
+
+/// Action proposée pour un hôte ; `missing` nomme les paquets à installer, vide si elle est possible.
+export struct ActionOffer {
+    action: ActionKind,
+    missing: string,
+}
+
+export struct HostRow {
+    ip: string,
+    online: bool,
+    mac: string,
+    vendor: string,
+    randomized-mac: bool,
+    rtt: string,
+    detection: DetectionKind,
+    port: int,
+    /// Nom affiché : celui donné au favori, sinon le meilleur nom trouvé ; vide si aucun.
+    name: string,
+    favorite: bool,
+    /// Appareil absent du scan précédent de la même plage.
+    is-new: bool,
+    /// Hôte vivant dont les noms et services sont encore recherchés.
+    pending: bool,
+    services: string,
+    offers: [ActionOffer],
+}
+
+export enum NameSourceKind { dns, mdns, netbios }
+
+export struct NameRow {
+    name: string,
+    source: NameSourceKind,
+}
+
+export struct HostDetails {
+    row: HostRow,
+    /// Nom et note du favori.
+    label: string,
+    note: string,
+    workgroup: string,
+    names: [NameRow],
+    /// Un service par ligne : « SSH (22) ».
+    services: string,
+}
+
+export enum SortColumn { status, ip, name, mac, vendor, rtt, detection, services }
+
+/// Colonnes masquables ; le statut et l'IP restent toujours visibles.
+export struct ColumnVisibility {
+    name: bool,
+    mac: bool,
+    vendor: bool,
+    rtt: bool,
+    detection: bool,
+    services: bool,
+}
+
+export struct HistoryEntry {
+    /// Identifiant du scan (instant de début en millisecondes), en texte.
+    id: string,
+    date: string,
+    range: string,
+    online: int,
+    cancelled: bool,
+}
+
+/// Contenu du dialogue des réglages, en texte tel que saisi.
+export struct SettingsForm {
+    timeout-ms: string,
+    concurrency: string,
+    icmp-attempts: string,
+    tcp-ports: string,
+    service-ports: string,
+    resolve-names: bool,
+    arp: bool,
+    wol-port: string,
+    wol-broadcast: string,
+    columns: ColumnVisibility,
+}
+
+export enum MonitorKind { none, ping, traceroute }
+
+export enum SharesState { idle, loading, loaded, need-login, failed }
+
+export struct ShareRow {
+    name: string,
+    comment: string,
+    printer: bool,
+}
+
+export global Labels {
+    public pure function action(kind: ActionKind) -> string {
+        if kind == ActionKind.open-web {
+            return @tr("Ouvrir dans le navigateur");
+        }
+        if kind == ActionKind.open-files {
+            return @tr("Ouvrir les partages");
+        }
+        if kind == ActionKind.list-shares {
+            return @tr("Lister les partages");
+        }
+        if kind == ActionKind.ssh {
+            return @tr("Terminal SSH");
+        }
+        if kind == ActionKind.rdp {
+            return @tr("Bureau à distance (RDP)");
+        }
+        if kind == ActionKind.vnc {
+            return @tr("Bureau à distance (VNC)");
+        }
+        if kind == ActionKind.ftp {
+            return @tr("Ouvrir en FTP");
+        }
+        if kind == ActionKind.wake-on-lan {
+            return @tr("Réveiller (Wake-on-LAN)");
+        }
+        if kind == ActionKind.ping {
+            return @tr("Ping continu");
+        }
+        if kind == ActionKind.traceroute {
+            return @tr("Traceroute");
+        }
+        if kind == ActionKind.reboot {
+            return @tr("Redémarrer via SSH…");
+        }
+        return @tr("Éteindre via SSH…");
+    }
+
+    public pure function detection(host: HostRow) -> string {
+        if host.detection == DetectionKind.icmp {
+            return @tr("Ping");
+        }
+        if host.detection == DetectionKind.tcp-open {
+            return @tr("TCP {0}", host.port);
+        }
+        if host.detection == DetectionKind.tcp-refused {
+            return @tr("TCP {0} refusé", host.port);
+        }
+        if host.detection == DetectionKind.neighbor {
+            return @tr("ARP seul");
+        }
+        if host.detection == DetectionKind.arp {
+            return @tr("ARP");
+        }
+        return "";
+    }
+
+    public pure function source(kind: NameSourceKind) -> string {
+        if kind == NameSourceKind.dns {
+            return @tr("DNS");
+        }
+        if kind == NameSourceKind.mdns {
+            return @tr("mDNS");
+        }
+        return @tr("NetBIOS");
+    }
+
+    public pure function vendor(host: HostRow) -> string {
+        return host.randomized-mac ? @tr("MAC aléatoire") : host.vendor;
+    }
+}

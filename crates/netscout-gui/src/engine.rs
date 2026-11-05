@@ -1,0 +1,344 @@
+//! Côté tokio : lance le scan et les actions, et transmet leurs résultats à l'interface.
+
+use std::net::{Ipv4Addr, SocketAddrV4};
+use std::path::PathBuf;
+use std::sync::{Arc, LazyLock};
+use std::time::Duration;
+
+use netscout_core::actions::Launch;
+use netscout_core::arp::{self, ArpStatus, HelperSweeper};
+use netscout_core::export::{self, ExportFormat, ExportHost};
+use netscout_core::history::{History, Snapshot};
+use netscout_core::host::HostRecord;
+
+use netscout_core::iface::{self, NetInterface};
+use netscout_core::inspect::SystemInspector;
+use netscout_core::mac::MacAddr;
+use netscout_core::monitor::{self, MonitorLine};
+use netscout_core::neighbor::NetlinkNeighbors;
+use netscout_core::oui::OuiDb;
+use netscout_core::probe::SystemProber;
+use netscout_core::range::{self, LARGE_SCAN_THRESHOLD, TargetSet};
+use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
+use netscout_core::settings::Settings;
+use netscout_core::smb::{self, Credentials, Share, SmbError};
+use netscout_core::tools::Toolbox;
+use netscout_core::wol;
+use tokio::runtime::Handle;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+
+use crate::batch::{Batch, Batcher};
+
+/// Cadence d'envoi vers l'interface : fluide à l'œil, sans saturer le thread UI.
+const FLUSH_INTERVAL: Duration = Duration::from_millis(80);
+const EVENT_BUFFER: usize = 256;
+
+static OUI: LazyLock<Arc<OuiDb>> = LazyLock::new(|| Arc::new(OuiDb::load_default()));
+
+/// Messages de tokio vers le thread UI.
+#[derive(Debug)]
+pub enum UiMessage {
+    /// Réseau à proposer au démarrage ; `None` si aucune interface n'est active.
+    DefaultRange(Option<String>),
+    /// Programmes externes et interfaces, détectés au démarrage.
+    Environment {
+        tools: Toolbox,
+        interfaces: Vec<NetInterface>,
+    },
+    IcmpUnavailable,
+    Batch(Batch),
+    Finished(Result<ScanSummary, String>),
+    /// Ligne d'un ping continu ou d'un traceroute ; `session` écarte celles d'un outil arrêté.
+    Monitor {
+        session: u64,
+        line: MonitorLine,
+    },
+    MonitorEnded {
+        session: u64,
+    },
+    Shares {
+        ip: Ipv4Addr,
+        result: Result<Vec<Share>, SmbError>,
+    },
+    /// Retour d'une action, à afficher dans le panneau de détails.
+    ActionStatus(String),
+    /// Scan précédent de la même plage, pour repérer les nouveaux appareils. Arrive avant
+    /// le premier lot.
+    Baseline(Option<Snapshot>),
+    /// Message pour le bas de la fenêtre (export réussi, historique illisible).
+    Notice(String),
+    /// Liste d'adresses importée, ou l'erreur à afficher.
+    Imported(Result<String, String>),
+    /// Disponibilité du mode ARP, vérifiée au démarrage.
+    Arp(ArpStatus),
+}
+
+/// Hôte à exporter, avec le nom et la note du favori.
+pub struct ExportRow {
+    pub record: HostRecord,
+    pub label: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Outil de diagnostic du panneau de détails.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MonitorTool {
+    Ping,
+    /// Avec le programme à lancer (`traceroute` ou `tracepath`).
+    Traceroute,
+}
+
+pub type UiSender = mpsc::UnboundedSender<UiMessage>;
+
+/// Détecte le réseau à pré-remplir et les programmes externes, hors du thread UI.
+pub fn spawn_startup(handle: &Handle, ui: UiSender) {
+    handle.spawn(async move {
+        let detected =
+            tokio::task::spawn_blocking(|| (iface::list_interfaces(), Toolbox::detect())).await;
+        let (interfaces, tools) = detected.unwrap_or_default();
+        let network = iface::pick_active(&interfaces)
+            .and_then(NetInterface::suggested_network)
+            .map(|network| network.to_string());
+        let _ = ui.send(UiMessage::DefaultRange(network));
+        let _ = ui.send(UiMessage::Environment { tools, interfaces });
+        let _ = ui.send(UiMessage::Arp(arp::detect().await));
+    });
+}
+
+/// Lance un programme externe ; l'échec éventuel revient en `ActionStatus`.
+pub fn spawn_launch(handle: &Handle, launch: Launch, ui: UiSender) {
+    handle.spawn(async move {
+        if let Err(error) = launch.spawn() {
+            let _ = ui.send(UiMessage::ActionStatus(crate::app::capitalize(
+                &error.to_string(),
+            )));
+        }
+    });
+}
+
+pub fn spawn_wake(handle: &Handle, mac: MacAddr, targets: Vec<SocketAddrV4>, ui: UiSender) {
+    handle.spawn(async move {
+        let status = match wol::wake(mac, &targets).await {
+            Ok(()) => format!("Paquet de réveil envoyé à {mac}."),
+            Err(error) => format!("Échec de l'envoi du paquet de réveil : {error}"),
+        };
+        let _ = ui.send(UiMessage::ActionStatus(status));
+    });
+}
+
+pub fn spawn_monitor(
+    handle: &Handle,
+    tool: MonitorTool,
+    program: Option<PathBuf>,
+    ip: Ipv4Addr,
+    session: u64,
+    cancel: CancellationToken,
+    ui: UiSender,
+) {
+    handle.spawn(async move {
+        let (lines_tx, mut lines) = mpsc::channel(64);
+        let run = async {
+            match (tool, program) {
+                (MonitorTool::Ping, _) => monitor::ping(ip, lines_tx, cancel).await,
+                (MonitorTool::Traceroute, Some(program)) => {
+                    monitor::traceroute(&program, ip, lines_tx, cancel).await;
+                }
+                (MonitorTool::Traceroute, None) => {
+                    let _ = lines_tx
+                        .send(MonitorLine::Failed("traceroute introuvable".into()))
+                        .await;
+                }
+            }
+        };
+        let relay = async {
+            while let Some(line) = lines.recv().await {
+                if ui.send(UiMessage::Monitor { session, line }).is_err() {
+                    break;
+                }
+            }
+        };
+        tokio::join!(run, relay);
+        let _ = ui.send(UiMessage::MonitorEnded { session });
+    });
+}
+
+pub fn spawn_shares(
+    handle: &Handle,
+    smbclient: PathBuf,
+    ip: Ipv4Addr,
+    credentials: Option<Credentials>,
+    ui: UiSender,
+) {
+    handle.spawn(async move {
+        let result = smb::list_shares(&smbclient, ip, credentials.as_ref()).await;
+        let _ = ui.send(UiMessage::Shares { ip, result });
+    });
+}
+
+/// `history` : dossier et plage du scan, pour charger le scan précédent à comparer.
+/// `arp_helper` : helper ARP prêt à servir, si le mode ARP est disponible et voulu.
+pub struct ScanRequest {
+    pub targets: TargetSet,
+    pub settings: Settings,
+    pub history: Option<(PathBuf, String)>,
+    pub arp_helper: Option<PathBuf>,
+}
+
+pub fn spawn_scan(handle: &Handle, request: ScanRequest, ui: UiSender, cancel: CancellationToken) {
+    let ScanRequest {
+        targets,
+        settings,
+        history,
+        arp_helper,
+    } = request;
+    handle.spawn(async move {
+        let keep_offline = targets.len() <= LARGE_SCAN_THRESHOLD;
+        let mut config = ScanConfig::new(targets);
+        settings.apply(&mut config);
+        let previous = tokio::task::spawn_blocking(move || {
+            let (dir, range) = history?;
+            History::new(dir)
+                .previous(&range)
+                .inspect_err(|error| tracing::warn!(%error, "historique illisible"))
+                .ok()
+                .flatten()
+        });
+        config.interfaces = tokio::task::spawn_blocking(iface::list_interfaces)
+            .await
+            .unwrap_or_default();
+        let _ = ui.send(UiMessage::Baseline(previous.await.unwrap_or_default()));
+
+        let prober = Arc::new(SystemProber::new());
+        if !prober.icmp_available() {
+            let _ = ui.send(UiMessage::IcmpUnavailable);
+        }
+        let inspector = Arc::new(SystemInspector::new(&config.interfaces));
+
+        let (events_tx, events) = mpsc::channel(EVENT_BUFFER);
+        let scan = tokio::spawn(scanner::run_scan(
+            config,
+            prober,
+            inspector,
+            LinkLayer {
+                neighbors: NetlinkNeighbors,
+                arp: arp_helper.map(HelperSweeper::new),
+            },
+            Arc::clone(&OUI),
+            events_tx,
+            cancel,
+        ));
+        forward(events, &ui, keep_offline).await;
+
+        let result = match scan.await {
+            Ok(result) => result.map_err(|error| error.to_string()),
+            Err(error) => {
+                tracing::error!(%error, "arrêt anormal du scan");
+                Err(error.to_string())
+            }
+        };
+        let _ = ui.send(UiMessage::Finished(result));
+    });
+}
+
+async fn forward(mut events: mpsc::Receiver<ScanEvent>, ui: &UiSender, keep_offline: bool) {
+    let mut batcher = Batcher::new(keep_offline);
+    let mut flush = tokio::time::interval(FLUSH_INTERVAL);
+    loop {
+        tokio::select! {
+            event = events.recv() => match event {
+                Some(event) => batcher.push(event),
+                None => break,
+            },
+            _ = flush.tick() => {
+                if let Some(batch) = batcher.take() {
+                    let _ = ui.send(UiMessage::Batch(batch));
+                }
+            }
+        }
+    }
+    if let Some(batch) = batcher.take() {
+        let _ = ui.send(UiMessage::Batch(batch));
+    }
+}
+
+pub fn spawn_save_snapshot(handle: &Handle, dir: PathBuf, snapshot: Snapshot, ui: UiSender) {
+    handle.spawn_blocking(move || {
+        if let Err(error) = History::new(dir).save(&snapshot) {
+            tracing::warn!(%error, "enregistrement de l'historique");
+            let _ = ui.send(UiMessage::Notice(format!(
+                "Historique non enregistré : {error}"
+            )));
+        }
+    });
+}
+
+/// Demande le fichier de destination au portail du bureau, puis écrit l'export.
+pub fn spawn_export(handle: &Handle, rows: Vec<ExportRow>, title: String, ui: UiSender) {
+    handle.spawn(async move {
+        let file_name = format!(
+            "netscout-{}.csv",
+            netscout_core::history::now_millis() / 1000
+        );
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_title("Exporter le tableau")
+            .set_file_name(file_name)
+            .add_filter("CSV", &["csv"])
+            .add_filter("JSON", &["json"])
+            .add_filter("HTML", &["html"])
+            .save_file()
+            .await
+        else {
+            return;
+        };
+        let mut path = file.path().to_owned();
+        if path.extension().is_none() {
+            path.set_extension("csv");
+        }
+        let format = ExportFormat::from_path(&path);
+        let hosts: Vec<ExportHost<'_>> = rows
+            .iter()
+            .map(|row| ExportHost {
+                record: &row.record,
+                label: row.label.as_deref(),
+                note: row.note.as_deref(),
+            })
+            .collect();
+        let message = match export::export(&hosts, format, &title) {
+            Ok(bytes) => match tokio::fs::write(&path, bytes).await {
+                Ok(()) => format!("{} hôte(s) exporté(s) vers {}", rows.len(), path.display()),
+                Err(error) => format!("Export impossible vers {} : {error}", path.display()),
+            },
+            Err(error) => crate::app::capitalize(&error.to_string()),
+        };
+        let _ = ui.send(UiMessage::Notice(message));
+    });
+}
+
+/// Demande un fichier texte d'adresses et le lit.
+pub fn spawn_import(handle: &Handle, ui: UiSender) {
+    handle.spawn(async move {
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_title("Importer une liste d'adresses")
+            .add_filter("Texte", &["txt", "list", "csv"])
+            .add_filter("Tous les fichiers", &["*"])
+            .pick_file()
+            .await
+        else {
+            return;
+        };
+        let path = file.path().to_owned();
+        let result = match tokio::fs::metadata(&path).await {
+            Ok(meta) if meta.len() > range::MAX_IMPORT_BYTES as u64 => {
+                Err("Fichier trop volumineux pour une liste d'adresses.".to_owned())
+            }
+            Ok(_) => match tokio::fs::read(&path).await {
+                Ok(bytes) => range::import_list(&String::from_utf8_lossy(&bytes))
+                    .map_err(|error| crate::app::capitalize(&error.to_string())),
+                Err(error) => Err(format!("Lecture impossible : {error}")),
+            },
+            Err(error) => Err(format!("Lecture impossible : {error}")),
+        };
+        let _ = ui.send(UiMessage::Imported(result));
+    });
+}

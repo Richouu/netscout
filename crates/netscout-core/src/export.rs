@@ -1,0 +1,281 @@
+//! Export des hôtes en CSV, JSON ou HTML.
+//!
+//! Les noms viennent du réseau : ils sont échappés en HTML, et une cellule CSV qui commence par
+//! `=`, `+`, `-` ou `@` est préfixée d'une apostrophe pour qu'un tableur ne l'exécute pas.
+
+use std::path::Path;
+
+use serde::Serialize;
+use thiserror::Error;
+
+use crate::host::{Detection, HostRecord, HostStatus};
+use crate::services;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExportFormat {
+    Csv,
+    Json,
+    Html,
+}
+
+impl ExportFormat {
+    /// Format déduit de l'extension du fichier choisi ; CSV par défaut.
+    pub fn from_path(path: &Path) -> Self {
+        match path
+            .extension()
+            .and_then(|extension| extension.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("json") => Self::Json,
+            Some("html" | "htm") => Self::Html,
+            _ => Self::Csv,
+        }
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Csv => "csv",
+            Self::Json => "json",
+            Self::Html => "html",
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum ExportError {
+    #[error("export CSV impossible : {0}")]
+    Csv(#[from] csv::Error),
+    #[error("export JSON impossible : {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+/// Un hôte à exporter, avec ce que l'utilisateur en a dit s'il est favori.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct ExportHost<'a> {
+    #[serde(flatten)]
+    pub record: &'a HostRecord,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<&'a str>,
+}
+
+/// `title` : sous-titre du document HTML (date, plage).
+pub fn export(
+    hosts: &[ExportHost<'_>],
+    format: ExportFormat,
+    title: &str,
+) -> Result<Vec<u8>, ExportError> {
+    match format {
+        ExportFormat::Csv => csv_document(hosts),
+        ExportFormat::Json => Ok(serde_json::to_vec_pretty(hosts)?),
+        ExportFormat::Html => Ok(html_document(hosts, title).into_bytes()),
+    }
+}
+
+const HEADERS: [&str; 11] = [
+    "Statut",
+    "IP",
+    "Nom",
+    "Nom personnalisé",
+    "MAC",
+    "Fabricant",
+    "Temps (ms)",
+    "Détection",
+    "Services",
+    "Groupe",
+    "Note",
+];
+
+fn cells(host: &ExportHost<'_>) -> [String; 11] {
+    let record = host.record;
+    [
+        match record.status {
+            HostStatus::Online => "En ligne".to_owned(),
+            HostStatus::Offline => "Hors ligne".to_owned(),
+        },
+        record.ip.to_string(),
+        record.hostname.clone().unwrap_or_default(),
+        host.label.unwrap_or_default().to_owned(),
+        record.mac.map(|mac| mac.to_string()).unwrap_or_default(),
+        match (&record.vendor, record.randomized_mac) {
+            (Some(vendor), _) => vendor.clone(),
+            (None, true) => "MAC aléatoire".to_owned(),
+            (None, false) => String::new(),
+        },
+        record
+            .rtt_ms
+            .map(|rtt| format!("{rtt:.1}"))
+            .unwrap_or_default(),
+        detection_label(record.detection),
+        services::summary(&record.services),
+        record.workgroup.clone().unwrap_or_default(),
+        host.note.unwrap_or_default().to_owned(),
+    ]
+}
+
+pub fn detection_label(detection: Option<Detection>) -> String {
+    match detection {
+        Some(Detection::Icmp) => "Ping".to_owned(),
+        Some(Detection::Tcp { port, open: true }) => format!("TCP {port}"),
+        Some(Detection::Tcp { port, open: false }) => format!("TCP {port} refusé"),
+        Some(Detection::Neighbor) => "ARP seul".to_owned(),
+        Some(Detection::Arp) => "ARP".to_owned(),
+        None => String::new(),
+    }
+}
+
+fn csv_document(hosts: &[ExportHost<'_>]) -> Result<Vec<u8>, ExportError> {
+    let mut writer = csv::Writer::from_writer(Vec::new());
+    writer.write_record(HEADERS)?;
+    for host in hosts {
+        writer.write_record(cells(host).iter().map(|cell| neutralize_formula(cell)))?;
+    }
+    writer
+        .into_inner()
+        .map_err(|error| ExportError::Csv(error.into_error().into()))
+}
+
+fn neutralize_formula(cell: &str) -> String {
+    match cell.chars().next() {
+        // Un temps ou une IP ne commencent jamais par ces caractères : seul le texte libre est visé.
+        Some('=' | '+' | '-' | '@' | '\t' | '\r') => format!("'{cell}"),
+        _ => cell.to_owned(),
+    }
+}
+
+fn escape_html(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            _ => escaped.push(c),
+        }
+    }
+    escaped
+}
+
+fn html_document(hosts: &[ExportHost<'_>], title: &str) -> String {
+    let mut html = String::from(
+        "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n\
+         <title>NetScout</title>\n<style>\n\
+         :root { color-scheme: light dark; }\n\
+         body { font-family: system-ui, sans-serif; margin: 2rem; }\n\
+         table { border-collapse: collapse; width: 100%; }\n\
+         th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #8884; }\n\
+         th { position: sticky; top: 0; background: Canvas; }\n\
+         .online { color: #2ea043; } .offline { color: #8b949e; }\n\
+         </style>\n</head>\n<body>\n<h1>NetScout</h1>\n",
+    );
+    html.push_str(&format!(
+        "<p>{} — {} hôte(s)</p>\n<table>\n<thead><tr>",
+        escape_html(title),
+        hosts.len()
+    ));
+    for header in HEADERS {
+        html.push_str(&format!("<th>{}</th>", escape_html(header)));
+    }
+    html.push_str("</tr></thead>\n<tbody>\n");
+    for host in hosts {
+        let class = match host.record.status {
+            HostStatus::Online => "online",
+            HostStatus::Offline => "offline",
+        };
+        html.push_str("<tr>");
+        for (index, cell) in cells(host).iter().enumerate() {
+            if index == 0 {
+                html.push_str(&format!("<td class=\"{class}\">{}</td>", escape_html(cell)));
+            } else {
+                html.push_str(&format!("<td>{}</td>", escape_html(cell)));
+            }
+        }
+        html.push_str("</tr>\n");
+    }
+    html.push_str("</tbody>\n</table>\n</body>\n</html>\n");
+    html
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mac::MacAddr;
+    use crate::services::Service;
+    use std::net::Ipv4Addr;
+    use std::time::Duration;
+
+    fn record() -> HostRecord {
+        let mut record = HostRecord::online(
+            Ipv4Addr::new(10, 0, 0, 5),
+            Detection::Icmp,
+            Some(Duration::from_micros(1500)),
+        );
+        record.mac = Some(MacAddr::new([0xAA, 0, 0, 0, 0, 1]));
+        record.hostname = Some("<script>alert(1)</script>".into());
+        record.services = vec![Service::new(22), Service::new(445)];
+        record
+    }
+
+    fn hosts(record: &HostRecord) -> Vec<ExportHost<'_>> {
+        vec![ExportHost {
+            record,
+            label: Some("=HYPERLINK(\"x\")"),
+            note: Some("salon, étage"),
+        }]
+    }
+
+    #[test]
+    fn csv_quotes_and_neutralizes_formulas() {
+        let record = record();
+        let text =
+            String::from_utf8(export(&hosts(&record), ExportFormat::Csv, "").unwrap()).unwrap();
+        let mut lines = text.lines();
+        assert!(lines.next().unwrap().starts_with("Statut,IP,Nom,"));
+        let row = lines.next().unwrap();
+        assert!(row.starts_with("En ligne,10.0.0.5,<script>alert(1)</script>,"));
+        assert!(row.contains("\"'=HYPERLINK(\"\"x\"\")\""));
+        assert!(row.contains(",1.5,Ping,\"SSH, SMB\","));
+        assert!(row.ends_with("\"salon, étage\""));
+    }
+
+    #[test]
+    fn html_escapes_network_names() {
+        let record = record();
+        let html = String::from_utf8(
+            export(&hosts(&record), ExportFormat::Html, "Scan du 05/11 <test>").unwrap(),
+        )
+        .unwrap();
+        assert!(!html.contains("<script>"));
+        assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+        assert!(html.contains("Scan du 05/11 &lt;test&gt;"));
+    }
+
+    #[test]
+    fn json_keeps_record_fields_and_label() {
+        let record = record();
+        let value: serde_json::Value =
+            serde_json::from_slice(&export(&hosts(&record), ExportFormat::Json, "").unwrap())
+                .unwrap();
+        assert_eq!(value[0]["ip"], "10.0.0.5");
+        assert_eq!(value[0]["mac"], "AA:00:00:00:00:01");
+        assert_eq!(value[0]["label"], "=HYPERLINK(\"x\")");
+        assert_eq!(value[0]["services"][1]["kind"], "smb");
+    }
+
+    #[test]
+    fn format_follows_extension() {
+        assert_eq!(
+            ExportFormat::from_path(Path::new("a.JSON")),
+            ExportFormat::Json
+        );
+        assert_eq!(
+            ExportFormat::from_path(Path::new("a.htm")),
+            ExportFormat::Html
+        );
+        assert_eq!(ExportFormat::from_path(Path::new("a")), ExportFormat::Csv);
+    }
+}

@@ -1,0 +1,159 @@
+//! Outil de développement : lance un vrai scan puis enregistre le rendu de la fenêtre.
+//!
+//! Usage : `snapshot <sortie.rgba> <plage> [delai_s] [light|dark|system] [action]`.
+//!
+//! Actions : `stop` arrête le scan après une seconde, `all` affiche aussi les hôtes hors ligne.
+//! Après trois secondes : `select=IP` ouvre le panneau de détails, `ping=IP`, `trace=IP` et
+//! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
+//! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie, `dialog=history|settings` ouvre
+//! un dialogue. Pour ne pas toucher aux données de l'utilisateur, lancer avec
+//! `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pointant vers un dossier jetable.
+//! Le fichier contient la largeur et la hauteur (u32 petit-boutiste), puis les pixels RGBA.
+
+use std::cell::Cell;
+use std::fs;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use netscout_gui::app::App;
+use netscout_gui::ui::{ActionKind, SortColumn};
+use slint::{ComponentHandle, Timer, TimerMode};
+
+fn main() -> Result<()> {
+    netscout_core::history::init_local_offset();
+    let mut args = std::env::args().skip(1);
+    let output = args.next().context("chemin de sortie manquant")?;
+    let range = args.next().context("plage manquante")?;
+    let delay: u64 = args.next().map_or(Ok(10), |value| value.parse())?;
+    let scheme = args.next();
+    let action = args.next();
+    let detail_action = action.clone();
+
+    let app = App::new()?;
+    let window = app.window();
+    match scheme.as_deref() {
+        Some("light") => window.invoke_force_color_scheme(false),
+        Some("dark") => window.invoke_force_color_scheme(true),
+        _ => {}
+    }
+
+    let start = Timer::default();
+    let weak = window.as_weak();
+    start.start(
+        TimerMode::SingleShot,
+        Duration::from_millis(300),
+        move || {
+            if let Some(window) = weak.upgrade() {
+                window.invoke_start_scan(range.as_str().into());
+            }
+        },
+    );
+
+    let act = Timer::default();
+    let weak = window.as_weak();
+    act.start(
+        TimerMode::SingleShot,
+        Duration::from_millis(1300),
+        move || {
+            let Some(window) = weak.upgrade() else { return };
+            match action.as_deref() {
+                Some("stop") => window.invoke_stop_scan(),
+                Some("all") => {
+                    window.set_online_only(false);
+                    window.invoke_view_changed();
+                }
+                _ => {}
+            }
+        },
+    );
+
+    let detail = Timer::default();
+    let weak = window.as_weak();
+    detail.start(TimerMode::SingleShot, Duration::from_secs(3), move || {
+        let Some(window) = weak.upgrade() else { return };
+        let Some((verb, value)) = detail_action.as_deref().and_then(|a| a.split_once('=')) else {
+            return;
+        };
+        let kind = match verb {
+            "ping" => Some(ActionKind::Ping),
+            "trace" => Some(ActionKind::Traceroute),
+            "shares" => Some(ActionKind::ListShares),
+            "copy" => {
+                window.invoke_copy_text(value.into());
+                return;
+            }
+            "fav" => {
+                window.invoke_toggle_favorite(value.into());
+                window.invoke_select_host(value.into());
+                return;
+            }
+            "search" => {
+                window.set_search_text(value.into());
+                window.invoke_view_changed();
+                return;
+            }
+            "sort" => {
+                let column = match value {
+                    "name" => SortColumn::Name,
+                    "rtt" => SortColumn::Rtt,
+                    "vendor" => SortColumn::Vendor,
+                    _ => SortColumn::Ip,
+                };
+                window.invoke_sort_by(column);
+                return;
+            }
+            "dialog" => {
+                match value {
+                    "history" => window.invoke_show_history(),
+                    _ => window.invoke_show_settings(),
+                }
+                return;
+            }
+            _ => None,
+        };
+        window.invoke_select_host(value.into());
+        if let Some(kind) = kind {
+            window.invoke_details_action(kind);
+        }
+    });
+
+    let snapshot = Timer::default();
+    let weak = window.as_weak();
+    let failed = std::rc::Rc::new(Cell::new(false));
+    let failed_in_timer = std::rc::Rc::clone(&failed);
+    snapshot.start(
+        TimerMode::SingleShot,
+        Duration::from_secs(delay),
+        move || {
+            let saved = weak
+                .upgrade()
+                .context("fenêtre fermée")
+                .and_then(|window| {
+                    let size = window.window().size();
+                    eprintln!(
+                        "fenêtre {}x{} px, échelle {}",
+                        size.width,
+                        size.height,
+                        window.window().scale_factor()
+                    );
+                    Ok(window.window().take_snapshot()?)
+                })
+                .and_then(|buffer| {
+                    let mut data = Vec::with_capacity(8 + buffer.as_bytes().len());
+                    data.extend_from_slice(&buffer.width().to_le_bytes());
+                    data.extend_from_slice(&buffer.height().to_le_bytes());
+                    data.extend_from_slice(buffer.as_bytes());
+                    Ok(fs::write(&output, data)?)
+                });
+            if let Err(error) = saved {
+                eprintln!("{error:#}");
+                failed_in_timer.set(true);
+            }
+            let _ = slint::quit_event_loop();
+        },
+    );
+
+    app.run()?;
+    anyhow::ensure!(!failed.get(), "capture impossible");
+    Ok(())
+}

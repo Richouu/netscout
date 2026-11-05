@@ -1,0 +1,337 @@
+// Tableau des hôtes : en-tête triable et lignes, avec menu contextuel.
+
+import { Palette } from "std-widgets.slint";
+import { ActionKind, ColumnVisibility, HostRow, Labels, SortColumn } from "types.slint";
+
+export global Layout {
+    out property <length> status-width: 104px;
+    out property <length> ip-width: 132px;
+    out property <length> name-min-width: 140px;
+    out property <length> mac-width: 150px;
+    out property <length> vendor-min-width: 120px;
+    out property <length> rtt-width: 72px;
+    out property <length> detection-width: 130px;
+    out property <length> services-width: 170px;
+    out property <length> row-height: 36px;
+    out property <length> gutter: 16px;
+}
+
+/// En-tête cliquable : un clic trie par la colonne, un second inverse le sens.
+component HeaderCell inherits Rectangle {
+    in property <string> text;
+    in property <SortColumn> column;
+    in property <SortColumn> sort-column;
+    in property <bool> sort-descending;
+    in property <TextHorizontalAlignment> alignment: left;
+
+    callback sort(SortColumn);
+
+    HorizontalLayout {
+        spacing: 4px;
+        alignment: root.alignment == TextHorizontalAlignment.right ? end : start;
+
+        Text {
+            color: Palette.foreground;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+            text: root.text;
+        }
+
+        if root.sort-column == root.column: Text {
+            color: Palette.foreground;
+            opacity: 0.7;
+            vertical-alignment: center;
+            text: root.sort-descending ? "▼" : "▲";
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.sort(root.column);
+        }
+    }
+}
+
+component Cell inherits Text {
+    color: Palette.foreground;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+/// `compact` : panneau de détails ouvert, les colonnes Détection et Services y sont déjà.
+export component TableHeader inherits HorizontalLayout {
+    in property <bool> compact;
+    in property <ColumnVisibility> columns;
+    in property <SortColumn> sort-column;
+    in property <bool> sort-descending;
+
+    callback sort(SortColumn);
+
+    height: Layout.row-height;
+    padding-left: Layout.gutter;
+    padding-right: Layout.gutter;
+    spacing: 8px;
+
+    HeaderCell {
+        width: Layout.status-width;
+        text: @tr("Statut");
+        column: SortColumn.status;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
+    HeaderCell {
+        width: Layout.ip-width;
+        text: @tr("Adresse IP");
+        column: SortColumn.ip;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
+    if root.columns.name: HeaderCell {
+        horizontal-stretch: 1;
+        min-width: Layout.name-min-width;
+        preferred-width: Layout.name-min-width;
+        text: @tr("Nom");
+        column: SortColumn.name;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
+    if root.columns.mac: HeaderCell {
+        width: Layout.mac-width;
+        text: @tr("Adresse MAC");
+        column: SortColumn.mac;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
+    if root.columns.vendor: HeaderCell {
+        horizontal-stretch: 1;
+        min-width: Layout.vendor-min-width;
+        preferred-width: Layout.vendor-min-width;
+        text: @tr("Fabricant");
+        column: SortColumn.vendor;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
+    if root.columns.rtt: HeaderCell {
+        width: Layout.rtt-width;
+        alignment: right;
+        text: @tr("Temps");
+        column: SortColumn.rtt;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
+    if root.columns.detection && !root.compact: HeaderCell {
+        width: Layout.detection-width;
+        text: @tr("Détection");
+        column: SortColumn.detection;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
+    if root.columns.services && !root.compact: HeaderCell {
+        width: Layout.services-width;
+        text: @tr("Services");
+        column: SortColumn.services;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
+    // Garde l'alignement avec les lignes quand les colonnes extensibles sont masquées.
+    if !root.columns.name && !root.columns.vendor: Rectangle {
+        horizontal-stretch: 1;
+    }
+}
+
+export component HostRowView inherits Rectangle {
+    in property <HostRow> host;
+    in property <bool> alternate;
+    in property <bool> scanning;
+    in property <bool> selected;
+    in property <bool> compact;
+    in property <ColumnVisibility> columns;
+
+    callback clicked();
+    callback action(ActionKind);
+    callback copy(string);
+    callback toggle-favorite();
+
+    height: Layout.row-height;
+    background: root.alternate ? Palette.alternate-background : transparent;
+
+    if root.selected: Rectangle {
+        background: Palette.accent-background.with-alpha(0.22);
+        Rectangle {
+            x: 0;
+            width: 3px;
+            background: Palette.accent-background;
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Layout.gutter;
+        padding-right: Layout.gutter;
+        spacing: 8px;
+
+        HorizontalLayout {
+            width: Layout.status-width;
+            spacing: 8px;
+            alignment: start;
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: 10px;
+                height: 10px;
+                border-radius: 5px;
+                background: root.host.online ? #2ea043 : #8b949e;
+            }
+
+            Cell {
+                text: root.host.is-new ? @tr("Nouveau") : root.host.online ? @tr("En ligne") : @tr("Hors ligne");
+                color: root.host.is-new ? Palette.accent-background : Palette.foreground;
+                font-weight: root.host.is-new ? 600 : 400;
+            }
+        }
+
+        HorizontalLayout {
+            width: Layout.ip-width;
+            spacing: 4px;
+
+            Cell {
+                text: root.host.ip;
+            }
+
+            if root.host.favorite: Cell {
+                color: #d4a72c;
+                text: "★";
+            }
+        }
+
+        if root.columns.name: Cell {
+            horizontal-stretch: 1;
+            min-width: Layout.name-min-width;
+            preferred-width: Layout.name-min-width;
+            text: root.host.name != "" ? root.host.name : root.host.pending && root.scanning ? "…" : "";
+            opacity: root.host.name != "" ? 1 : 0.6;
+        }
+
+        if root.columns.mac: Cell {
+            width: Layout.mac-width;
+            text: root.host.mac;
+        }
+
+        if root.columns.vendor: Cell {
+            horizontal-stretch: 1;
+            min-width: Layout.vendor-min-width;
+            preferred-width: Layout.vendor-min-width;
+            text: Labels.vendor(root.host);
+        }
+
+        if root.columns.rtt: Cell {
+            width: Layout.rtt-width;
+            horizontal-alignment: right;
+            text: root.host.rtt;
+        }
+
+        if root.columns.detection && !root.compact: Cell {
+            width: Layout.detection-width;
+            text: Labels.detection(root.host);
+        }
+
+        if root.columns.services && !root.compact: Cell {
+            width: Layout.services-width;
+            text: root.host.services;
+        }
+
+        if !root.columns.name && !root.columns.vendor: Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+
+    ContextMenuArea {
+        Menu {
+            MenuItem {
+                title: @tr("Détails");
+                activated => {
+                    root.clicked();
+                }
+            }
+
+            MenuItem {
+                title: root.host.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
+                activated => {
+                    root.toggle-favorite();
+                }
+            }
+
+            MenuSeparator { }
+
+            for offer in root.host.offers: MenuItem {
+                title: Labels.action(offer.action);
+                enabled: offer.missing == "";
+                activated => {
+                    root.action(offer.action);
+                }
+            }
+
+            MenuSeparator { }
+
+            MenuItem {
+                title: @tr("Copier l'adresse IP");
+                activated => {
+                    root.copy(root.host.ip);
+                }
+            }
+
+            if root.host.mac != "": MenuItem {
+                title: @tr("Copier l'adresse MAC");
+                activated => {
+                    root.copy(root.host.mac);
+                }
+            }
+
+            if root.host.name != "": MenuItem {
+                title: @tr("Copier le nom");
+                activated => {
+                    root.copy(root.host.name);
+                }
+            }
+        }
+
+        TouchArea {
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}

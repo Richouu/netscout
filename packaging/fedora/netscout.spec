@@ -1,0 +1,103 @@
+# Construction : `packaging/source-tarball.sh --vendor`, copier les deux archives de dist/ dans
+# ~/rpmbuild/SOURCES, puis `rpmbuild -ba packaging/fedora/netscout.spec`.
+# Les crates sont embarquées (archive vendor) : la construction se fait hors ligne.
+
+Name:           netscout
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
+Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
+
+# NetScout est sous GPL-3.0-or-later. Licences des crates embarquées (détail par crate dans
+# LICENSE.dependencies) : quand une crate offre un choix « A OR B », MIT ou Apache-2.0 déjà
+# présents sont retenus ; Slint est pris sous GPL-3.0-only.
+License:        GPL-3.0-or-later AND GPL-3.0-only AND Apache-2.0 AND MIT AND Unicode-3.0 AND BSD-3-Clause AND BSD-2-Clause AND Zlib AND ISC AND BSL-1.0 AND MPL-2.0
+Source0:        %{name}-%{version}.tar.gz
+Source1:        %{name}-%{version}-vendor.tar.gz
+
+ExclusiveArch:  x86_64 aarch64
+
+BuildRequires:  cargo >= 1.92
+BuildRequires:  rust >= 1.92
+BuildRequires:  gcc
+BuildRequires:  pkgconfig(fontconfig)
+BuildRequires:  desktop-file-utils
+BuildRequires:  libappstream-glib
+
+# Chargées à l'exécution (dlopen) par winit et le rendu OpenGL : RPM ne les voit pas seul.
+# Déclarées par soname, comme le veut Fedora pour une bibliothèque.
+Requires:       libwayland-client.so.0()(64bit)
+Requires:       libwayland-egl.so.1()(64bit)
+Requires:       libxkbcommon.so.0()(64bit)
+Requires:       libEGL.so.1()(64bit)
+Requires:       hicolor-icon-theme
+
+Recommends:     xdg-utils
+Recommends:     xdg-desktop-portal
+Recommends:     samba-client
+Recommends:     openssh-clients
+Recommends:     traceroute
+Suggests:       freerdp
+Suggests:       remmina
+Suggests:       tigervnc
+Suggests:       konsole
+
+%description
+NetScout scans the local network and lists every device that answers, with its
+name, MAC address, manufacturer and open services, without root privileges. An
+optional ARP sweep runs in a small helper that alone holds CAP_NET_RAW.
+
+%description -l fr
+NetScout scanne le réseau local et liste chaque appareil qui répond, avec son
+nom, son adresse MAC, son fabricant et ses services ouverts, sans droits root.
+Un balayage ARP optionnel passe par un petit helper, seul à porter CAP_NET_RAW.
+
+%prep
+%autosetup -n %{name}-%{version} -a 1
+mkdir -p .cargo
+cat > .cargo/config.toml << 'TOML'
+[source.crates-io]
+replace-with = "vendored-sources"
+
+[source.vendored-sources]
+directory = "vendor"
+TOML
+
+%build
+# Options Rust de Fedora si les macros sont là ; sinon de quoi produire les infos de débogage.
+export RUSTFLAGS="%{?build_rustflags}%{!?build_rustflags:-Copt-level=3 -Cdebuginfo=2}"
+cargo build --release --frozen --workspace
+
+%install
+install -Dpm 0755 target/release/netscout %{buildroot}%{_bindir}/netscout
+install -Dpm 0755 target/release/netscout-cli %{buildroot}%{_bindir}/netscout-cli
+install -Dpm 0755 target/release/netscout-arp-helper \
+    %{buildroot}%{_libexecdir}/netscout/netscout-arp-helper
+desktop-file-install --dir=%{buildroot}%{_datadir}/applications \
+    packaging/org.netscout.NetScout.desktop
+install -Dpm 0644 packaging/org.netscout.NetScout.svg \
+    %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.netscout.NetScout.svg
+install -Dpm 0644 packaging/org.netscout.NetScout.metainfo.xml \
+    %{buildroot}%{_metainfodir}/org.netscout.NetScout.metainfo.xml
+install -Dpm 0644 vendor/LICENSE.dependencies LICENSE.dependencies
+
+%check
+export RUSTFLAGS="%{?build_rustflags}%{!?build_rustflags:-Copt-level=3 -Cdebuginfo=2}"
+cargo test --release --frozen --workspace
+desktop-file-validate %{buildroot}%{_datadir}/applications/org.netscout.NetScout.desktop
+appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.NetScout.metainfo.xml
+
+%files
+%license LICENSE LICENSE.dependencies
+%{_bindir}/netscout
+%{_bindir}/netscout-cli
+%dir %{_libexecdir}/netscout
+# Seul binaire privilégié : RPM pose la capacité à l'installation, sans script.
+%caps(cap_net_raw=ep) %{_libexecdir}/netscout/netscout-arp-helper
+%{_datadir}/applications/org.netscout.NetScout.desktop
+%{_datadir}/icons/hicolor/scalable/apps/org.netscout.NetScout.svg
+%{_metainfodir}/org.netscout.NetScout.metainfo.xml
+
+%changelog
+* Thu Nov 05 2026 NetScout <netscout@localhost> - 0.1.0-1
+- Première version

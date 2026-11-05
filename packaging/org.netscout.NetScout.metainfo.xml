@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.netscout.NetScout</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>NetScout</name>
+  <summary>Find the devices on your local network</summary>
+  <summary xml:lang="fr">Trouver les appareils de votre réseau local</summary>
+
+  <developer id="org.netscout">
+    <name>NetScout</name>
+  </developer>
+
+  <description>
+    <p>
+      NetScout scans your local network and lists every device that answers, with its name,
+      MAC address, manufacturer and open services. It works without root privileges.
+    </p>
+    <p xml:lang="fr">
+      NetScout scanne votre réseau local et liste chaque appareil qui répond, avec son nom,
+      son adresse MAC, son fabricant et ses services ouverts. Il fonctionne sans droits root.
+    </p>
+    <ul>
+      <li>Ping, TCP probes and the kernel neighbor table, plus an optional ARP sweep</li>
+      <li xml:lang="fr">Ping, sondes TCP et table des voisins du noyau, plus un balayage ARP optionnel</li>
+      <li>Names from DNS, mDNS and NetBIOS</li>
+      <li xml:lang="fr">Noms par DNS, mDNS et NetBIOS</li>
+      <li>One-click web, file sharing, SSH, RDP and VNC access, Wake-on-LAN, ping and traceroute</li>
+      <li xml:lang="fr">Accès en un clic au web, aux partages, à SSH, RDP et VNC, Wake-on-LAN, ping et traceroute</li>
+      <li>Favorites, scan history with new devices highlighted, CSV, JSON and HTML export</li>
+      <li xml:lang="fr">Favoris, historique des scans avec les nouveaux appareils en évidence, export CSV, JSON et HTML</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">org.netscout.NetScout.desktop</launchable>
+
+  <categories>
+    <category>Network</category>
+    <category>Monitor</category>
+  </categories>
+
+  <provides>
+    <binary>netscout</binary>
+    <binary>netscout-cli</binary>
+  </provides>
+
+  <content_rating type="oars-1.1"/>
+
+  <releases>
+    <release version="0.1.0" date="2026-11-05">
+      <description>
+        <p>First release.</p>
+        <p xml:lang="fr">Première version.</p>
+      </description>
+    </release>
+  </releases>
+</component>

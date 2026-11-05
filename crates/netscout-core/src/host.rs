@@ -1,0 +1,137 @@
+//! Résultat d'un scan pour un hôte.
+
+use std::net::Ipv4Addr;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+use crate::inspect::Inspection;
+use crate::mac::MacAddr;
+use crate::names::HostName;
+use crate::oui::OuiDb;
+use crate::services::Service;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HostStatus {
+    Online,
+    Offline,
+}
+
+/// Comment l'hôte a été détecté.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "method", rename_all = "snake_case")]
+pub enum Detection {
+    Icmp,
+    /// `open` : la connexion a abouti. Sinon le port a refusé, ce qui prouve seulement que
+    /// l'hôte existe.
+    Tcp {
+        port: u16,
+        open: bool,
+    },
+    /// Seule la table des voisins le connaît : l'hôte bloque ICMP et TCP mais répond à l'ARP.
+    Neighbor,
+    /// Réponse au balayage ARP du mode privilégié.
+    Arp,
+}
+
+/// Identité d'un appareil d'un scan à l'autre : la MAC suit un appareil dont l'IP change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum DeviceKey {
+    Mac(MacAddr),
+    Ip(Ipv4Addr),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HostRecord {
+    pub ip: Ipv4Addr,
+    pub status: HostStatus,
+    pub detection: Option<Detection>,
+    pub rtt_ms: Option<f64>,
+    pub mac: Option<MacAddr>,
+    pub vendor: Option<String>,
+    /// MAC aléatoire probable (téléphones notamment), d'où l'absence de fabricant.
+    pub randomized_mac: bool,
+    /// Meilleur nom connu, repris de `names`.
+    pub hostname: Option<String>,
+    /// Tous les noms trouvés, par ordre de préférence de la source.
+    pub names: Vec<HostName>,
+    /// Groupe de travail ou domaine NetBIOS.
+    pub workgroup: Option<String>,
+    pub services: Vec<Service>,
+    /// Noms et services ont été cherchés : sans eux, une colonne vide veut dire « en cours ».
+    #[serde(skip)]
+    pub inspected: bool,
+}
+
+impl Default for HostRecord {
+    fn default() -> Self {
+        Self::offline(Ipv4Addr::UNSPECIFIED)
+    }
+}
+
+impl HostRecord {
+    /// Clé d'appareil pour comparer deux scans : la MAC si elle est connue, sinon l'IP.
+    pub fn device_key(&self) -> DeviceKey {
+        match self.mac {
+            Some(mac) => DeviceKey::Mac(mac),
+            None => DeviceKey::Ip(self.ip),
+        }
+    }
+
+    pub fn offline(ip: Ipv4Addr) -> Self {
+        Self {
+            ip,
+            status: HostStatus::Offline,
+            detection: None,
+            rtt_ms: None,
+            mac: None,
+            vendor: None,
+            randomized_mac: false,
+            hostname: None,
+            names: Vec::new(),
+            workgroup: None,
+            services: Vec::new(),
+            inspected: false,
+        }
+    }
+
+    pub fn online(ip: Ipv4Addr, detection: Detection, rtt: Option<Duration>) -> Self {
+        Self {
+            status: HostStatus::Online,
+            detection: Some(detection),
+            rtt_ms: rtt.map(|rtt| rtt.as_secs_f64() * 1000.0),
+            ..Self::offline(ip)
+        }
+    }
+
+    /// Enregistre la MAC et en déduit le fabricant. Renvoie `true` si elle a changé.
+    pub fn set_mac(&mut self, mac: MacAddr, oui: &OuiDb) -> bool {
+        if self.mac == Some(mac) {
+            return false;
+        }
+        self.mac = Some(mac);
+        self.vendor = oui.lookup(mac).map(str::to_owned);
+        self.randomized_mac = self.vendor.is_none() && mac.is_locally_administered();
+        true
+    }
+
+    /// Intègre les noms et services trouvés. La MAC annoncée par NetBIOS ne sert qu'à défaut
+    /// de celle de la table des voisins, plus sûre.
+    pub fn apply_inspection(&mut self, inspection: Inspection, oui: &OuiDb) {
+        let Inspection { names, open_ports } = inspection;
+        if self.mac.is_none()
+            && let Some(mac) = names.mac
+        {
+            self.set_mac(mac, oui);
+        }
+        let mut found = names.names;
+        found.sort_by_key(|name| name.source);
+        self.hostname = found.first().map(|name| name.name.clone());
+        self.names = found;
+        self.workgroup = names.workgroup;
+        self.services = open_ports.into_iter().map(Service::new).collect();
+        self.inspected = true;
+    }
+}
