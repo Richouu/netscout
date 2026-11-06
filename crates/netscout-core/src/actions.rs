@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::OnceLock;
 
+#[cfg(not(windows))]
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use thiserror::Error;
 
@@ -15,9 +16,22 @@ use crate::host::HostRecord;
 use crate::services::ServiceKind;
 use crate::tools::Toolbox;
 
+#[cfg(not(windows))]
+const OPENER: &str = "xdg-open";
+#[cfg(not(windows))]
 const RDP_CLIENTS: [&str; 4] = ["xfreerdp3", "xfreerdp", "remmina", "krdc"];
+#[cfg(not(windows))]
 const VNC_CLIENTS: [&str; 5] = ["vncviewer", "remmina", "krdc", "gvncviewer", "vinagre"];
+#[cfg(not(windows))]
 const TRACE_TOOLS: [&str; 2] = ["traceroute", "tracepath"];
+
+/// L'Explorateur ouvre les URL dans le navigateur par défaut et les chemins `\\hôte\partage`.
+#[cfg(windows)]
+const OPENER: &str = "explorer";
+#[cfg(windows)]
+const RDP_CLIENTS: [&str; 1] = ["mstsc"];
+#[cfg(windows)]
+const VNC_CLIENTS: [&str; 2] = ["vncviewer", "tvnviewer"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
@@ -53,12 +67,16 @@ pub enum Distro {
     Arch,
     Fedora,
     Debian,
+    Windows,
     Other,
 }
 
 impl Distro {
     /// Lit `/etc/os-release` une fois.
     pub fn current() -> Self {
+        if cfg!(windows) {
+            return Self::Windows;
+        }
         static CURRENT: OnceLock<Distro> = OnceLock::new();
         *CURRENT.get_or_init(|| {
             std::fs::read_to_string("/etc/os-release")
@@ -97,6 +115,14 @@ impl Missing {
 
     pub fn packages_for(self, distro: Distro) -> &'static str {
         match (self, distro) {
+            (Self::XdgOpen, Distro::Windows) => "l'Explorateur Windows",
+            (Self::Smbclient | Self::Traceroute, Distro::Windows) => "rien (intégré à NetScout)",
+            (Self::Ssh, Distro::Windows) => {
+                "le client OpenSSH (Paramètres › Système › Fonctionnalités facultatives)"
+            }
+            (Self::Terminal, Distro::Windows) => "Windows Terminal",
+            (Self::RdpClient, Distro::Windows) => "la Connexion Bureau à distance (mstsc)",
+            (Self::VncClient, Distro::Windows) => "TigerVNC ou TightVNC",
             (Self::XdgOpen, _) => "xdg-utils",
             (Self::Smbclient, Distro::Fedora) => "samba-client",
             (Self::Smbclient, _) => "smbclient",
@@ -130,6 +156,25 @@ pub enum ActionError {
     Spawn { program: String, reason: String },
 }
 
+/// Sous Windows, un programme lancé depuis l'interface ne doit pas ouvrir de console vide :
+/// `CREATE_NO_WINDOW`. Une console voulue (SSH) est ouverte par `start`, qui en crée une.
+trait CreationFlags {
+    fn creation_flags_if_windows(&mut self) -> &mut Self;
+}
+
+impl CreationFlags for tokio::process::Command {
+    #[cfg(windows)]
+    fn creation_flags_if_windows(&mut self) -> &mut Self {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        self.creation_flags(CREATE_NO_WINDOW)
+    }
+
+    #[cfg(not(windows))]
+    fn creation_flags_if_windows(&mut self) -> &mut Self {
+        self
+    }
+}
+
 /// Commande prête à lancer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Launch {
@@ -153,6 +198,7 @@ impl Launch {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
+            .creation_flags_if_windows()
             .spawn()
             .map_err(|error| ActionError::Spawn {
                 program: self.program.display().to_string(),
@@ -185,12 +231,7 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
             None
         }
     };
-    let xdg = || {
-        tools
-            .program("xdg-open")
-            .is_none()
-            .then_some(Missing::XdgOpen)
-    };
+    let xdg = || tools.program(OPENER).is_none().then_some(Missing::XdgOpen);
     let mut offers = Vec::new();
     let mut offer = |action, missing| offers.push(Offer { action, missing });
 
@@ -199,13 +240,7 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
     }
     if has(ServiceKind::Smb) {
         offer(Action::OpenFiles, xdg());
-        offer(
-            Action::ListShares,
-            tools
-                .program("smbclient")
-                .is_none()
-                .then_some(Missing::Smbclient),
-        );
+        offer(Action::ListShares, shares_missing(tools));
     }
     if has(ServiceKind::Ssh) {
         offer(Action::Ssh, ssh_missing());
@@ -235,13 +270,7 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
         offer(Action::WakeOnLan, None);
     }
     offer(Action::Ping, None);
-    offer(
-        Action::Traceroute,
-        tools
-            .first_of(&TRACE_TOOLS)
-            .is_none()
-            .then_some(Missing::Traceroute),
-    );
+    offer(Action::Traceroute, traceroute_missing(tools));
     if has(ServiceKind::Ssh) {
         offer(Action::Reboot, ssh_missing());
         offer(Action::Shutdown, ssh_missing());
@@ -258,7 +287,10 @@ pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<La
             let url = web_url(record).ok_or(ActionError::NotApplicable)?;
             open_url(tools, url)
         }
-        Action::OpenFiles => open_url(tools, format!("smb://{ip}/")),
+        Action::OpenFiles => open_url(
+            tools,
+            share_location(ip, None).ok_or(ActionError::NotApplicable)?,
+        ),
         Action::Ftp => open_url(tools, format!("ftp://{ip}/")),
         Action::Ssh => in_terminal(tools, ssh_command(ip, &[])),
         Action::Reboot => in_terminal(tools, ssh_command(ip, &["sudo", "shutdown", "-r", "now"])),
@@ -268,6 +300,7 @@ pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<La
                 .first_of(&RDP_CLIENTS)
                 .ok_or(ActionError::Missing(Missing::RdpClient))?;
             let args = match name {
+                "mstsc" => vec![format!("/v:{ip}")],
                 "xfreerdp3" | "xfreerdp" => vec![format!("/v:{ip}"), "/dynamic-resolution".into()],
                 "remmina" => vec!["-c".into(), format!("rdp://{ip}")],
                 _ => vec![format!("rdp://{ip}")],
@@ -286,6 +319,7 @@ pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<La
             let args = match name {
                 // TigerVNC : « hôte::port » désigne un port, « hôte:n » un écran.
                 "vncviewer" => vec![format!("{ip}::{port}")],
+                "tvnviewer" => vec![format!("-host={ip}"), format!("-port={port}")],
                 "remmina" => vec!["-c".into(), format!("vnc://{ip}:{port}")],
                 _ => vec![format!("vnc://{ip}:{port}")],
             };
@@ -297,11 +331,68 @@ pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<La
     }
 }
 
-/// Ouvre un partage précis dans le gestionnaire de fichiers. Le nom vient du réseau :
-/// il est encodé dans l'URL, qui commence toujours par `smb://`.
+/// Ouvre un partage précis dans le gestionnaire de fichiers. Le nom vient du réseau : sous
+/// Linux il est encodé dans une URL `smb://`, sous Windows il est refusé s'il contient un
+/// caractère qu'un vrai partage ne peut pas porter.
 pub fn open_share(ip: Ipv4Addr, share: &str, tools: &Toolbox) -> Result<Launch, ActionError> {
-    let share = utf8_percent_encode(share, NON_ALPHANUMERIC);
-    open_url(tools, format!("smb://{ip}/{share}/"))
+    let location = share_location(ip, Some(share)).ok_or(ActionError::NotApplicable)?;
+    open_url(tools, location)
+}
+
+/// Emplacement d'un partage, ou de la liste des partages, pour le gestionnaire de fichiers.
+#[cfg(not(windows))]
+fn share_location(ip: Ipv4Addr, share: Option<&str>) -> Option<String> {
+    Some(match share {
+        Some(share) => format!(
+            "smb://{ip}/{}/",
+            utf8_percent_encode(share, NON_ALPHANUMERIC)
+        ),
+        None => format!("smb://{ip}/"),
+    })
+}
+
+#[cfg(windows)]
+fn share_location(ip: Ipv4Addr, share: Option<&str>) -> Option<String> {
+    const FORBIDDEN: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|', ','];
+    match share {
+        None => Some(format!(r"\\{ip}\")),
+        Some(share)
+            if share.is_empty()
+                || share.contains(FORBIDDEN)
+                || share.contains(char::is_control) =>
+        {
+            None
+        }
+        Some(share) => Some(format!(r"\\{ip}\{share}")),
+    }
+}
+
+/// Liste des partages : `smbclient` sous Linux, l'API Windows sinon.
+#[cfg(not(windows))]
+fn shares_missing(tools: &Toolbox) -> Option<Missing> {
+    tools
+        .program("smbclient")
+        .is_none()
+        .then_some(Missing::Smbclient)
+}
+
+#[cfg(windows)]
+fn shares_missing(_tools: &Toolbox) -> Option<Missing> {
+    None
+}
+
+/// Traceroute : `traceroute` ou `tracepath` sous Linux, fait par NetScout sous Windows.
+#[cfg(not(windows))]
+fn traceroute_missing(tools: &Toolbox) -> Option<Missing> {
+    tools
+        .first_of(&TRACE_TOOLS)
+        .is_none()
+        .then_some(Missing::Traceroute)
+}
+
+#[cfg(windows)]
+fn traceroute_missing(_tools: &Toolbox) -> Option<Missing> {
+    None
 }
 
 /// URL web de l'hôte : HTTPS de préférence, sur le port standard si possible.
@@ -340,7 +431,7 @@ pub fn web_url(record: &HostRecord) -> Option<String> {
 
 fn open_url(tools: &Toolbox, url: String) -> Result<Launch, ActionError> {
     let program = tools
-        .program("xdg-open")
+        .program(OPENER)
         .ok_or(ActionError::Missing(Missing::XdgOpen))?;
     Ok(Launch::new(program, vec![url]))
 }
@@ -372,6 +463,7 @@ fn in_terminal(tools: &Toolbox, mut command: Vec<String>) -> Result<Launch, Acti
 mod tests {
     use super::*;
     use crate::host::Detection;
+    #[cfg(not(windows))]
     use crate::mac::MacAddr;
     use crate::services::Service;
     use crate::tools::{Terminal, TerminalStyle};
@@ -382,6 +474,7 @@ mod tests {
         record
     }
 
+    #[cfg(not(windows))]
     fn konsole() -> Option<Terminal> {
         Some(Terminal {
             program: PathBuf::from("/usr/bin/konsole"),
@@ -389,6 +482,7 @@ mod tests {
         })
     }
 
+    #[cfg(not(windows))]
     fn full_tools() -> Toolbox {
         Toolbox::with(
             &[
@@ -407,6 +501,7 @@ mod tests {
         offers.iter().map(|offer| offer.action).collect()
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn offers_follow_open_services() {
         let offers = offers(&host(&[22, 445, 443]), &full_tools());
@@ -426,6 +521,7 @@ mod tests {
         assert!(offers.iter().all(|offer| offer.missing.is_none()));
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn bare_host_gets_ping_traceroute_and_wol_with_mac() {
         let mut record = host(&[]);
@@ -437,6 +533,7 @@ mod tests {
         assert!(actions(&offers(&record, &full_tools())).contains(&Action::WakeOnLan));
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn missing_programs_are_reported() {
         let tools = Toolbox::with(&["ssh"], None);
@@ -469,6 +566,8 @@ mod tests {
         assert_eq!(web_url(&host(&[22])), None);
     }
 
+    // Commandes Linux (terminal, `ssh`, `/bin/echo`) ; Windows a les siennes.
+    #[cfg(unix)]
     #[test]
     fn ssh_runs_in_terminal() {
         let launch = launch(Action::Ssh, &host(&[22]), &full_tools()).unwrap();
@@ -476,6 +575,8 @@ mod tests {
         assert_eq!(launch.args, ["-e", "/usr/bin/ssh", "10.0.0.5"]);
     }
 
+    // Commandes Linux (terminal, `ssh`, `/bin/echo`) ; Windows a les siennes.
+    #[cfg(unix)]
     #[test]
     fn shutdown_uses_sudo_over_ssh() {
         let launch = launch(Action::Shutdown, &host(&[22]), &full_tools()).unwrap();
@@ -494,6 +595,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn clients_get_their_own_syntax() {
         let rdp = launch(Action::Rdp, &host(&[3389]), &full_tools()).unwrap();
@@ -508,6 +610,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn share_names_are_encoded() {
         let launch = open_share(
@@ -522,6 +625,7 @@ mod tests {
         );
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn missing_xdg_open_is_an_error() {
         let tools = Toolbox::with(&[], None);
@@ -559,5 +663,75 @@ mod tests {
         assert_eq!(Missing::Smbclient.packages_for(Distro::Arch), "smbclient");
         assert_eq!(Missing::Ssh.packages_for(Distro::Fedora), "openssh-clients");
         assert_eq!(Missing::Ssh.packages_for(Distro::Arch), "openssh");
+    }
+
+    #[cfg(windows)]
+    fn windows_tools(terminal: TerminalStyle) -> Toolbox {
+        Toolbox::with(
+            &["explorer", "mstsc", "ssh", "tvnviewer"],
+            Some(Terminal {
+                program: PathBuf::from("cmd"),
+                style: terminal,
+            }),
+        )
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_offers_need_no_extra_program() {
+        let offers = offers(
+            &host(&[22, 445, 3389]),
+            &windows_tools(TerminalStyle::Direct),
+        );
+        assert!(offers.iter().all(|offer| offer.missing.is_none()));
+        assert!(actions(&offers).contains(&Action::ListShares));
+        assert!(actions(&offers).contains(&Action::Traceroute));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_commands() {
+        let tools = windows_tools(TerminalStyle::CmdStart);
+        let files = launch(Action::OpenFiles, &host(&[445]), &tools).unwrap();
+        assert_eq!(files.args, [r"\\10.0.0.5\"]);
+        let rdp = launch(Action::Rdp, &host(&[3389]), &tools).unwrap();
+        assert_eq!(rdp.args, ["/v:10.0.0.5"]);
+        let vnc = launch(Action::Vnc, &host(&[5900]), &tools).unwrap();
+        assert_eq!(vnc.args, ["-host=10.0.0.5", "-port=5900"]);
+        let ssh = launch(Action::Ssh, &host(&[22]), &tools).unwrap();
+        assert_eq!(ssh.args[..5], ["/c", "start", "NetScout SSH", "cmd", "/k"]);
+        assert_eq!(ssh.args.last().map(String::as_str), Some("10.0.0.5"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_share_names_are_checked() {
+        let tools = windows_tools(TerminalStyle::Direct);
+        let ip = Ipv4Addr::new(10, 0, 0, 5);
+        assert_eq!(
+            open_share(ip, "Photos", &tools).unwrap().args,
+            [r"\\10.0.0.5\Photos"]
+        );
+        assert_eq!(
+            open_share(ip, r"..\x", &tools),
+            Err(ActionError::NotApplicable)
+        );
+        assert_eq!(
+            open_share(ip, "a,b", &tools),
+            Err(ActionError::NotApplicable)
+        );
+    }
+
+    #[test]
+    fn windows_package_hints() {
+        assert_eq!(
+            Missing::VncClient.packages_for(Distro::Windows),
+            "TigerVNC ou TightVNC"
+        );
+        assert!(
+            Missing::Ssh
+                .packages_for(Distro::Windows)
+                .contains("OpenSSH")
+        );
     }
 }

@@ -1,49 +1,13 @@
-//! Table des voisins du noyau (ARP), lue par netlink sans privilège.
-
-use std::future::Future;
-use std::net::Ipv4Addr;
-use std::time::Duration;
+//! Linux : table des voisins du noyau lue par netlink, sans privilège.
 
 use futures::TryStreamExt;
 use netlink_packet_route::AddressFamily;
 use netlink_packet_route::neighbour::{
     NeighbourAddress, NeighbourAttribute, NeighbourMessage, NeighbourState,
 };
-use thiserror::Error;
 
+use super::{Neighbor, NeighborError, NeighborSource, NeighborState, SNAPSHOT_TIMEOUT};
 use crate::mac::MacAddr;
-
-const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(2);
-
-#[derive(Debug, Error)]
-pub enum NeighborError {
-    #[error("connexion netlink impossible : {0}")]
-    Connection(#[from] std::io::Error),
-    #[error("lecture de la table des voisins impossible : {0}")]
-    Request(#[from] rtnetlink::Error),
-    #[error("la table des voisins n'a pas répondu à temps")]
-    Timeout,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NeighborState {
-    /// Le noyau vient de confirmer la présence de l'hôte.
-    Reachable,
-    /// Connu, mais sans confirmation récente : l'hôte peut être parti depuis.
-    Unconfirmed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Neighbor {
-    pub ip: Ipv4Addr,
-    pub mac: MacAddr,
-    pub state: NeighborState,
-}
-
-/// Source de la table des voisins, remplaçable dans les tests.
-pub trait NeighborSource: Send + Sync + 'static {
-    fn snapshot(&self) -> impl Future<Output = Result<Vec<Neighbor>, NeighborError>> + Send;
-}
 
 /// Lecture réelle via `rtnetlink`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -51,7 +15,8 @@ pub struct NetlinkNeighbors;
 
 impl NeighborSource for NetlinkNeighbors {
     async fn snapshot(&self) -> Result<Vec<Neighbor>, NeighborError> {
-        let (connection, handle, _messages) = rtnetlink::new_connection()?;
+        let (connection, handle, _messages) =
+            rtnetlink::new_connection().map_err(NeighborError::Connection)?;
         let connection = tokio::spawn(connection);
         let dump = handle
             .neighbours()
@@ -61,7 +26,9 @@ impl NeighborSource for NetlinkNeighbors {
             .try_collect::<Vec<_>>();
         let result = tokio::time::timeout(SNAPSHOT_TIMEOUT, dump).await;
         connection.abort();
-        let messages = result.map_err(|_| NeighborError::Timeout)??;
+        let messages = result
+            .map_err(|_| NeighborError::Timeout)?
+            .map_err(|error| NeighborError::Request(error.to_string()))?;
         Ok(messages.iter().filter_map(from_message).collect())
     }
 }
@@ -96,6 +63,7 @@ fn from_message(message: &NeighbourMessage) -> Option<Neighbor> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::Ipv4Addr;
 
     const MAC: [u8; 6] = [0xAA, 0xBB, 0xCC, 1, 2, 3];
     const IP: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);

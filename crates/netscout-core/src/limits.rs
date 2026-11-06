@@ -1,10 +1,19 @@
 //! Limite de descripteurs de fichiers du processus.
 
 /// Descripteurs gardés en réserve pour le reste du processus.
+#[cfg(unix)]
 const RESERVED_DESCRIPTORS: u64 = 64;
+
+/// Windows ne limite pas les sockets par un nombre de descripteurs : seule la concurrence
+/// réglée borne le scan.
+#[cfg(windows)]
+pub fn raise_socket_budget() -> u64 {
+    4096
+}
 
 /// Relève la limite souple au niveau de la limite dure et renvoie le nombre de sockets
 /// utilisables en parallèle. La valeur souple habituelle (1024) briderait un scan rapide.
+#[cfg(unix)]
 pub fn raise_socket_budget() -> u64 {
     let mut limit = libc::rlimit {
         rlim_cur: 0,

@@ -12,7 +12,7 @@ use netscout_core::iface::NetInterface;
 use netscout_core::monitor::MonitorLine;
 use netscout_core::names::NameSource;
 use netscout_core::services::Service;
-use netscout_core::smb::{Credentials, Share, ShareKind, SmbError};
+use netscout_core::smb::{Credentials, Share, ShareKind, ShareLister, SmbError};
 use netscout_core::tools::Toolbox;
 use netscout_core::wol;
 use slint::{Model, ModelRc, SharedString, VecModel};
@@ -309,7 +309,7 @@ fn list_shares(
     ip: Ipv4Addr,
     credentials: Option<Credentials>,
 ) {
-    let Some(smbclient) = state.details.tools.program("smbclient") else {
+    let Some(lister) = ShareLister::detect(&state.details.tools) else {
         window.set_shares_error(
             format!(
                 "Programme manquant : installez {}.",
@@ -321,13 +321,7 @@ fn list_shares(
         return;
     };
     window.set_shares_state(SharesState::Loading);
-    engine::spawn_shares(
-        &state.handle,
-        smbclient.to_owned(),
-        ip,
-        credentials,
-        state.ui_tx.clone(),
-    );
+    engine::spawn_shares(&state.handle, lister, ip, credentials, state.ui_tx.clone());
 }
 
 pub fn host_details(record: &HostRecord, state: &UiState) -> HostDetails {

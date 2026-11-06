@@ -2,6 +2,10 @@ import { Button, CheckBox, LineEdit, ListView, Palette, ProgressIndicator } from
 import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Labels, MonitorKind, NameRow, NameSourceKind, Phase, SettingsForm, ShareRow, SharesState, SortColumn } from "types.slint";
 import { HostRowView, Layout, TableHeader } from "table.slint";
 import { DetailsPanel } from "details.slint";
+// Police embarquée : sous Windows, le rendu logiciel ne doit dépendre d'aucune police installée.
+import "fonts/NotoSans-Regular.ttf";
+import "fonts/NotoSans-Bold.ttf";
+import "fonts/NotoSansMono-Regular.ttf";
 import { HistoryDialog, SettingsDialog } from "dialogs.slint";
 
 export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, SettingsForm, ShareRow, SharesState, SortColumn }
@@ -108,7 +112,13 @@ export component AppWindow inherits Window {
         clipboard.text = "";
     }
 
+    /// Police par défaut. Noto Sans, embarquée, dès la création de la fenêtre : sous Windows
+    /// le rendu logiciel mesure le texte avant que Rust ne puisse rien régler. Rust la vide
+    /// sous Linux pour revenir à la police du système.
+    in property <string> font-family: "Noto Sans";
+
     title: @tr("NetScout");
+    default-font-family: root.font-family;
     // Sous Wayland, l'icône vient du .desktop via l'identifiant d'application ; celle-ci sert à X11.
     icon: @image-url("../../../packaging/org.netscout.NetScout.svg");
     preferred-width: 1360px;

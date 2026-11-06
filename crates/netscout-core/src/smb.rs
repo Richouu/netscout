@@ -1,7 +1,7 @@
-//! Liste des partages SMB d'un hôte avec `smbclient -L`.
+//! Liste des partages SMB d'un hôte : `smbclient -L` sous Linux, `NetShareEnum` sous Windows.
 
 use std::net::Ipv4Addr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
@@ -51,6 +51,50 @@ impl std::fmt::Debug for Credentials {
         f.debug_struct("Credentials")
             .field("user", &self.user)
             .finish_non_exhaustive()
+    }
+}
+
+/// Moyen de lister les partages sur cette machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShareLister {
+    Smbclient(PathBuf),
+    /// Windows : `NetShareEnum`, avec la session de l'utilisateur ou les identifiants saisis.
+    #[cfg(windows)]
+    Native,
+}
+
+impl ShareLister {
+    #[cfg(windows)]
+    pub fn detect(_tools: &crate::tools::Toolbox) -> Option<Self> {
+        Some(Self::Native)
+    }
+
+    #[cfg(not(windows))]
+    pub fn detect(tools: &crate::tools::Toolbox) -> Option<Self> {
+        tools
+            .program("smbclient")
+            .map(|path| Self::Smbclient(path.to_owned()))
+    }
+
+    pub async fn list(
+        &self,
+        ip: Ipv4Addr,
+        credentials: Option<&Credentials>,
+    ) -> Result<Vec<Share>, SmbError> {
+        match self {
+            Self::Smbclient(path) => list_shares(path, ip, credentials).await,
+            #[cfg(windows)]
+            Self::Native => {
+                let credentials = credentials.cloned();
+                let listing = tokio::task::spawn_blocking(move || {
+                    native::list_shares(ip, credentials.as_ref())
+                });
+                tokio::time::timeout(LIST_TIMEOUT, listing)
+                    .await
+                    .map_err(|_| SmbError::Timeout)?
+                    .map_err(|error| SmbError::Failed(error.to_string()))?
+            }
+        }
     }
 }
 
@@ -143,6 +187,204 @@ fn classify_error(output: &str) -> Option<SmbError> {
         Some(SmbError::Unreachable)
     } else {
         None
+    }
+}
+
+#[cfg(windows)]
+mod native {
+    use std::net::Ipv4Addr;
+
+    use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, NO_ERROR};
+    use windows_sys::Win32::NetworkManagement::NetManagement::{
+        MAX_PREFERRED_LENGTH, NERR_Success, NetApiBufferFree,
+    };
+    use windows_sys::Win32::NetworkManagement::WNet::{
+        CONNECT_TEMPORARY, NETRESOURCEW, RESOURCETYPE_ANY, WNetAddConnection2W,
+        WNetCancelConnection2W,
+    };
+    use windows_sys::Win32::Storage::FileSystem::{
+        NetShareEnum, SHARE_INFO_1, STYPE_DISKTREE, STYPE_PRINTQ, STYPE_SPECIAL,
+    };
+
+    use super::{Credentials, Share, ShareKind, SmbError};
+    use crate::names;
+
+    const ERROR_ACCESS_DENIED: u32 = 5;
+    const ERROR_NOT_SUPPORTED: u32 = 50;
+    const ERROR_BAD_NETPATH: u32 = 53;
+    const ERROR_LOGON_FAILURE: u32 = 1326;
+    const ERROR_NETWORK_UNREACHABLE: u32 = 1231;
+    const RPC_S_SERVER_UNAVAILABLE: u32 = 1722;
+
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    fn classify(code: u32) -> SmbError {
+        match code {
+            ERROR_ACCESS_DENIED => SmbError::AccessDenied,
+            ERROR_LOGON_FAILURE => SmbError::LogonFailure,
+            ERROR_BAD_NETPATH | ERROR_NETWORK_UNREACHABLE | RPC_S_SERVER_UNAVAILABLE => {
+                SmbError::Unreachable
+            }
+            // Wine, notamment, ne sait pas interroger une machine distante.
+            ERROR_NOT_SUPPORTED => {
+                SmbError::Failed("liste des partages non prise en charge par ce système".into())
+            }
+            other => SmbError::Failed(format!("code Windows {other}")),
+        }
+    }
+
+    /// Connexion à `IPC$` avec des identifiants, refermée à la fin de la liste.
+    struct IpcSession(Vec<u16>);
+
+    impl IpcSession {
+        fn open(ip: Ipv4Addr, credentials: &Credentials) -> Result<Self, SmbError> {
+            let mut remote = wide(&format!(r"\\{ip}\IPC$"));
+            let user = wide(&credentials.user);
+            let password = wide(&credentials.password);
+            // SAFETY: `NETRESOURCEW` accepte des zéros pour les champs inutiles.
+            let mut resource: NETRESOURCEW = unsafe { std::mem::zeroed() };
+            resource.dwType = RESOURCETYPE_ANY;
+            resource.lpRemoteName = remote.as_mut_ptr();
+            // SAFETY: les chaînes UTF-16 terminées par zéro vivent pendant l'appel.
+            let status = unsafe {
+                WNetAddConnection2W(
+                    &raw const resource,
+                    password.as_ptr(),
+                    user.as_ptr(),
+                    CONNECT_TEMPORARY,
+                )
+            };
+            if status != NO_ERROR {
+                return Err(classify(status));
+            }
+            Ok(Self(remote))
+        }
+    }
+
+    impl Drop for IpcSession {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` est le nom UTF-16 de la connexion ouverte par `open`.
+            unsafe { WNetCancelConnection2W(self.0.as_ptr(), 0, 1) };
+        }
+    }
+
+    /// Bloque le thread : à lancer avec `spawn_blocking`.
+    pub(super) fn list_shares(
+        ip: Ipv4Addr,
+        credentials: Option<&Credentials>,
+    ) -> Result<Vec<Share>, SmbError> {
+        let _session = credentials
+            .map(|credentials| IpcSession::open(ip, credentials))
+            .transpose()?;
+        let server = wide(&format!(r"\\{ip}"));
+        let mut buffer: *mut u8 = std::ptr::null_mut();
+        let (mut read, mut total) = (0u32, 0u32);
+        // SAFETY: `server` est une chaîne UTF-16 terminée ; `buffer` reçoit un tableau alloué
+        // par l'API, libéré plus bas par `NetApiBufferFree`.
+        let status = unsafe {
+            NetShareEnum(
+                server.as_ptr(),
+                1,
+                &raw mut buffer,
+                MAX_PREFERRED_LENGTH,
+                &raw mut read,
+                &raw mut total,
+                std::ptr::null_mut(),
+            )
+        };
+        if status != NERR_Success && status != ERROR_MORE_DATA {
+            if !buffer.is_null() {
+                // SAFETY: tampon alloué par `NetShareEnum`.
+                unsafe { NetApiBufferFree(buffer.cast()) };
+            }
+            return Err(classify(status));
+        }
+        let mut shares = Vec::new();
+        if !buffer.is_null() {
+            // SAFETY: au niveau 1, le tampon contient `read` structures `SHARE_INFO_1`.
+            let entries =
+                unsafe { std::slice::from_raw_parts(buffer.cast::<SHARE_INFO_1>(), read as usize) };
+            shares = entries.iter().filter_map(share).collect();
+            // SAFETY: tampon alloué par `NetShareEnum`, plus lu après.
+            unsafe { NetApiBufferFree(buffer.cast()) };
+        }
+        Ok(shares)
+    }
+
+    fn share(entry: &SHARE_INFO_1) -> Option<Share> {
+        if entry.shi1_type & STYPE_SPECIAL != 0 {
+            return None;
+        }
+        let kind = match entry.shi1_type & 0xFF {
+            STYPE_DISKTREE => ShareKind::Disk,
+            STYPE_PRINTQ => ShareKind::Printer,
+            _ => return None,
+        };
+        let name = names::clean(&read_wide(entry.shi1_netname)?)?;
+        if name.ends_with('$') {
+            return None;
+        }
+        let comment = read_wide(entry.shi1_remark)
+            .and_then(|text| names::clean(&text))
+            .unwrap_or_default();
+        Some(Share {
+            name,
+            kind,
+            comment,
+        })
+    }
+
+    /// Chaîne UTF-16 terminée par zéro renvoyée par l'API.
+    fn read_wide(text: *const u16) -> Option<String> {
+        if text.is_null() {
+            return None;
+        }
+        // SAFETY: l'API renvoie des chaînes terminées par zéro, valides tant que le tampon
+        // n'est pas libéré ; la lecture s'arrête au zéro, bornée par sécurité.
+        let length = (0..1024)
+            .take_while(|&i| unsafe { *text.add(i) } != 0)
+            .count();
+        // SAFETY: les `length` caractères précédant le zéro sont lisibles.
+        let units = unsafe { std::slice::from_raw_parts(text, length) };
+        Some(String::from_utf16_lossy(units))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn classifies_windows_errors() {
+            assert_eq!(classify(5), SmbError::AccessDenied);
+            assert_eq!(classify(1326), SmbError::LogonFailure);
+            assert_eq!(classify(53), SmbError::Unreachable);
+            assert!(matches!(classify(87), SmbError::Failed(_)));
+        }
+
+        #[test]
+        fn keeps_disks_and_printers_only() {
+            let mut name = wide("Photos");
+            let mut admin = wide("C$");
+            let mut remark = wide("Famille");
+            let disk = SHARE_INFO_1 {
+                shi1_netname: name.as_mut_ptr(),
+                shi1_type: STYPE_DISKTREE,
+                shi1_remark: remark.as_mut_ptr(),
+            };
+            let shared = share(&disk).unwrap();
+            assert_eq!(
+                (shared.name.as_str(), shared.comment.as_str()),
+                ("Photos", "Famille")
+            );
+            let hidden = SHARE_INFO_1 {
+                shi1_netname: admin.as_mut_ptr(),
+                shi1_type: STYPE_DISKTREE | STYPE_SPECIAL,
+                shi1_remark: std::ptr::null_mut(),
+            };
+            assert!(share(&hidden).is_none());
+        }
     }
 }
 

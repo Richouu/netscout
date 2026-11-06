@@ -1,20 +1,19 @@
 //! Outils de diagnostic qui tournent jusqu'à annulation : ping continu et traceroute.
 
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use surge_ping::{Client, Config, ICMP, PingIdentifier, PingSequence, SurgeError};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::icmp::IcmpClient;
 use crate::names;
 
 const PING_INTERVAL: Duration = Duration::from_secs(1);
 const PING_TIMEOUT: Duration = Duration::from_secs(1);
-const PING_PAYLOAD: [u8; 56] = [0; 56];
 
 /// Une ligne de sortie d'un outil.
 #[derive(Clone, Debug, PartialEq)]
@@ -32,22 +31,13 @@ pub enum MonitorLine {
 
 /// Pingue `ip` chaque seconde jusqu'à `cancel` ou fermeture du récepteur.
 pub async fn ping(ip: Ipv4Addr, lines: mpsc::Sender<MonitorLine>, cancel: CancellationToken) {
-    let config = Config::builder().kind(ICMP::V4).build();
-    let client = match Client::new(&config) {
+    let client = match IcmpClient::new() {
         Ok(client) => client,
         Err(error) => {
-            let _ = lines
-                .send(MonitorLine::Failed(format!(
-                    "ping ICMP indisponible ({error}) : voir net.ipv4.ping_group_range"
-                )))
-                .await;
+            let _ = lines.send(MonitorLine::Failed(error.to_string())).await;
             return;
         }
     };
-    let mut pinger = client
-        .pinger(IpAddr::V4(ip), PingIdentifier(std::process::id() as u16))
-        .await;
-    pinger.timeout(PING_TIMEOUT);
     let mut ticks = tokio::time::interval(PING_INTERVAL);
     for sequence in 0..=u16::MAX {
         tokio::select! {
@@ -56,17 +46,10 @@ pub async fn ping(ip: Ipv4Addr, lines: mpsc::Sender<MonitorLine>, cancel: Cancel
         }
         let reply = tokio::select! {
             () = cancel.cancelled() => return,
-            reply = pinger.ping(PingSequence(sequence), &PING_PAYLOAD) => reply,
+            reply = client.echo(ip, sequence, PING_TIMEOUT) => reply,
         };
         let line = match reply {
-            Ok((_, rtt)) => MonitorLine::Ping {
-                sequence,
-                rtt: Some(rtt),
-            },
-            Err(SurgeError::Timeout { .. }) => MonitorLine::Ping {
-                sequence,
-                rtt: None,
-            },
+            Ok(rtt) => MonitorLine::Ping { sequence, rtt },
             Err(error) => MonitorLine::Failed(error.to_string()),
         };
         let failed = matches!(line, MonitorLine::Failed(_));
@@ -74,6 +57,64 @@ pub async fn ping(ip: Ipv4Addr, lines: mpsc::Sender<MonitorLine>, cancel: Cancel
             return;
         }
     }
+}
+
+/// Sauts au plus, comme `tracert`.
+#[cfg(windows)]
+const MAX_HOPS: u8 = 30;
+
+/// Traceroute fait par NetScout sous Windows : un écho par durée de vie croissante, plutôt que
+/// la sortie de `tracert`, dont la langue et l'encodage changent selon le système.
+#[cfg(windows)]
+pub async fn traceroute_native(
+    ip: Ipv4Addr,
+    lines: mpsc::Sender<MonitorLine>,
+    cancel: CancellationToken,
+) {
+    use crate::icmp::Hop;
+
+    let client = match IcmpClient::new() {
+        Ok(client) => client,
+        Err(error) => {
+            let _ = lines.send(MonitorLine::Failed(error.to_string())).await;
+            return;
+        }
+    };
+    if lines
+        .send(MonitorLine::Text(format!(
+            "Itinéraire vers {ip}, {MAX_HOPS} sauts au plus"
+        )))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    for ttl in 1..=MAX_HOPS {
+        let hop = tokio::select! {
+            () = cancel.cancelled() => return,
+            hop = client.hop(ip, ttl, PING_TIMEOUT) => hop,
+        };
+        let (line, reached) = match hop {
+            Ok(Hop::Reached(from, rtt)) => (hop_line(ttl, Some((from, rtt))), true),
+            Ok(Hop::Router(from, rtt)) => (hop_line(ttl, Some((from, rtt))), false),
+            Ok(Hop::Silent) => (hop_line(ttl, None), false),
+            Err(error) => (MonitorLine::Failed(error.to_string()), true),
+        };
+        if lines.send(line).await.is_err() || reached {
+            return;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn hop_line(ttl: u8, answer: Option<(Ipv4Addr, Duration)>) -> MonitorLine {
+    MonitorLine::Text(match answer {
+        Some((from, rtt)) => {
+            let millis = format!("{:.1}", rtt.as_secs_f64() * 1000.0).replace('.', ",");
+            format!("{ttl:>2}  {from:<15}  {millis} ms")
+        }
+        None => format!("{ttl:>2}  *"),
+    })
 }
 
 /// Lance `traceroute` (ou `tracepath`) et transmet sa sortie ligne à ligne.
@@ -155,6 +196,8 @@ pub async fn traceroute(
 mod tests {
     use super::*;
 
+    // Commandes Linux (terminal, `ssh`, `/bin/echo`) ; Windows a les siennes.
+    #[cfg(unix)]
     #[tokio::test]
     async fn traceroute_streams_program_output() {
         // `echo` remplace traceroute : il avale `-n` et renvoie le reste de ses arguments.

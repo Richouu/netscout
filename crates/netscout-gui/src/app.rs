@@ -81,7 +81,11 @@ impl UiState {
 
 impl App {
     pub fn new() -> Result<Self> {
+        select_renderer();
         let window = AppWindow::new().context("impossible de créer la fenêtre")?;
+        if !cfg!(windows) {
+            window.set_font_family(SharedString::new());
+        }
         // Après la création de la fenêtre (Slint n'a pas de plateforme avant) mais avant son
         // affichage : KWin relie la fenêtre à son .desktop, donc à son icône, par cet identifiant.
         if let Err(error) = slint::set_xdg_app_id(APP_ID) {
@@ -156,6 +160,25 @@ impl App {
         Ok(())
     }
 }
+
+/// Sous Windows, le rendu logiciel : OpenGL manque souvent (machine virtuelle, bureau à distance)
+/// et femtovg s'arrêterait net à l'ouverture de la fenêtre. `SLINT_BACKEND` garde la main.
+#[cfg(windows)]
+fn select_renderer() {
+    if std::env::var_os("SLINT_BACKEND").is_some() {
+        return;
+    }
+    let selected = slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select();
+    if let Err(error) = selected {
+        tracing::warn!(%error, "rendu logiciel indisponible, choix par défaut de Slint");
+    }
+}
+
+#[cfg(not(windows))]
+fn select_renderer() {}
 
 fn connect_callbacks(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     let weak = window.as_weak();
@@ -412,16 +435,12 @@ fn start_scan(window: &AppWindow, state: &mut UiState, targets: TargetSet, text:
         .paths
         .as_ref()
         .map(|paths| (paths.history_dir(), state.scan_range.clone()));
-    let arp_helper = state
-        .settings
-        .arp
-        .then(|| state.arp.helper().map(ToOwned::to_owned))
-        .flatten();
+    let arp = state.settings.arp.then(|| state.arp.clone());
     let request = engine::ScanRequest {
         targets,
         settings: state.settings.clone(),
         history,
-        arp_helper,
+        arp,
     };
     engine::spawn_scan(&state.handle, request, state.ui_tx.clone(), cancel);
 }

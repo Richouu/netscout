@@ -1,0 +1,63 @@
+NetScout pour Windows
+=====================
+
+Scanner réseau : trouve les appareils de votre réseau local, avec leur nom,
+leur adresse MAC, leur fabricant et leurs services ouverts. Sans droits
+administrateur.
+
+Configuration requise : Windows 10 ou 11, 64 bits.
+
+
+Lancer NetScout
+---------------
+
+Double-cliquez sur netscout.exe. Rien à installer : le dossier peut être copié
+où vous voulez, y compris sur une clé USB.
+
+Au premier lancement, Windows peut afficher « Windows a protégé votre
+ordinateur » : NetScout n'est pas signé numériquement. Cliquez sur
+« Informations complémentaires », puis sur « Exécuter quand même ».
+
+Raccourcis : Ctrl+R scanner, Échap arrêter, Ctrl+F rechercher, Ctrl+E exporter,
+Ctrl+O importer une liste d'adresses, Ctrl+H historique, Ctrl+D favori.
+
+
+En ligne de commande
+--------------------
+
+netscout-cli.exe s'utilise dans un terminal (PowerShell ou Invite de commandes) :
+
+    netscout-cli.exe --interfaces
+    netscout-cli.exe 192.168.1.0/24
+    netscout-cli.exe 192.168.1.0/24 --json > resultat.json
+
+netscout-cli.exe --help liste toutes les options.
+
+
+Actions sur un hôte
+-------------------
+
+Certaines actions utilisent des programmes de Windows ou à installer :
+
+- SSH : client OpenSSH (Paramètres > Système > Fonctionnalités facultatives),
+  ouvert dans Windows Terminal s'il est présent.
+- Bureau à distance : Connexion Bureau à distance (mstsc), fournie avec Windows.
+- VNC : TigerVNC ou TightVNC.
+
+Une action dont le programme manque reste visible, grisée, avec la consigne.
+
+
+Vos données
+-----------
+
+Réglages, favoris et historique sont enregistrés dans
+%APPDATA%\netscout. Supprimez ce dossier pour tout effacer.
+
+
+Licences
+--------
+
+NetScout est un logiciel libre sous licence GPL version 3 ou ultérieure
+(LICENSE.txt). Les polices Noto sont sous licence SIL Open Font License 1.1
+(OFL.txt). Les licences des bibliothèques intégrées sont listées dans
+LICENSE.dependencies.txt.

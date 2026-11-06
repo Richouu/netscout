@@ -42,11 +42,7 @@ pub fn list_interfaces() -> Vec<NetInterface> {
     netdev::get_interfaces()
         .into_iter()
         .map(|interface| {
-            let kind = classify(
-                &interface.name,
-                interface.is_loopback(),
-                interface.is_point_to_point(),
-            );
+            let kind = kind_of(&interface);
             NetInterface {
                 index: interface.index,
                 kind,
@@ -61,7 +57,8 @@ pub fn list_interfaces() -> Vec<NetInterface> {
                     .and_then(|gateway| gateway.ipv4.first().copied()),
                 is_up: interface.is_up() && interface.is_running(),
                 is_default: interface.default,
-                name: interface.name,
+                // Sous Windows, `name` est un GUID : on montre « Ethernet », « Wi-Fi »…
+                name: interface.friendly_name.unwrap_or(interface.name),
             }
         })
         .collect()
@@ -81,6 +78,58 @@ pub fn pick_active(interfaces: &[NetInterface]) -> Option<&NetInterface> {
         })
 }
 
+#[cfg(not(windows))]
+fn kind_of(interface: &netdev::Interface) -> InterfaceKind {
+    classify(
+        &interface.name,
+        interface.is_loopback(),
+        interface.is_point_to_point(),
+    )
+}
+
+/// Sous Windows le nom ne dit rien du type : on lit le type d'adaptateur et sa description
+/// (« Hyper-V Virtual Ethernet Adapter », « VirtualBox Host-Only »…).
+#[cfg(windows)]
+fn kind_of(interface: &netdev::Interface) -> InterfaceKind {
+    use netdev::interface::types::InterfaceType;
+    const VIRTUAL_HINTS: [&str; 8] = [
+        "virtual",
+        "hyper-v",
+        "vethernet",
+        "vmware",
+        "virtualbox",
+        "tap-",
+        "wireguard",
+        "tailscale",
+    ];
+    let description = interface
+        .description
+        .as_deref()
+        .unwrap_or_default()
+        .to_lowercase();
+    let friendly = interface
+        .friendly_name
+        .as_deref()
+        .unwrap_or_default()
+        .to_lowercase();
+    if interface.is_loopback() || interface.if_type == InterfaceType::Loopback {
+        InterfaceKind::Loopback
+    } else if matches!(
+        interface.if_type,
+        InterfaceType::Tunnel | InterfaceType::Ppp | InterfaceType::ProprietaryVirtual
+    ) || VIRTUAL_HINTS
+        .iter()
+        .any(|hint| description.contains(hint) || friendly.contains(hint))
+    {
+        InterfaceKind::Virtual
+    } else if interface.if_type == InterfaceType::Wireless80211 {
+        InterfaceKind::Wifi
+    } else {
+        InterfaceKind::Ethernet
+    }
+}
+
+#[cfg_attr(windows, allow(dead_code))]
 fn classify(name: &str, is_loopback: bool, is_point_to_point: bool) -> InterfaceKind {
     const VIRTUAL_PREFIXES: [&str; 13] = [
         "docker",

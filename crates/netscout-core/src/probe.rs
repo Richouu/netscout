@@ -2,18 +2,16 @@
 
 use std::future::Future;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use surge_ping::{Client, Config, ICMP, PingIdentifier, PingSequence, SurgeError};
 use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::host::Detection;
-
-const ICMP_PAYLOAD: [u8; 16] = [0; 16];
+use crate::icmp::IcmpClient;
 
 /// Preuve qu'un hôte répond.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,18 +38,17 @@ pub trait Prober: Send + Sync + 'static {
 
 /// Sonde réelle du système.
 pub struct SystemProber {
-    icmp: Option<Client>,
+    icmp: Option<IcmpClient>,
 }
 
 impl SystemProber {
     /// Doit être appelé depuis un runtime tokio. Si le ping est interdit
-    /// (`net.ipv4.ping_group_range`), seules les sondes TCP restent actives.
+    /// (`net.ipv4.ping_group_range` sous Linux), seules les sondes TCP restent actives.
     pub fn new() -> Self {
-        let config = Config::builder().kind(ICMP::V4).build();
-        let icmp = match Client::new(&config) {
+        let icmp = match IcmpClient::new() {
             Ok(client) => Some(client),
             Err(error) => {
-                tracing::warn!(%error, "ping ICMP indisponible, repli sur les sondes TCP");
+                tracing::warn!(%error, "repli sur les sondes TCP");
                 None
             }
         };
@@ -64,24 +61,17 @@ impl SystemProber {
 
     async fn ping(&self, ip: Ipv4Addr, ctx: &ProbeContext) -> Option<Alive> {
         let client = self.icmp.as_ref()?;
-        // Sur un socket SOCK_DGRAM le noyau réécrit l'identifiant ; il ne compte qu'en mode brut.
-        let identifier = PingIdentifier(u32::from(ip) as u16);
-        let mut pinger = client.pinger(IpAddr::V4(ip), identifier).await;
-        pinger.timeout(ctx.timeout);
         for attempt in 0..ctx.icmp_attempts {
-            match pinger
-                .ping(PingSequence(u16::from(attempt)), &ICMP_PAYLOAD)
-                .await
-            {
-                Ok((_, rtt)) => {
+            match client.echo(ip, u16::from(attempt), ctx.timeout).await {
+                Ok(Some(rtt)) => {
                     return Some(Alive {
                         detection: Detection::Icmp,
                         rtt,
                     });
                 }
-                Err(SurgeError::Timeout { .. }) => {}
+                Ok(None) => {}
                 Err(error) => {
-                    tracing::debug!(%ip, %error, "échec de l'envoi ICMP");
+                    tracing::debug!(%ip, %error, "ping");
                     return None;
                 }
             }

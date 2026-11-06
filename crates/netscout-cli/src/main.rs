@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use netscout_core::arp::{self, ArpStatus, HelperSweeper};
+use netscout_core::arp;
 use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
-use netscout_core::neighbor::NetlinkNeighbors;
+use netscout_core::neighbor::SystemNeighbors;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
@@ -138,22 +138,19 @@ async fn run() -> Result<ExitCode> {
 
     let prober = Arc::new(SystemProber::new());
     let inspector = Arc::new(SystemInspector::new(&interfaces));
-    // Repli silencieux : sans helper privilégié, le scan se fait sans ARP.
+    // Repli silencieux : sans mode ARP disponible, le scan se fait sans.
     let arp = if args.no_arp {
         None
     } else {
-        match arp::detect().await {
-            ArpStatus::Ready(path) => Some(HelperSweeper::new(path)),
-            status => {
-                tracing::info!(status = %status.describe(), "mode ARP indisponible");
-                None
-            }
+        let status = arp::detect().await;
+        let sweeper = arp::system_sweeper(&status);
+        if sweeper.is_none() {
+            tracing::info!(status = %status.describe(), "mode ARP indisponible");
         }
+        sweeper
     };
     if !prober.icmp_available() && !args.no_icmp {
-        eprintln!(
-            "Ping ICMP indisponible (voir net.ipv4.ping_group_range) : sondes TCP uniquement."
-        );
+        eprintln!("Ping ICMP indisponible : sondes TCP uniquement.");
     }
 
     let cancel = CancellationToken::new();
@@ -172,7 +169,7 @@ async fn run() -> Result<ExitCode> {
         prober,
         inspector,
         LinkLayer {
-            neighbors: NetlinkNeighbors,
+            neighbors: SystemNeighbors,
             arp,
         },
         Arc::new(OuiDb::load_default()),

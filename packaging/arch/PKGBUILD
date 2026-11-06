@@ -5,7 +5,7 @@ pkgver=0.1.0
 pkgrel=2
 pkgdesc="Scanner réseau graphique pour Linux, équivalent d'Advanced IP Scanner"
 arch=('x86_64' 'aarch64')
-license=('GPL-3.0-or-later')
+license=('GPL-3.0-or-later' 'OFL-1.1')
 depends=('gcc-libs' 'glibc' 'fontconfig' 'freetype2' 'libxkbcommon' 'wayland' 'libglvnd' 'libcap')
 makedepends=('cargo')
 optdepends=(
@@ -61,4 +61,7 @@ package() {
         "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.netscout.NetScout.svg"
     install -Dm644 packaging/org.netscout.NetScout.metainfo.xml \
         "$pkgdir/usr/share/metainfo/org.netscout.NetScout.metainfo.xml"
+    # Polices Noto embarquées dans le binaire.
+    install -Dm644 crates/netscout-gui/ui/fonts/OFL.txt \
+        "$pkgdir/usr/share/licenses/$pkgname/OFL.txt"
 }

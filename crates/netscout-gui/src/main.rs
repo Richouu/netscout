@@ -1,3 +1,6 @@
+// Sous Windows, une application graphique sans fenêtre de console.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use anyhow::Result;
 use netscout_gui::app::App;
 use tracing_subscriber::EnvFilter;

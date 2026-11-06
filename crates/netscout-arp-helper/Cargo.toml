@@ -10,5 +10,5 @@ license.workspace = true
 workspace = true
 
 # Binaire privilégié : aucune autre dépendance que libc, pour rester court et auditable.
-[dependencies]
+[target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

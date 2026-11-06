@@ -6,8 +6,8 @@ use std::net::Ipv4Addr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::Duration;
 
-use crate::frame::{ETH_P_ARP, Mac};
-use crate::targets::LocalNet;
+use super::frame::{ETH_P_ARP, Mac};
+use super::targets::LocalNet;
 
 /// Ce que l'helper doit savoir de l'interface.
 pub struct Interface {

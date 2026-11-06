@@ -5,6 +5,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 /// Programmes cherchés dans le `PATH`.
+#[cfg(not(windows))]
 const PROGRAMS: [&str; 12] = [
     "xdg-open",
     "smbclient",
@@ -20,6 +21,11 @@ const PROGRAMS: [&str; 12] = [
     "vinagre",
 ];
 
+/// Sous Windows : l'Explorateur ouvre URL et partages, `mstsc` le bureau à distance, le client
+/// OpenSSH est une fonctionnalité facultative, les clients VNC sont à installer.
+#[cfg(windows)]
+const PROGRAMS: [&str; 5] = ["explorer", "mstsc", "ssh", "vncviewer", "tvnviewer"];
+
 /// Comment un terminal reçoit la commande à exécuter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TerminalStyle {
@@ -33,9 +39,13 @@ pub enum TerminalStyle {
     Direct,
     /// `wezterm start -- ssh 10.0.0.1`
     WeztermStart,
+    /// `cmd /c start "NetScout SSH" cmd /k ssh 10.0.0.1` : `start` ouvre une vraie console,
+    /// même lancé depuis une application graphique qui n'en a pas.
+    CmdStart,
 }
 
 /// Terminaux connus, dans l'ordre de préférence : celui du bureau d'abord.
+#[cfg(not(windows))]
 const TERMINALS: [(&str, TerminalStyle); 13] = [
     ("xdg-terminal-exec", TerminalStyle::Direct),
     ("konsole", TerminalStyle::DashE),
@@ -50,6 +60,13 @@ const TERMINALS: [(&str, TerminalStyle); 13] = [
     ("wezterm", TerminalStyle::WeztermStart),
     ("x-terminal-emulator", TerminalStyle::DashE),
     ("xterm", TerminalStyle::DashE),
+];
+
+/// Windows Terminal (`wt ssh …` ouvre un onglet), sinon la console classique.
+#[cfg(windows)]
+const TERMINALS: [(&str, TerminalStyle); 2] = [
+    ("wt", TerminalStyle::Direct),
+    ("cmd", TerminalStyle::CmdStart),
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -67,6 +84,7 @@ impl Terminal {
             TerminalStyle::DashX => &["-x"],
             TerminalStyle::Direct => &[],
             TerminalStyle::WeztermStart => &["start", "--"],
+            TerminalStyle::CmdStart => &["/c", "start", "NetScout SSH", "cmd", "/k"],
         };
         prefix
             .iter()

@@ -1,5 +1,8 @@
-//! Mode ARP : balayage du réseau local par `netscout-arp-helper`, seul binaire à porter
-//! `cap_net_raw`. Sans lui, ou sans le privilège, le scan continue sans ARP.
+//! Mode ARP : balayage du réseau local.
+//!
+//! Sous Linux, par `netscout-arp-helper`, seul binaire à porter `cap_net_raw` ; sans lui, ou
+//! sans le privilège, le scan continue sans ARP. Sous Windows, `SendARP` d'IP Helper le fait
+//! sans privilège : le mode est toujours disponible.
 
 use std::future::Future;
 use std::net::Ipv4Addr;
@@ -20,6 +23,7 @@ use crate::range::TargetSet;
 pub const HELPER_NAME: &str = "netscout-arp-helper";
 /// Le helper refuse au-delà ; on n'essaie même pas.
 const MAX_SWEEP: u64 = 65_536;
+#[cfg(not(windows))]
 const CHECK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Emplacements des paquets de distribution, après le dossier du binaire courant.
 const SYSTEM_DIRS: [&str; 2] = ["/usr/lib/netscout", "/usr/libexec/netscout"];
@@ -28,6 +32,8 @@ const SYSTEM_DIRS: [&str; 2] = ["/usr/lib/netscout", "/usr/libexec/netscout"];
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArpStatus {
     Ready(PathBuf),
+    /// Windows : `SendARP`, sans helper ni privilège.
+    Native,
     /// Helper installé mais sans `cap_net_raw`.
     NoPermission(PathBuf),
     Missing,
@@ -46,6 +52,7 @@ impl ArpStatus {
     pub fn describe(&self) -> String {
         match self {
             Self::Ready(_) => "Mode ARP actif.".to_owned(),
+            Self::Native => "Mode ARP actif (intégré à Windows).".to_owned(),
             Self::NoPermission(path) => format!(
                 "Fonction ARP désactivée : lancez `{}`",
                 setcap_command(path)
@@ -84,7 +91,27 @@ pub fn locate_helper() -> Option<PathBuf> {
         .or_else(|| which::which(HELPER_NAME).ok())
 }
 
+/// Sous Windows, `SendARP` n'exige aucun privilège.
+#[cfg(windows)]
+pub async fn detect() -> ArpStatus {
+    ArpStatus::Native
+}
+
+/// Balayeur du système pour cet état, s'il permet le mode ARP.
+#[cfg(windows)]
+pub fn system_sweeper(status: &ArpStatus) -> Option<SendArpSweeper> {
+    (*status == ArpStatus::Native).then_some(SendArpSweeper)
+}
+
+#[cfg(not(windows))]
+pub fn system_sweeper(status: &ArpStatus) -> Option<HelperSweeper> {
+    status
+        .helper()
+        .map(|path| HelperSweeper::new(path.to_owned()))
+}
+
 /// Vérifie que le helper peut ouvrir une socket brute (`--check`), sans rien envoyer.
+#[cfg(not(windows))]
 pub async fn detect() -> ArpStatus {
     let Some(path) = locate_helper() else {
         return ArpStatus::Missing;
@@ -102,11 +129,13 @@ pub async fn detect() -> ArpStatus {
         },
         // Le noyau refuse d'exécuter un binaire à capacité qu'il ne peut pas accorder : conteneur,
         // service avec `NoNewPrivileges`. `setcap` n'y changerait rien.
-        Ok(Err(error)) if error.raw_os_error() == Some(libc::EPERM) => ArpStatus::Failed(
-            path,
-            "le système refuse d'accorder CAP_NET_RAW au helper (conteneur ou no_new_privs)"
-                .to_owned(),
-        ),
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            ArpStatus::Failed(
+                path,
+                "le système refuse d'accorder CAP_NET_RAW au helper (conteneur ou no_new_privs)"
+                    .to_owned(),
+            )
+        }
         Ok(Err(error)) => ArpStatus::Failed(path, error.to_string()),
         Err(_) => ArpStatus::Failed(path, "le helper ne répond pas".to_owned()),
     }
@@ -283,6 +312,94 @@ async fn run_helper(
         }
         Ok(_) => {}
         Err(error) => tracing::warn!(%error, interface, "attente du helper ARP"),
+    }
+}
+
+#[cfg(windows)]
+pub use send_arp::SendArpSweeper;
+
+#[cfg(windows)]
+mod send_arp {
+    use std::net::Ipv4Addr;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    use tokio::sync::{Semaphore, mpsc};
+    use tokio::task::JoinSet;
+    use tokio_util::sync::CancellationToken;
+    use windows_sys::Win32::Foundation::NO_ERROR;
+    use windows_sys::Win32::NetworkManagement::IpHelper::SendARP;
+
+    use super::{ArpReply, LinkSweeper, SweepJob};
+    use crate::mac::MacAddr;
+
+    /// Requêtes `SendARP` simultanées : chacune bloque un thread de tokio jusqu'à trois
+    /// secondes quand l'adresse est muette. Avec les échos ICMP (192), on reste loin des 512
+    /// threads bloquants, pour que la table des voisins puisse toujours être lue.
+    const PARALLEL: usize = 96;
+
+    /// Une requête `SendARP` par adresse, en parallèle sur des threads bloquants.
+    pub struct SendArpSweeper;
+
+    impl LinkSweeper for SendArpSweeper {
+        async fn sweep(
+            &self,
+            jobs: Vec<SweepJob>,
+            _timeout: Duration,
+            replies: mpsc::Sender<ArpReply>,
+            cancel: CancellationToken,
+        ) {
+            let slots = Arc::new(Semaphore::new(PARALLEL));
+            let mut requests = JoinSet::new();
+            let targets = jobs
+                .into_iter()
+                .flat_map(|job| job.ranges)
+                .flat_map(|(start, end)| (u32::from(start)..=u32::from(end)).map(Ipv4Addr::from));
+            for ip in targets {
+                let permit = tokio::select! {
+                    () = cancel.cancelled() => return,
+                    permit = Arc::clone(&slots).acquire_owned() => permit,
+                };
+                let Ok(permit) = permit else { return };
+                while requests.try_join_next().is_some() {}
+                let replies = replies.clone();
+                requests.spawn(async move {
+                    let answer = tokio::task::spawn_blocking(move || resolve(ip)).await;
+                    drop(permit);
+                    if let Ok(Some(reply)) = answer {
+                        let _ = replies.send(reply).await;
+                    }
+                });
+            }
+            tokio::select! {
+                () = cancel.cancelled() => {}
+                () = async { while requests.join_next().await.is_some() {} } => {}
+            }
+        }
+    }
+
+    /// Bloque le thread : à lancer avec `spawn_blocking`.
+    fn resolve(ip: Ipv4Addr) -> Option<ArpReply> {
+        let mut buffer = [0u32; 2];
+        let mut length: u32 = 6;
+        let started = Instant::now();
+        // SAFETY: `buffer` offre 8 octets pour une adresse de 6 ; `length` indique sa taille
+        // utile. L'adresse est en ordre réseau ; 0 laisse Windows choisir l'interface.
+        let status = unsafe {
+            SendARP(
+                u32::from(ip).to_be(),
+                0,
+                buffer.as_mut_ptr().cast(),
+                &raw mut length,
+            )
+        };
+        if status != NO_ERROR || length < 6 {
+            return None;
+        }
+        let rtt = started.elapsed();
+        let bytes: Vec<u8> = buffer.iter().flat_map(|word| word.to_ne_bytes()).collect();
+        let mac = MacAddr::from_slice(bytes.get(..6)?)?;
+        (!mac.is_zero()).then_some(ArpReply { ip, mac, rtt })
     }
 }
 

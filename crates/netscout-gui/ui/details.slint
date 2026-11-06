@@ -386,7 +386,8 @@ export component DetailsPanel inherits Rectangle {
                     x: 16px;
                     width: parent.width - 32px;
                     color: Palette.foreground;
-                    font-family: "monospace";
+                    // Embarquée (voir app.slint) : identique partout, sans dépendre des polices installées.
+                    font-family: "Noto Sans Mono";
                     font-size: 12px;
                     overflow: elide;
                     text: line;

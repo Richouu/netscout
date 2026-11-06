@@ -6,6 +6,7 @@ pub mod export;
 pub mod favorites;
 pub mod history;
 pub mod host;
+pub mod icmp;
 pub mod iface;
 pub mod inspect;
 mod limits;

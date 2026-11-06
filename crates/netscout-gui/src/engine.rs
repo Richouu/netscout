@@ -6,7 +6,7 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use netscout_core::actions::Launch;
-use netscout_core::arp::{self, ArpStatus, HelperSweeper};
+use netscout_core::arp::{self, ArpStatus};
 use netscout_core::export::{self, ExportFormat, ExportHost};
 use netscout_core::history::{History, Snapshot};
 use netscout_core::host::HostRecord;
@@ -15,13 +15,13 @@ use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
 use netscout_core::mac::MacAddr;
 use netscout_core::monitor::{self, MonitorLine};
-use netscout_core::neighbor::NetlinkNeighbors;
+use netscout_core::neighbor::SystemNeighbors;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{self, LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
 use netscout_core::settings::Settings;
-use netscout_core::smb::{self, Credentials, Share, SmbError};
+use netscout_core::smb::{Credentials, Share, ShareLister, SmbError};
 use netscout_core::tools::Toolbox;
 use netscout_core::wol;
 use tokio::runtime::Handle;
@@ -141,9 +141,15 @@ pub fn spawn_monitor(
         let run = async {
             match (tool, program) {
                 (MonitorTool::Ping, _) => monitor::ping(ip, lines_tx, cancel).await,
+                #[cfg(windows)]
+                (MonitorTool::Traceroute, _) => {
+                    monitor::traceroute_native(ip, lines_tx, cancel).await;
+                }
+                #[cfg(not(windows))]
                 (MonitorTool::Traceroute, Some(program)) => {
                     monitor::traceroute(&program, ip, lines_tx, cancel).await;
                 }
+                #[cfg(not(windows))]
                 (MonitorTool::Traceroute, None) => {
                     let _ = lines_tx
                         .send(MonitorLine::Failed("traceroute introuvable".into()))
@@ -165,24 +171,24 @@ pub fn spawn_monitor(
 
 pub fn spawn_shares(
     handle: &Handle,
-    smbclient: PathBuf,
+    lister: ShareLister,
     ip: Ipv4Addr,
     credentials: Option<Credentials>,
     ui: UiSender,
 ) {
     handle.spawn(async move {
-        let result = smb::list_shares(&smbclient, ip, credentials.as_ref()).await;
+        let result = lister.list(ip, credentials.as_ref()).await;
         let _ = ui.send(UiMessage::Shares { ip, result });
     });
 }
 
 /// `history` : dossier et plage du scan, pour charger le scan précédent à comparer.
-/// `arp_helper` : helper ARP prêt à servir, si le mode ARP est disponible et voulu.
+/// `arp` : état du mode ARP, s'il est voulu ; le balayage n'a lieu que s'il est disponible.
 pub struct ScanRequest {
     pub targets: TargetSet,
     pub settings: Settings,
     pub history: Option<(PathBuf, String)>,
-    pub arp_helper: Option<PathBuf>,
+    pub arp: Option<ArpStatus>,
 }
 
 pub fn spawn_scan(handle: &Handle, request: ScanRequest, ui: UiSender, cancel: CancellationToken) {
@@ -190,7 +196,7 @@ pub fn spawn_scan(handle: &Handle, request: ScanRequest, ui: UiSender, cancel: C
         targets,
         settings,
         history,
-        arp_helper,
+        arp,
     } = request;
     handle.spawn(async move {
         let keep_offline = targets.len() <= LARGE_SCAN_THRESHOLD;
@@ -221,8 +227,8 @@ pub fn spawn_scan(handle: &Handle, request: ScanRequest, ui: UiSender, cancel: C
             prober,
             inspector,
             LinkLayer {
-                neighbors: NetlinkNeighbors,
-                arp: arp_helper.map(HelperSweeper::new),
+                neighbors: SystemNeighbors,
+                arp: arp.as_ref().and_then(arp::system_sweeper),
             },
             Arc::clone(&OUI),
             events_tx,
