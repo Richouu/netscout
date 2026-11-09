@@ -12,6 +12,7 @@ use netscout_core::arp::ArpStatus;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, Baseline};
 use netscout_core::host::{Detection, HostRecord, HostStatus};
+use netscout_core::osdetect::OsGuess;
 use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::ScanSummary;
 use netscout_core::services;
@@ -603,6 +604,12 @@ pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow
             .is_some_and(|baseline| baseline.is_new(record)),
         pending: record.status == HostStatus::Online && !record.inspected,
         services: services::summary(&record.services).into(),
+        os: record
+            .os
+            .as_ref()
+            .map(OsGuess::label)
+            .unwrap_or_default()
+            .into(),
         offers: details::offers(record, context.tools),
     }
 }
@@ -691,6 +698,7 @@ mod tests {
             Inspection {
                 names,
                 open_ports: vec![22, 139, 445],
+                os: None,
             },
             &oui,
         );

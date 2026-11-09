@@ -9,6 +9,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::host::{Detection, HostRecord, HostStatus};
+use crate::osdetect::OsGuess;
 use crate::services;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +75,7 @@ pub fn export(
     }
 }
 
-const HEADERS: [&str; 11] = [
+const HEADERS: [&str; 12] = [
     "Statut",
     "IP",
     "Nom",
@@ -84,11 +85,12 @@ const HEADERS: [&str; 11] = [
     "Temps (ms)",
     "Détection",
     "Services",
+    "Système",
     "Groupe",
     "Note",
 ];
 
-fn cells(host: &ExportHost<'_>) -> [String; 11] {
+fn cells(host: &ExportHost<'_>) -> [String; 12] {
     let record = host.record;
     [
         match record.status {
@@ -111,6 +113,7 @@ fn cells(host: &ExportHost<'_>) -> [String; 11] {
             .unwrap_or_default(),
         detection_label(record.detection),
         services::summary(&record.services),
+        record.os.as_ref().map(OsGuess::label).unwrap_or_default(),
         record.workgroup.clone().unwrap_or_default(),
         host.note.unwrap_or_default().to_owned(),
     ]
@@ -278,5 +281,22 @@ mod tests {
             ExportFormat::Html
         );
         assert_eq!(ExportFormat::from_path(Path::new("a")), ExportFormat::Csv);
+    }
+
+    #[test]
+    fn system_is_exported_with_its_certainty() {
+        let mut record = record();
+        record.os = Some(crate::osdetect::OsGuess {
+            name: "Windows".into(),
+            certainty: crate::osdetect::OsCertainty::Likely,
+            evidence: crate::osdetect::OsEvidence::Ttl,
+        });
+        let hosts = hosts(&record);
+        let text = String::from_utf8(export(&hosts, ExportFormat::Csv, "").unwrap()).unwrap();
+        assert!(text.lines().next().unwrap().contains(",Services,Système,"));
+        assert!(text.contains("Windows (probable)"));
+        let json: serde_json::Value =
+            serde_json::from_slice(&export(&hosts, ExportFormat::Json, "").unwrap()).unwrap();
+        assert_eq!(json[0]["os"]["evidence"], "ttl");
     }
 }

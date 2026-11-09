@@ -203,6 +203,11 @@ export component SettingsDialog inherits Overlay {
             }
 
             CheckBox {
+                text: @tr("Deviner le système (connexions SSH, SMB, RDP et web vers chaque hôte)");
+                checked <=> root.form.detect-os;
+            }
+
+            CheckBox {
                 text: @tr("Balayage ARP quand il est disponible");
                 checked <=> root.form.arp;
             }
@@ -284,6 +289,11 @@ export component SettingsDialog inherits Overlay {
                     CheckBox {
                         text: @tr("Services");
                         checked <=> root.form.columns.services;
+                    }
+
+                    CheckBox {
+                        text: @tr("Système");
+                        checked <=> root.form.columns.os;
                     }
                 }
             }

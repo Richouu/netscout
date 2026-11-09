@@ -42,6 +42,8 @@ export struct HostRow {
     /// Hôte vivant dont les noms et services sont encore recherchés.
     pending: bool,
     services: string,
+    /// Système deviné ; vide si aucun indice.
+    os: string,
     offers: [ActionOffer],
 }
 
@@ -61,9 +63,11 @@ export struct HostDetails {
     names: [NameRow],
     /// Un service par ligne : « SSH (22) ».
     services: string,
+    /// Ce qui a révélé le système : « bannière SSH ».
+    os-evidence: string,
 }
 
-export enum SortColumn { status, ip, name, mac, vendor, rtt, detection, services }
+export enum SortColumn { status, ip, name, mac, vendor, rtt, detection, services, os }
 
 /// Colonnes masquables ; le statut et l'IP restent toujours visibles.
 export struct ColumnVisibility {
@@ -73,6 +77,7 @@ export struct ColumnVisibility {
     rtt: bool,
     detection: bool,
     services: bool,
+    os: bool,
 }
 
 export struct HistoryEntry {
@@ -92,6 +97,7 @@ export struct SettingsForm {
     tcp-ports: string,
     service-ports: string,
     resolve-names: bool,
+    detect-os: bool,
     arp: bool,
     wol-port: string,
     wol-broadcast: string,

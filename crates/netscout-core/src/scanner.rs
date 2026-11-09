@@ -51,6 +51,8 @@ pub struct ScanConfig {
     pub tcp_ports: Vec<u16>,
     /// Cherche les noms des hôtes vivants (DNS inverse, mDNS, NetBIOS).
     pub resolve_names: bool,
+    /// Devine le système des hôtes vivants (connexions SSH, SMB, RDP et web).
+    pub detect_os: bool,
     /// Ports testés sur chaque hôte vivant ; vide pour ne pas chercher les services.
     pub service_ports: Vec<u16>,
     /// Interfaces locales : le noyau ne se liste pas lui-même dans la table des voisins.
@@ -66,6 +68,7 @@ impl ScanConfig {
             icmp_attempts: 2,
             tcp_ports: DEFAULT_TCP_PORTS.to_vec(),
             resolve_names: true,
+            detect_os: true,
             service_ports: DEFAULT_SERVICE_PORTS.to_vec(),
             interfaces: Vec::new(),
         }
@@ -147,6 +150,7 @@ where
     let inspect_context = InspectContext {
         timeout: config.timeout,
         resolve_names: config.resolve_names,
+        detect_os: config.detect_os,
         service_ports: config.service_ports.as_slice().into(),
         sockets,
     };
@@ -525,6 +529,7 @@ mod tests {
                     mac: Some(NETBIOS_MAC),
                 },
                 open_ports: vec![22, 445],
+                os: None,
             }
         }
     }
@@ -654,6 +659,7 @@ mod tests {
     async fn inspection_can_be_disabled() {
         let mut config = ScanConfig::new(TargetSet::parse("10.0.0.1").unwrap());
         config.resolve_names = false;
+        config.detect_os = false;
         config.service_ports.clear();
         let outcome = scan_with(config, FakeNeighbors(Ok(vec![]))).await;
         assert_eq!(outcome.updates.len(), 1);

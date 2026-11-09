@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::inspect::Inspection;
 use crate::mac::MacAddr;
 use crate::names::HostName;
+use crate::osdetect::OsGuess;
 use crate::oui::OuiDb;
 use crate::services::Service;
 
@@ -60,6 +61,8 @@ pub struct HostRecord {
     /// Groupe de travail ou domaine NetBIOS.
     pub workgroup: Option<String>,
     pub services: Vec<Service>,
+    /// Système deviné, avec ce qui l'a révélé.
+    pub os: Option<OsGuess>,
     /// Noms et services ont été cherchés : sans eux, une colonne vide veut dire « en cours ».
     #[serde(skip)]
     pub inspected: bool,
@@ -93,6 +96,7 @@ impl HostRecord {
             names: Vec::new(),
             workgroup: None,
             services: Vec::new(),
+            os: None,
             inspected: false,
         }
     }
@@ -120,7 +124,12 @@ impl HostRecord {
     /// Intègre les noms et services trouvés. La MAC annoncée par NetBIOS ne sert qu'à défaut
     /// de celle de la table des voisins, plus sûre.
     pub fn apply_inspection(&mut self, inspection: Inspection, oui: &OuiDb) {
-        let Inspection { names, open_ports } = inspection;
+        let Inspection {
+            names,
+            open_ports,
+            os,
+        } = inspection;
+        self.os = os;
         if self.mac.is_none()
             && let Some(mac) = names.mac
         {

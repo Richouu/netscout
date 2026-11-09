@@ -26,6 +26,7 @@ pub enum Column {
     Rtt,
     Detection,
     Services,
+    Os,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +40,8 @@ pub struct Settings {
     /// Ports testés pour les services ; vide pour ne pas les chercher.
     pub service_ports: Vec<u16>,
     pub resolve_names: bool,
+    /// Devine le système des hôtes (connexions SSH, SMB, RDP et web vers chacun).
+    pub detect_os: bool,
     /// Balayage ARP par le helper privilégié quand il est disponible.
     pub arp: bool,
     pub wol_port: u16,
@@ -58,6 +61,7 @@ impl Default for Settings {
             tcp_ports: DEFAULT_TCP_PORTS.to_vec(),
             service_ports: DEFAULT_SERVICE_PORTS.to_vec(),
             resolve_names: true,
+            detect_os: true,
             arp: true,
             wol_port: DEFAULT_WOL_PORT,
             wol_broadcast: None,
@@ -126,6 +130,7 @@ impl Settings {
         config.tcp_ports.clone_from(&self.tcp_ports);
         config.service_ports.clone_from(&self.service_ports);
         config.resolve_names = self.resolve_names;
+        config.detect_os = self.detect_os;
     }
 }
 

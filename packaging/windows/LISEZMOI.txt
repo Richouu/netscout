@@ -47,6 +47,15 @@ Certaines actions utilisent des programmes de Windows ou à installer :
 Une action dont le programme manque reste visible, grisée, avec la consigne.
 
 
+Système des hôtes
+-----------------
+
+La colonne « Système » est une estimation. Pour l'établir, NetScout ouvre de
+vraies connexions (SSH, partage de fichiers, Bureau à distance, web) vers chaque
+hôte : elles peuvent apparaître dans les journaux de ces machines. Sur un réseau
+qui n'est pas le vôtre, décochez l'option dans Outils > Réglages.
+
+
 Vos données
 -----------
 

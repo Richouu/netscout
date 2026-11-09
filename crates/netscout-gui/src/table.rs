@@ -31,6 +31,7 @@ pub enum SortColumn {
     Rtt,
     Detection,
     Services,
+    Os,
 }
 
 /// Filtres et tri du tableau.
@@ -251,6 +252,7 @@ impl HostTable {
             || record.names.iter().any(|name| contains(&name.name))
             || record.hostname.as_deref().is_some_and(contains)
             || contains(&services::summary(&record.services))
+            || record.os.as_ref().is_some_and(|os| contains(&os.name))
             || annotation.is_some_and(|a| contains(&a.label) || contains(&a.note))
     }
 
@@ -296,6 +298,10 @@ impl HostTable {
                 lower(Some(&detection_label(a.detection))),
                 lower(Some(&detection_label(b.detection))),
             ),
+            SortColumn::Os => text(
+                lower(a.os.as_ref().map(|os| os.name.as_str())),
+                lower(b.os.as_ref().map(|os| os.name.as_str())),
+            ),
             SortColumn::Services => text(
                 lower(Some(&services::summary(&a.services))),
                 lower(Some(&services::summary(&b.services))),
@@ -310,6 +316,7 @@ mod tests {
     use super::*;
     use netscout_core::host::Detection;
     use netscout_core::mac::MacAddr;
+    use netscout_core::osdetect::{OsCertainty, OsEvidence, OsGuess};
     use std::time::Duration;
 
     fn ip(last: u8) -> Ipv4Addr {
@@ -490,5 +497,31 @@ mod tests {
         favorites.toggle(&known);
         table.set_favorites(&favorites);
         assert!(visible_ips(&table).is_empty());
+    }
+
+    #[test]
+    fn sorts_and_searches_by_system() {
+        let with_os = |last: u8, name: &str| {
+            let mut record = online(last);
+            record.os = Some(OsGuess {
+                name: name.into(),
+                certainty: OsCertainty::Exact,
+                evidence: OsEvidence::Smb,
+            });
+            record
+        };
+        let mut table = HostTable::new(View {
+            sort: SortColumn::Os,
+            ..View::default()
+        });
+        table.upsert(with_os(1, "Windows 11 23H2"));
+        table.upsert(online(2));
+        table.upsert(with_os(3, "Debian 13"));
+        assert_eq!(visible_ips(&table), [3, 1, 2]);
+        table.set_view(View {
+            query: "windows".into(),
+            ..View::default()
+        });
+        assert_eq!(visible_ips(&table), [1]);
     }
 }

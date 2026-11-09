@@ -12,6 +12,7 @@ export global Layout {
     out property <length> rtt-width: 72px;
     out property <length> detection-width: 130px;
     out property <length> services-width: 170px;
+    out property <length> os-width: 260px;
     out property <length> row-height: 36px;
     out property <length> gutter: 16px;
 }
@@ -167,6 +168,17 @@ export component TableHeader inherits HorizontalLayout {
         }
     }
 
+    if root.columns.os && !root.compact: HeaderCell {
+        width: Layout.os-width;
+        text: @tr("Système");
+        column: SortColumn.os;
+        sort-column: root.sort-column;
+        sort-descending: root.sort-descending;
+        sort(column) => {
+            root.sort(column);
+        }
+    }
+
     // Garde l'alignement avec les lignes quand les colonnes extensibles sont masquées.
     if !root.columns.name && !root.columns.vendor: Rectangle {
         horizontal-stretch: 1;
@@ -271,6 +283,11 @@ export component HostRowView inherits Rectangle {
         if root.columns.services && !root.compact: Cell {
             width: Layout.services-width;
             text: root.host.services;
+        }
+
+        if root.columns.os && !root.compact: Cell {
+            width: Layout.os-width;
+            text: root.host.os;
         }
 
         if !root.columns.name && !root.columns.vendor: Rectangle {

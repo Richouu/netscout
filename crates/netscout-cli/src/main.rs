@@ -14,6 +14,7 @@ use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
 use netscout_core::neighbor::SystemNeighbors;
+use netscout_core::osdetect::OsGuess;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
@@ -64,6 +65,10 @@ struct Args {
     /// N'utilise pas le balayage ARP, même si netscout-arp-helper a le privilège nécessaire
     #[arg(long)]
     no_arp: bool,
+
+    /// Ne cherche pas le système des hôtes (connexions SSH, SMB, RDP et web vers chacun)
+    #[arg(long)]
+    no_os: bool,
 
     /// Désactive le ping ICMP : sondes TCP et table des voisins uniquement
     #[arg(long)]
@@ -124,6 +129,7 @@ async fn run() -> Result<ExitCode> {
     config.concurrency = args.concurrency;
     config.interfaces = interfaces.clone();
     config.resolve_names = !args.no_names;
+    config.detect_os = !args.no_os;
     if args.no_services {
         config.service_ports.clear();
     } else if let Some(ports) = &args.services {
@@ -243,8 +249,8 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
     let mut out = std::io::stdout().lock();
     writeln!(
         out,
-        "{:<10} {:<16} {:<24} {:<18} {:<10} {:<16} {:<20} FABRICANT",
-        "STATUT", "IP", "NOM", "MAC", "TEMPS", "DÉTECTION", "SERVICES"
+        "{:<10} {:<16} {:<24} {:<18} {:<10} {:<16} {:<22} {:<28} FABRICANT",
+        "STATUT", "IP", "NOM", "MAC", "TEMPS", "DÉTECTION", "SERVICES", "SYSTÈME"
     )?;
     for host in hosts.values() {
         let status = match host.status {
@@ -271,9 +277,13 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
             summary if summary.is_empty() => "-".to_owned(),
             summary => summary,
         };
+        let os = host
+            .os
+            .as_ref()
+            .map_or_else(|| "-".to_owned(), OsGuess::label);
         writeln!(
             out,
-            "{status:<10} {:<16} {name:<24} {mac:<18} {rtt:<10} {:<16} {services:<20} {vendor}",
+            "{status:<10} {:<16} {name:<24} {mac:<18} {rtt:<10} {:<16} {services:<22} {os:<28} {vendor}",
             host.ip.to_string(),
             detection_label(host.detection),
         )?;

@@ -312,6 +312,7 @@ pub fn column_visibility(hidden: &[Column]) -> ColumnVisibility {
         rtt: shown(Column::Rtt),
         detection: shown(Column::Detection),
         services: shown(Column::Services),
+        os: shown(Column::Os),
     }
 }
 
@@ -323,6 +324,7 @@ fn settings_form(settings: &Settings) -> SettingsForm {
         tcp_ports: settings::format_ports(&settings.tcp_ports).into(),
         service_ports: settings::format_ports(&settings.service_ports).into(),
         resolve_names: settings.resolve_names,
+        detect_os: settings.detect_os,
         arp: settings.arp,
         wol_port: settings.wol_port.to_string().into(),
         wol_broadcast: settings
@@ -349,6 +351,7 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
         (columns.rtt, Column::Rtt),
         (columns.detection, Column::Detection),
         (columns.services, Column::Services),
+        (columns.os, Column::Os),
     ]
     .into_iter()
     .filter(|(shown, _)| !shown)
@@ -361,6 +364,7 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
         tcp_ports: settings::parse_ports(&form.tcp_ports).map_err(|e| e.to_string())?,
         service_ports: settings::parse_ports(&form.service_ports).map_err(|e| e.to_string())?,
         resolve_names: form.resolve_names,
+        detect_os: form.detect_os,
         arp: form.arp,
         wol_port: number(&form.wol_port, "Port Wake-on-LAN")?,
         wol_broadcast: settings::parse_broadcast(&form.wol_broadcast).map_err(|e| e.to_string())?,
@@ -381,6 +385,7 @@ fn sort_column(column: UiSort) -> SortColumn {
         UiSort::Rtt => SortColumn::Rtt,
         UiSort::Detection => SortColumn::Detection,
         UiSort::Services => SortColumn::Services,
+        UiSort::Os => SortColumn::Os,
     }
 }
 
@@ -394,6 +399,7 @@ fn ui_sort(column: SortColumn) -> UiSort {
         SortColumn::Rtt => UiSort::Rtt,
         SortColumn::Detection => UiSort::Detection,
         SortColumn::Services => UiSort::Services,
+        SortColumn::Os => UiSort::Os,
     }
 }
 
@@ -443,6 +449,7 @@ mod tests {
             SortColumn::Rtt,
             SortColumn::Detection,
             SortColumn::Services,
+            SortColumn::Os,
         ] {
             assert_eq!(sort_column(ui_sort(column)), column);
         }

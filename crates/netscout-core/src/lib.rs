@@ -16,6 +16,7 @@ pub mod monitor;
 pub mod names;
 pub mod neighbor;
 pub mod netbios;
+pub mod osdetect;
 pub mod oui;
 mod oui_record;
 pub mod probe;

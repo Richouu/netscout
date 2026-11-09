@@ -50,6 +50,14 @@ impl IcmpClient {
     }
 }
 
+/// Durée de vie (TTL) de la réponse à un écho, indice grossier de la famille du système.
+pub async fn reply_ttl(ip: Ipv4Addr, timeout: Duration) -> Option<u8> {
+    tokio::task::spawn_blocking(move || system::ttl_blocking(ip, timeout))
+        .await
+        .ok()
+        .flatten()
+}
+
 #[cfg(target_os = "linux")]
 mod system {
     use std::net::{IpAddr, Ipv4Addr};
@@ -58,6 +66,93 @@ mod system {
     use surge_ping::{Client, Config, ICMP, PingIdentifier, PingSequence, SurgeError};
 
     use super::{IcmpClient, IcmpError, PAYLOAD};
+
+    /// Écho sur un socket SOCK_DGRAM à part : `surge-ping` n'y expose pas le TTL, que le noyau
+    /// ne donne qu'en message auxiliaire (`IP_RECVTTL`). Bloque le thread.
+    pub(super) fn ttl_blocking(ip: Ipv4Addr, timeout: Duration) -> Option<u8> {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+
+        // SAFETY: appel sans pointeur ; le descripteur est aussitôt confié à `OwnedFd`.
+        let raw = unsafe {
+            libc::socket(
+                libc::AF_INET,
+                libc::SOCK_DGRAM | libc::SOCK_CLOEXEC,
+                libc::IPPROTO_ICMP,
+            )
+        };
+        if raw < 0 {
+            return None;
+        }
+        // SAFETY: `raw` est un descripteur valide qui n'appartient à personne d'autre.
+        let socket = unsafe { OwnedFd::from_raw_fd(raw) };
+        let fd = socket.as_raw_fd();
+        let enable: libc::c_int = 1;
+        let wait = libc::timeval {
+            tv_sec: timeout.as_secs() as libc::time_t,
+            tv_usec: libc::suseconds_t::from(timeout.subsec_micros() as i32),
+        };
+        let mut address: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+        address.sin_family = libc::AF_INET as libc::sa_family_t;
+        address.sin_addr.s_addr = u32::from(ip).to_be();
+        // Type 8 (écho) ; le noyau remplit l'identifiant et la somme de contrôle.
+        let request = [8u8, 0, 0, 0, 0, 0, 0, 1];
+        // SAFETY: chaque pointeur désigne une valeur vivante, de la taille passée ; `connect`
+        // garantit que seules les réponses de `ip` arrivent.
+        let sent = unsafe {
+            libc::setsockopt(
+                fd,
+                libc::IPPROTO_IP,
+                libc::IP_RECVTTL,
+                (&raw const enable).cast(),
+                std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+            ) == 0
+                && libc::setsockopt(
+                    fd,
+                    libc::SOL_SOCKET,
+                    libc::SO_RCVTIMEO,
+                    (&raw const wait).cast(),
+                    std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+                ) == 0
+                && libc::connect(
+                    fd,
+                    (&raw const address).cast(),
+                    std::mem::size_of::<libc::sockaddr_in>() as libc::socklen_t,
+                ) == 0
+                && libc::send(fd, request.as_ptr().cast(), request.len(), 0) > 0
+        };
+        if !sent {
+            return None;
+        }
+        let mut data = [0u8; 256];
+        let mut control = [0u64; 8];
+        let mut vector = libc::iovec {
+            iov_base: data.as_mut_ptr().cast(),
+            iov_len: data.len(),
+        };
+        // SAFETY: `msghdr` accepte des zéros pour les champs inutilisés.
+        let mut header: libc::msghdr = unsafe { std::mem::zeroed() };
+        header.msg_iov = &raw mut vector;
+        header.msg_iovlen = 1;
+        header.msg_control = control.as_mut_ptr().cast();
+        header.msg_controllen = std::mem::size_of_val(&control) as _;
+        // SAFETY: `header` désigne des tampons vivants pendant l'appel.
+        if unsafe { libc::recvmsg(fd, &raw mut header, 0) } < 0 {
+            return None;
+        }
+        // SAFETY: parcours des messages auxiliaires écrits par le noyau dans `control`.
+        unsafe {
+            let mut message = libc::CMSG_FIRSTHDR(&raw const header);
+            while !message.is_null() {
+                if (*message).cmsg_level == libc::IPPROTO_IP && (*message).cmsg_type == libc::IP_TTL
+                {
+                    let value = std::ptr::read_unaligned(libc::CMSG_DATA(message).cast::<i32>());
+                    return u8::try_from(value).ok();
+                }
+                message = libc::CMSG_NXTHDR(&raw const header, message);
+            }
+        }
+        None
+    }
 
     impl IcmpClient {
         pub(super) fn open() -> Result<Self, IcmpError> {
@@ -174,6 +269,11 @@ mod system {
                 .await
                 .map_err(|error| IcmpError::Send(error.to_string()))?
         }
+    }
+
+    pub(super) fn ttl_blocking(ip: Ipv4Addr, timeout: Duration) -> Option<u8> {
+        let (answer, _) = send_blocking(ip, None, timeout).ok()??;
+        (answer.Status == IP_SUCCESS).then_some(answer.Options.Ttl)
     }
 
     fn hop_blocking(ip: Ipv4Addr, ttl: u8, timeout: Duration) -> Result<super::Hop, IcmpError> {

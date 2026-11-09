@@ -35,7 +35,7 @@ export component AppWindow inherits Window {
     in-out property <string> search-text;
     in property <SortColumn> sort-column: SortColumn.ip;
     in property <bool> sort-descending: false;
-    in property <ColumnVisibility> columns: { name: true, mac: true, vendor: true, rtt: true, detection: true, services: true };
+    in property <ColumnVisibility> columns: { name: true, mac: true, vendor: true, rtt: true, detection: true, services: true, os: true };
     /// Comparaison avec le scan précédent de la même plage.
     in property <bool> has-baseline: false;
     in property <int> new-count;
@@ -121,7 +121,7 @@ export component AppWindow inherits Window {
     default-font-family: root.font-family;
     // Sous Wayland, l'icône vient du .desktop via l'identifiant d'application ; celle-ci sert à X11.
     icon: @image-url("../../../packaging/org.netscout.NetScout.svg");
-    preferred-width: 1360px;
+    preferred-width: 1560px;
     preferred-height: 760px;
     min-width: 1040px;
     min-height: 420px;

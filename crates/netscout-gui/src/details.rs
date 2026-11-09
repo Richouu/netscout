@@ -349,6 +349,12 @@ pub fn host_details(record: &HostRecord, state: &UiState) -> HostDetails {
         workgroup: record.workgroup.clone().unwrap_or_default().into(),
         names: ModelRc::new(VecModel::from(names)),
         services: service_lines(&record.services).into(),
+        os_evidence: record
+            .os
+            .as_ref()
+            .map(|os| os.evidence.label())
+            .unwrap_or_default()
+            .into(),
     }
 }
 

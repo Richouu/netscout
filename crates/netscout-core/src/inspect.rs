@@ -9,12 +9,15 @@ use tokio::sync::Semaphore;
 
 use crate::iface::NetInterface;
 use crate::names::{NameLookup, NameResolver};
+use crate::osdetect::{self, OsGuess};
 use crate::services;
 
 #[derive(Clone, Debug)]
 pub struct InspectContext {
     pub timeout: Duration,
     pub resolve_names: bool,
+    /// Devine le système : ouvre de vraies connexions SSH, SMB, RDP et web vers l'hôte.
+    pub detect_os: bool,
     pub service_ports: Arc<[u16]>,
     /// Même limite de connexions que les sondes de présence.
     pub sockets: Arc<Semaphore>,
@@ -22,7 +25,7 @@ pub struct InspectContext {
 
 impl InspectContext {
     pub fn is_enabled(&self) -> bool {
-        self.resolve_names || !self.service_ports.is_empty()
+        self.resolve_names || self.detect_os || !self.service_ports.is_empty()
     }
 }
 
@@ -30,6 +33,7 @@ impl InspectContext {
 pub struct Inspection {
     pub names: NameLookup,
     pub open_ports: Vec<u16>,
+    pub os: Option<OsGuess>,
 }
 
 /// Examen d'un hôte, remplaçable dans les tests.
@@ -65,6 +69,15 @@ impl Inspector for SystemInspector {
         };
         let ports = services::open_ports(ip, &ctx.service_ports, ctx.timeout, &ctx.sockets);
         let (names, open_ports) = tokio::join!(names, ports);
-        Inspection { names, open_ports }
+        let os = if ctx.detect_os {
+            osdetect::detect(ip, &names.names, &open_ports, ctx).await
+        } else {
+            None
+        };
+        Inspection {
+            names,
+            open_ports,
+            os,
+        }
     }
 }

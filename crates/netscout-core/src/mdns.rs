@@ -43,6 +43,40 @@ pub async fn query(ip: Ipv4Addr, timeout: Duration) -> Option<String> {
     .await
 }
 
+/// Service que les appareils Apple et certains NAS annoncent avec leur modèle.
+const DEVICE_INFO: &str = "_device-info._tcp.local.";
+
+/// Modèle de l'appareil (`model=MacBookPro18,3`), s'il l'annonce.
+pub async fn device_model(ip: Ipv4Addr, timeout: Duration) -> Option<String> {
+    let id = names::transaction_id(ip);
+    let mut message = Message::new(id, MessageType::Query, OpCode::Query);
+    let name = Name::from_ascii(DEVICE_INFO).ok()?;
+    message.add_query(Query::query(name, RecordType::PTR));
+    let request = message.to_vec().ok()?;
+    udp_exchange(ip, MDNS_PORT, &request, timeout, |packet| {
+        parse_model(packet, id)
+    })
+    .await
+}
+
+fn parse_model(packet: &[u8], id: u16) -> Option<String> {
+    let message = Message::from_vec(packet).ok()?;
+    if message.metadata.message_type != MessageType::Response || message.metadata.id != id {
+        return None;
+    }
+    message
+        .answers
+        .iter()
+        .chain(&message.additionals)
+        .find_map(|record| match &record.data {
+            RData::TXT(txt) => txt.txt_data.iter().find_map(|entry| {
+                let text = String::from_utf8_lossy(entry);
+                names::clean(text.strip_prefix("model=")?)
+            }),
+            _ => None,
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

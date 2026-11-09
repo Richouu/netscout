@@ -143,6 +143,16 @@ export component DetailsPanel inherits Rectangle {
                     value: Labels.detection(root.details.row);
                 }
 
+                if root.details.row.os != "": InfoLine {
+                    label: @tr("Système");
+                    value: root.details.row.os;
+                }
+
+                if root.details.os-evidence != "": InfoLine {
+                    label: @tr("Révélé par");
+                    value: root.details.os-evidence;
+                }
+
                 for entry in root.details.names: InfoLine {
                     label: @tr("Nom {0}", Labels.source(entry.source));
                     value: entry.name;
