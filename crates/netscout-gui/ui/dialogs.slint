@@ -1,7 +1,7 @@
-// Dialogues superposés à la fenêtre : historique des scans et réglages.
+// Dialogues superposés à la fenêtre : historique des scans, réglages, nouveautés et à propos.
 
 import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
-import { HistoryEntry, SettingsForm } from "types.slint";
+import { HistoryEntry, ReleaseNotes, SettingsForm } from "types.slint";
 
 /// Fond assombri et carte centrée ; un clic hors de la carte ferme le dialogue.
 component Overlay inherits Rectangle {
@@ -48,8 +48,11 @@ component Overlay inherits Rectangle {
 
 export component HistoryDialog inherits Overlay {
     in property <[HistoryEntry]> entries;
+    /// Un scan est en cours : on ne peut pas en relancer un autre.
+    in property <bool> busy;
 
     callback open(string);
+    callback rescan(string);
     callback clear();
 
     title: @tr("Historique des scans");
@@ -92,6 +95,14 @@ export component HistoryDialog inherits Overlay {
                 text: @tr("Afficher");
                 clicked => {
                     root.open(entry.id);
+                }
+            }
+
+            Button {
+                text: @tr("Relancer");
+                enabled: !root.busy;
+                clicked => {
+                    root.rescan(entry.range);
                 }
             }
         }
@@ -322,6 +333,108 @@ export component SettingsDialog inherits Overlay {
             text: @tr("Enregistrer");
             clicked => {
                 root.save();
+            }
+        }
+    }
+}
+
+/// Aide › Nouveautés : le journal des versions, la plus récente en haut.
+export component ChangelogDialog inherits Overlay {
+    in property <[ReleaseNotes]> releases;
+
+    title: @tr("Nouveautés de NetScout");
+    card-width: 680px;
+    card-height: 600px;
+
+    ScrollView {
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            padding-right: 12px;
+            spacing: 6px;
+            alignment: start;
+
+            for release[index] in root.releases: VerticalLayout {
+                padding-top: index == 0 ? 0 : 12px;
+                spacing: 6px;
+
+                Text {
+                    color: Palette.foreground;
+                    font-weight: 600;
+                    font-size: 15px;
+                    wrap: word-wrap;
+                    text: release.title;
+                }
+
+                for item in release.items: HorizontalLayout {
+                    spacing: 8px;
+
+                    Text {
+                        color: Palette.foreground;
+                        vertical-alignment: top;
+                        text: "•";
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        color: Palette.foreground;
+                        wrap: word-wrap;
+                        text: item;
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: end;
+
+        Button {
+            primary: true;
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}
+
+/// Aide › À propos de NetScout.
+export component AboutDialog inherits Overlay {
+    in property <string> version;
+
+    title: @tr("À propos de NetScout");
+    card-width: 480px;
+    card-height: 330px;
+
+    Image {
+        height: 64px;
+        source: @image-url("../../../packaging/org.netscout.NetScout.svg");
+        image-fit: contain;
+        horizontal-alignment: left;
+    }
+
+    Text {
+        color: Palette.foreground;
+        font-weight: 600;
+        text: @tr("Version {0}", root.version);
+    }
+
+    Text {
+        vertical-stretch: 1;
+        color: Palette.foreground;
+        wrap: word-wrap;
+        text: @tr("Scanner réseau graphique : appareils, noms, fabricants, services et systèmes de votre réseau local.\n\nLogiciel libre sous licence GPL 3.0 ou ultérieure. Polices Noto sous licence OFL.");
+    }
+
+    HorizontalLayout {
+        alignment: end;
+
+        Button {
+            primary: true;
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
             }
         }
     }

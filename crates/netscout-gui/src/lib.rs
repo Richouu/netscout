@@ -3,7 +3,9 @@
 pub mod app;
 mod batch;
 mod details;
+mod display;
 mod engine;
+mod help;
 mod library;
 mod table;
 

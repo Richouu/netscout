@@ -5,8 +5,10 @@
 //! Actions : `stop` arrête le scan après une seconde, `all` affiche aussi les hôtes hors ligne.
 //! Après trois secondes : `select=IP` ouvre le panneau de détails, `ping=IP`, `trace=IP` et
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
-//! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie, `dialog=history|settings` ouvre
-//! un dialogue. Pour ne pas toucher aux données de l'utilisateur, lancer avec
+//! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
+//! `dialog=history|settings|changelog|about|recent` ouvre un dialogue, `zoom=N` zoome de N crans
+//! (négatif : dézoome), `minimize` réduit la fenêtre puis la rouvre 2 s plus tard (écran noir
+//! sous Windows : capturer alors la vraie fenêtre, la capture de Slint redessine tout). Pour ne pas toucher aux données de l'utilisateur, lancer avec
 //! `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pointant vers un dossier jetable.
 //! Le fichier contient la largeur et la hauteur (u32 petit-boutiste), puis les pixels RGBA.
 
@@ -71,6 +73,17 @@ fn main() -> Result<()> {
     let weak = window.as_weak();
     detail.start(TimerMode::SingleShot, Duration::from_secs(3), move || {
         let Some(window) = weak.upgrade() else { return };
+        if detail_action.as_deref() == Some("minimize") {
+            use slint::winit_030::WinitWindowAccessor;
+            window.window().with_winit_window(|winit| winit.set_minimized(true));
+            let weak = window.as_weak();
+            Timer::single_shot(Duration::from_secs(2), move || {
+                if let Some(window) = weak.upgrade() {
+                    window.window().with_winit_window(|winit| winit.set_minimized(false));
+                }
+            });
+            return;
+        }
         let Some((verb, value)) = detail_action.as_deref().and_then(|a| a.split_once('=')) else {
             return;
         };
@@ -102,9 +115,19 @@ fn main() -> Result<()> {
                 window.invoke_sort_by(column);
                 return;
             }
+            "zoom" => {
+                let steps: i32 = value.parse().unwrap_or(0);
+                for _ in 0..steps.unsigned_abs() {
+                    window.invoke_zoom(steps.signum());
+                }
+                return;
+            }
             "dialog" => {
                 match value {
                     "history" => window.invoke_show_history(),
+                    "changelog" => window.set_changelog_open(true),
+                    "about" => window.set_about_open(true),
+                    "recent" => window.invoke_show_recent(),
                     _ => window.invoke_show_settings(),
                 }
                 return;

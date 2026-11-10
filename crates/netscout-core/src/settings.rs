@@ -15,6 +15,10 @@ use crate::wol::DEFAULT_WOL_PORT;
 pub const TIMEOUT_RANGE_MS: (u64, u64) = (100, 10_000);
 pub const CONCURRENCY_RANGE: (usize, usize) = (1, 4096);
 pub const MAX_ICMP_ATTEMPTS: u8 = 5;
+/// Niveaux de zoom de l'interface, en pourcentage.
+pub const ZOOM_STEPS: [u16; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200];
+/// Plages gardées dans « Scans récents ».
+pub const RECENT_RANGES: usize = 10;
 
 /// Colonnes masquables du tableau (le statut et l'IP restent toujours visibles).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -50,6 +54,12 @@ pub struct Settings {
     pub online_only: bool,
     pub hidden_columns: Vec<Column>,
     pub last_range: Option<String>,
+    /// Plages scannées, la plus récente en premier, sans doublon.
+    pub recent_ranges: Vec<String>,
+    /// Zoom de l'interface en pourcentage (voir `ZOOM_STEPS`).
+    pub zoom_percent: u16,
+    /// Dernière version dont l'utilisateur a vu les nouveautés.
+    pub seen_version: Option<String>,
 }
 
 impl Default for Settings {
@@ -68,6 +78,9 @@ impl Default for Settings {
             online_only: true,
             hidden_columns: Vec::new(),
             last_range: None,
+            recent_ranges: Vec::new(),
+            zoom_percent: 100,
+            seen_version: None,
         }
     }
 }
@@ -123,6 +136,26 @@ impl Settings {
         Ok(())
     }
 
+    /// Retient une plage scannée : en tête des récentes, et comme dernière plage saisie.
+    /// Renvoie `false` si rien n'a changé.
+    pub fn remember_range(&mut self, text: &str) -> bool {
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        let before = (self.last_range.clone(), self.recent_ranges.clone());
+        self.recent_ranges.retain(|range| range != text);
+        self.recent_ranges.insert(0, text.to_owned());
+        self.recent_ranges.truncate(RECENT_RANGES);
+        self.last_range = Some(text.to_owned());
+        before != (self.last_range.clone(), self.recent_ranges.clone())
+    }
+
+    /// Zoom enregistré, ramené au niveau autorisé le plus proche (fichier modifié à la main).
+    pub fn zoom(&self) -> u16 {
+        nearest_zoom(self.zoom_percent)
+    }
+
     pub fn apply(&self, config: &mut ScanConfig) {
         config.timeout = Duration::from_millis(self.timeout_ms);
         config.concurrency = self.concurrency;
@@ -132,6 +165,26 @@ impl Settings {
         config.resolve_names = self.resolve_names;
         config.detect_os = self.detect_os;
     }
+}
+
+/// Niveau autorisé le plus proche de `percent`.
+pub fn nearest_zoom(percent: u16) -> u16 {
+    ZOOM_STEPS
+        .iter()
+        .copied()
+        .min_by_key(|step| step.abs_diff(percent))
+        .unwrap_or(100)
+}
+
+/// Niveau de zoom suivant (`bigger`) ou précédent ; reste au bout de l'échelle.
+pub fn zoom_step(percent: u16, bigger: bool) -> u16 {
+    let current = nearest_zoom(percent);
+    let next = if bigger {
+        ZOOM_STEPS.iter().copied().find(|&step| step > current)
+    } else {
+        ZOOM_STEPS.iter().rev().copied().find(|&step| step < current)
+    };
+    next.unwrap_or(current)
 }
 
 /// Liste de ports saisie par l'utilisateur : « 22, 80 443 ». Doublons retirés, ordre conservé.
@@ -228,6 +281,38 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings.validate(), Err(SettingsError::NoProbe));
+    }
+
+    #[test]
+    fn recent_ranges_are_deduplicated_and_bounded() {
+        let mut settings = Settings::default();
+        assert!(settings.remember_range(" 192.168.1.0/24 "));
+        assert!(settings.remember_range("10.0.0.1-50"));
+        assert!(settings.remember_range("192.168.1.0/24"));
+        assert_eq!(settings.recent_ranges, ["192.168.1.0/24", "10.0.0.1-50"]);
+        assert_eq!(settings.last_range.as_deref(), Some("192.168.1.0/24"));
+        assert!(!settings.remember_range("192.168.1.0/24"));
+        assert!(!settings.remember_range("   "));
+        for i in 0..20 {
+            settings.remember_range(&format!("10.0.{i}.0/24"));
+        }
+        assert_eq!(settings.recent_ranges.len(), RECENT_RANGES);
+        assert_eq!(settings.recent_ranges[0], "10.0.19.0/24");
+    }
+
+    #[test]
+    fn zoom_moves_along_the_steps() {
+        assert_eq!(zoom_step(100, true), 110);
+        assert_eq!(zoom_step(100, false), 90);
+        assert_eq!(zoom_step(200, true), 200);
+        assert_eq!(zoom_step(50, false), 50);
+        // Valeur hors échelle, écrite à la main : ramenée au plus proche avant d'avancer.
+        assert_eq!(zoom_step(118, true), 150);
+        let settings = Settings {
+            zoom_percent: 999,
+            ..Settings::default()
+        };
+        assert_eq!(settings.zoom(), 200);
     }
 
     #[test]

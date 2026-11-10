@@ -26,7 +26,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::batch::Batch;
 use crate::details::{self, DetailsState};
+use crate::display::{self, Zoom};
 use crate::engine::{self, UiMessage, UiSender};
+use crate::help;
 use crate::library;
 use crate::table::{HostTable, RowChange, View};
 use crate::ui::{AppWindow, DetectionKind, HostRow, Phase};
@@ -61,6 +63,7 @@ pub(crate) struct UiState {
     pub(crate) scan_started_ms: u64,
     pub(crate) viewing_history: bool,
     pub(crate) arp: ArpStatus,
+    zoom: Zoom,
 }
 
 /// Ce qu'il faut savoir, en plus de l'hôte, pour construire une ligne.
@@ -96,7 +99,28 @@ impl App {
         let (ui_tx, ui_rx) = mpsc::unbounded_channel();
         let cancel = Rc::new(RefCell::new(None));
 
-        let (paths, settings, favorites, problems) = load_library();
+        let (paths, mut settings, favorites, problems) = load_library();
+        // Avant tout enregistrement : distingue un premier lancement d'une mise à jour.
+        let existing_user = paths
+            .as_ref()
+            .is_some_and(|paths| paths.settings_file().exists());
+        // Réglages d'avant les scans récents : la dernière plage ouvre la liste.
+        if settings.recent_ranges.is_empty()
+            && let Some(range) = settings.last_range.clone()
+        {
+            settings.recent_ranges.push(range);
+        }
+        let zoom = display::install(&window, settings.zoom());
+        help::fill(&window);
+        window.set_recent_ranges(recent_model(&settings));
+        let seen_changed = settings.seen_version.as_deref() != Some(help::VERSION);
+        if seen_changed {
+            window.set_changelog_open(help::should_announce(
+                settings.seen_version.as_deref(),
+                existing_user,
+            ));
+            settings.seen_version = Some(help::VERSION.to_owned());
+        }
         window.set_online_only(settings.online_only);
         window.set_columns(library::column_visibility(&settings.hidden_columns));
         if let Some(range) = &settings.last_range {
@@ -130,8 +154,12 @@ impl App {
             scan_started_ms: 0,
             viewing_history: false,
             arp: ArpStatus::Missing,
+            zoom,
         }));
         rebuild_rows(&state.borrow());
+        if seen_changed {
+            library::save_settings_file(&window, &state.borrow());
+        }
 
         connect_callbacks(&window, &state);
         slint::spawn_local(receive_messages(ui_rx, window.as_weak(), state))
@@ -285,11 +313,57 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     let call = with_state(window, state);
     window.on_save_settings(move || call(&library::save_settings));
 
+    let call = with_state(window, state);
+    window.on_rescan(move |range| {
+        call(&|window, state| {
+            if window.get_phase() != Phase::Idle {
+                return;
+            }
+            window.set_history_open(false);
+            window.set_range_text(range.clone());
+            request_scan(window, state, &range);
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_clear_recent(move || {
+        call(&|window, state| {
+            state.settings.recent_ranges.clear();
+            window.set_recent_ranges(recent_model(&state.settings));
+            library::save_settings_file(window, state);
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_zoom(move |direction| {
+        call(&|window, state| {
+            let current = state.zoom.percent();
+            let next = match direction {
+                0 => 100,
+                direction => netscout_core::settings::zoom_step(current, direction > 0),
+            };
+            if next != current {
+                state.zoom.set(window, next);
+                state.settings.zoom_percent = next;
+                library::save_settings_file(window, state);
+            }
+        });
+    });
+
     window.on_quit(|| {
         if let Err(error) = slint::quit_event_loop() {
             tracing::warn!(%error, "fermeture de la fenêtre");
         }
     });
+}
+
+fn recent_model(settings: &Settings) -> ModelRc<SharedString> {
+    let ranges: Vec<SharedString> = settings
+        .recent_ranges
+        .iter()
+        .map(SharedString::from)
+        .collect();
+    ModelRc::new(VecModel::from(ranges))
 }
 
 /// Réglages et favoris enregistrés, avec les problèmes de lecture à signaler.
@@ -412,8 +486,8 @@ fn start_scan(window: &AppWindow, state: &mut UiState, targets: TargetSet, text:
     state.previous_hosts.clear();
     state.scan_range = history::normalize_range(text);
     state.scan_started_ms = history::now_millis();
-    if state.settings.last_range.as_deref() != Some(text) {
-        state.settings.last_range = Some(text.to_owned());
+    if state.settings.remember_range(text) {
+        window.set_recent_ranges(recent_model(&state.settings));
         library::save_settings_file(window, state);
     }
     window.set_history_date(SharedString::new());

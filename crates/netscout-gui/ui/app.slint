@@ -1,14 +1,14 @@
 import { Button, CheckBox, LineEdit, ListView, Palette, ProgressIndicator } from "std-widgets.slint";
-import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Labels, MonitorKind, NameRow, NameSourceKind, Phase, SettingsForm, ShareRow, SharesState, SortColumn } from "types.slint";
+import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Labels, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn } from "types.slint";
 import { HostRowView, Layout, TableHeader } from "table.slint";
 import { DetailsPanel } from "details.slint";
 // Police embarquée : sous Windows, le rendu logiciel ne doit dépendre d'aucune police installée.
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
-import { HistoryDialog, SettingsDialog } from "dialogs.slint";
+import { AboutDialog, ChangelogDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
 
-export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, SettingsForm, ShareRow, SharesState, SortColumn }
+export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn }
 
 export component AppWindow inherits Window {
     in-out property <string> range-text;
@@ -54,6 +54,21 @@ export component AppWindow inherits Window {
     in property <string> arp-command;
     in-out property <string> favorite-label;
     in-out property <string> favorite-note;
+    /// Plages des derniers scans, la plus récente en premier.
+    in property <[string]> recent-ranges;
+    /// Zoom de l'interface en pourcentage ; appliqué par Rust au facteur d'échelle.
+    in property <int> zoom-percent: 100;
+    /// Basculée par Rust pour forcer un redessin complet (fenêtre rouverte sous Windows).
+    in property <bool> repaint-tick;
+    in-out property <bool> changelog-open: false;
+    in-out property <bool> about-open: false;
+    in property <[ReleaseNotes]> releases;
+    in property <string> version;
+
+    /// Ouvre la liste des scans récents (outil de capture).
+    public function show-recent() {
+        recent-popup.show();
+    }
 
     /// Force un thème, pour l'outil de capture ; par défaut le thème suit le système.
     public function force-color-scheme(dark: bool) {
@@ -88,6 +103,11 @@ export component AppWindow inherits Window {
     callback show-settings();
     callback close-settings();
     callback save-settings();
+    /// Remplit la plage et lance le scan (scans récents, historique).
+    callback rescan(string);
+    callback clear-recent();
+    /// +1 : zoom avant, -1 : arrière, 0 : taille normale.
+    callback zoom(int);
     callback quit();
 
     /// Panneau de détails.
@@ -123,8 +143,9 @@ export component AppWindow inherits Window {
     icon: @image-url("../../../packaging/org.netscout.NetScout.svg");
     preferred-width: 1560px;
     preferred-height: 760px;
-    min-width: 1040px;
-    min-height: 420px;
+    // Taille minimale constante à l'écran : le zoom agrandit le contenu, pas la fenêtre.
+    min-width: 1040px * 100 / root.zoom-percent;
+    min-height: 420px * 100 / root.zoom-percent;
     background: Palette.background;
     forward-focus: range-input;
 
@@ -173,6 +194,28 @@ export component AppWindow inherits Window {
                     root.stop-scan();
                 }
             }
+            Menu {
+                title: @tr("Scans récents");
+                for range in root.recent-ranges: MenuItem {
+                    title: range;
+                    enabled: root.phase == Phase.idle;
+                    activated => {
+                        root.rescan(range);
+                    }
+                }
+                if root.recent-ranges.length == 0: MenuItem {
+                    title: @tr("Aucun scan récent");
+                    enabled: false;
+                }
+                MenuSeparator { }
+                MenuItem {
+                    title: @tr("Effacer la liste");
+                    enabled: root.recent-ranges.length > 0;
+                    activated => {
+                        root.clear-recent();
+                    }
+                }
+            }
             MenuSeparator { }
             MenuItem {
                 title: @tr("Historique des scans…");
@@ -208,6 +251,31 @@ export component AppWindow inherits Window {
                     root.close-details();
                 }
             }
+            MenuSeparator { }
+            MenuItem {
+                title: @tr("Zoom avant");
+                shortcut: @keys(Control + Plus);
+                enabled: root.zoom-percent < 200;
+                activated => {
+                    root.zoom(1);
+                }
+            }
+            MenuItem {
+                title: @tr("Zoom arrière");
+                shortcut: @keys(Control + HyphenMinus);
+                enabled: root.zoom-percent > 50;
+                activated => {
+                    root.zoom(-1);
+                }
+            }
+            MenuItem {
+                title: @tr("Taille normale (zoom actuel : {0} %)", root.zoom-percent);
+                shortcut: @keys(Control + Digit0);
+                enabled: root.zoom-percent != 100;
+                activated => {
+                    root.zoom(0);
+                }
+            }
         }
 
         Menu {
@@ -216,6 +284,22 @@ export component AppWindow inherits Window {
                 title: @tr("Réglages…");
                 activated => {
                     root.show-settings();
+                }
+            }
+        }
+
+        Menu {
+            title: @tr("Aide");
+            MenuItem {
+                title: @tr("Nouveautés…");
+                activated => {
+                    root.changelog-open = true;
+                }
+            }
+            MenuItem {
+                title: @tr("À propos de NetScout…");
+                activated => {
+                    root.about-open = true;
                 }
             }
         }
@@ -236,6 +320,14 @@ export component AppWindow inherits Window {
                 }
                 accepted => {
                     root.start-scan(self.text);
+                }
+            }
+
+            recent-button := Button {
+                text: @tr("Récents ▼");
+                enabled: root.phase == Phase.idle && root.recent-ranges.length > 0;
+                clicked => {
+                    recent-popup.show();
                 }
             }
 
@@ -492,8 +584,64 @@ export component AppWindow inherits Window {
         }
     }
 
+    recent-popup := PopupWindow {
+        x: recent-button.absolute-position.x - root.absolute-position.x;
+        y: recent-button.absolute-position.y - root.absolute-position.y + recent-button.height + 4px;
+        width: 320px;
+
+        Rectangle {
+            background: Palette.background;
+            border-width: 1px;
+            border-color: Palette.border;
+            border-radius: 6px;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: #00000040;
+
+            VerticalLayout {
+                padding: 4px;
+
+                HorizontalLayout {
+                    padding: 8px;
+
+                    Text {
+                        color: Palette.foreground;
+                        opacity: 0.7;
+                        font-size: 12px;
+                        text: @tr("Relancer un scan récent");
+                    }
+                }
+
+                for range in root.recent-ranges: Rectangle {
+                    height: 30px;
+                    border-radius: 4px;
+                    background: touch.has-hover ? Palette.accent-background.with-alpha(0.18) : transparent;
+
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        color: Palette.foreground;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        text: range;
+                    }
+
+                    touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.rescan(range);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     if root.history-open: HistoryDialog {
         entries: root.history-entries;
+        busy: root.phase != Phase.idle;
+        rescan(range) => {
+            root.rescan(range);
+        }
         close => {
             root.close-history();
         }
@@ -519,6 +667,26 @@ export component AppWindow inherits Window {
         save => {
             root.save-settings();
         }
+    }
+
+    if root.changelog-open: ChangelogDialog {
+        releases: root.releases;
+        close => {
+            root.changelog-open = false;
+        }
+    }
+
+    if root.about-open: AboutDialog {
+        version: root.version;
+        close => {
+            root.about-open = false;
+        }
+    }
+
+    // Deux couleurs entièrement transparentes : rien ne se voit, mais le changement oblige
+    // le rendu à repeindre toute la fenêtre.
+    Rectangle {
+        background: root.repaint-tick ? #ffffff00 : #00000000;
     }
 
     clipboard := TextInput {

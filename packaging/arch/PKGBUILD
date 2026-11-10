@@ -1,8 +1,8 @@
 # Construction depuis les sources : `../source-tarball.sh` puis copier l'archive ici,
 # et `makepkg -si`.
 pkgname=netscout
-pkgver=0.1.0
-pkgrel=3
+pkgver=0.2.0
+pkgrel=1
 pkgdesc="Scanner réseau graphique pour Linux, équivalent d'Advanced IP Scanner"
 arch=('x86_64' 'aarch64')
 license=('GPL-3.0-or-later' 'OFL-1.1')
