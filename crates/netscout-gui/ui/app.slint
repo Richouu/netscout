@@ -73,6 +73,7 @@ export component AppWindow inherits Window {
     in property <string> history-date;
     in property <string> history-range;
     in property <bool> history-open: false;
+    in property <bool> history-loading: false;
     in property <[HistoryEntry]> history-entries;
     in property <bool> settings-open: false;
     in-out property <SettingsForm> settings-form;
@@ -1043,6 +1044,7 @@ export component AppWindow inherits Window {
     if root.history-open: HistoryDialog {
         entries: root.history-entries;
         busy: root.phase != Phase.idle;
+        loading: root.history-loading;
         rescan(range) => {
             root.rescan(range);
         }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use netscout_core::actions::Launch;
 use netscout_core::arp::{self, ArpStatus};
 use netscout_core::export::{self, ExportFormat, ExportHost};
-use netscout_core::history::{History, Snapshot};
+use netscout_core::history::{History, Snapshot, SnapshotInfo};
 use netscout_core::host::HostRecord;
 
 use netscout_core::iface::{self, NetInterface};
@@ -66,12 +66,22 @@ pub enum UiMessage {
     /// Scan précédent de la même plage, pour repérer les nouveaux appareils. Arrive avant
     /// le premier lot.
     Baseline(Option<Snapshot>),
+    HistoryLoaded {
+        request: u64,
+        result: Result<HistoryResult, String>,
+    },
     /// Message pour le bas de la fenêtre (export réussi, historique illisible).
     Notice(String),
     /// Liste d'adresses importée, ou l'erreur à afficher.
     Imported(Result<String, String>),
     /// Disponibilité du mode ARP, vérifiée au démarrage.
     Arp(ArpStatus),
+}
+
+#[derive(Debug)]
+pub enum HistoryResult {
+    List(Vec<SnapshotInfo>),
+    Snapshot(Snapshot),
 }
 
 /// Hôte à exporter, avec le nom et la note du favori.
@@ -276,6 +286,24 @@ pub fn spawn_save_snapshot(handle: &Handle, dir: PathBuf, snapshot: Snapshot, ui
                 "Historique non enregistré : {error}"
             )));
         }
+    });
+}
+
+pub fn spawn_read_history(
+    handle: &Handle,
+    dir: PathBuf,
+    request: u64,
+    snapshot_id: Option<u64>,
+    ui: UiSender,
+) {
+    handle.spawn_blocking(move || {
+        let history = History::new(dir);
+        let result = match snapshot_id {
+            Some(id) => history.load(id).map(HistoryResult::Snapshot),
+            None => history.list().map(HistoryResult::List),
+        }
+        .map_err(|error| error.to_string());
+        let _ = ui.send(UiMessage::HistoryLoaded { request, result });
     });
 }
 

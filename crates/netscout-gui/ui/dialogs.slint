@@ -53,6 +53,7 @@ export component HistoryDialog inherits Overlay {
     in property <[HistoryEntry]> entries;
     /// Un scan est en cours : on ne peut pas en relancer un autre.
     in property <bool> busy;
+    in property <bool> loading;
 
     callback open(string);
     callback rescan(string);
@@ -62,14 +63,14 @@ export component HistoryDialog inherits Overlay {
     card-width: 620px;
     card-height: 520px;
 
-    if root.entries.length == 0: Text {
+    if root.loading || root.entries.length == 0: Text {
         vertical-stretch: 1;
         color: Palette.foreground;
         opacity: 0.7;
-        text: @tr("Aucun scan enregistré pour l'instant.");
+        text: root.loading ? @tr("Chargement de l'historique…") : @tr("Aucun scan enregistré pour l'instant.");
     }
 
-    if root.entries.length > 0: ListView {
+    if !root.loading && root.entries.length > 0: ListView {
         vertical-stretch: 1;
 
         for entry in root.entries: HorizontalLayout {
@@ -96,6 +97,7 @@ export component HistoryDialog inherits Overlay {
 
             Button {
                 text: @tr("Afficher");
+                enabled: !root.busy;
                 clicked => {
                     root.open(entry.id);
                 }
@@ -116,7 +118,7 @@ export component HistoryDialog inherits Overlay {
 
         Button {
             text: @tr("Effacer l'historique");
-            enabled: root.entries.length > 0;
+            enabled: !root.loading && root.entries.length > 0;
             clicked => {
                 root.clear();
             }

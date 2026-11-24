@@ -5,7 +5,8 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::path::PathBuf;
+use std::io::{BufRead, BufReader, Read, Seek};
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -18,6 +19,8 @@ use crate::store::{self, StoreError};
 
 /// Scans gardés ; les plus anciens sont effacés au-delà.
 pub const MAX_SNAPSHOTS: usize = 50;
+const INFO_PREFIX: &[u8] = b"{\"info\":";
+const MAX_INFO_LINE: u64 = 128 * 1024;
 
 static LOCAL_OFFSET: OnceLock<UtcOffset> = OnceLock::new();
 
@@ -74,12 +77,23 @@ impl Snapshot {
 }
 
 /// Résumé d'un scan pour la liste de l'historique, sans ses hôtes.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SnapshotInfo {
     pub started_ms: u64,
     pub range: String,
     pub online: usize,
     pub cancelled: bool,
+}
+
+impl From<&Snapshot> for SnapshotInfo {
+    fn from(snapshot: &Snapshot) -> Self {
+        Self {
+            started_ms: snapshot.started_ms,
+            range: snapshot.range.clone(),
+            online: snapshot.hosts.len(),
+            cancelled: snapshot.summary.cancelled,
+        }
+    }
 }
 
 /// Deux saisies de la même plage (« 10.0.0.0/24 » et « 10.0.0.0/24 ») se comparent.
@@ -108,8 +122,13 @@ impl History {
     /// Enregistre un scan puis efface les plus anciens au-delà de `MAX_SNAPSHOTS`.
     pub fn save(&self, snapshot: &Snapshot) -> Result<(), StoreError> {
         let path = self.file(snapshot.started_ms);
-        let json =
+        let snapshot_json =
             serde_json::to_vec(snapshot).map_err(|error| StoreError::format(&path, error))?;
+        let mut json = INFO_PREFIX.to_vec();
+        serde_json::to_writer(&mut json, &SnapshotInfo::from(snapshot))
+            .map_err(|error| StoreError::format(&path, error))?;
+        json.extend_from_slice(b",\n");
+        json.extend_from_slice(&snapshot_json[1..]);
         store::write_atomic(&path, &json)?;
         let ids = self.ids()?;
         for &old in ids.iter().rev().skip(MAX_SNAPSHOTS) {
@@ -120,23 +139,17 @@ impl History {
 
     pub fn load(&self, started_ms: u64) -> Result<Snapshot, StoreError> {
         let path = self.file(started_ms);
-        let text = fs::read_to_string(&path).map_err(|error| StoreError::io(&path, error))?;
-        serde_json::from_str(&text).map_err(|error| StoreError::format(&path, error))
+        read_snapshot(history_reader(&path)?, &path)
     }
 
-    /// Scans enregistrés, du plus récent au plus ancien. Un fichier abîmé est ignoré.
+    /// Scans enregistrés, du plus récent au plus ancien. Un résumé illisible est ignoré.
     pub fn list(&self) -> Result<Vec<SnapshotInfo>, StoreError> {
         let mut infos: Vec<SnapshotInfo> = self
             .ids()?
             .into_iter()
             .rev()
-            .filter_map(|id| match self.load(id) {
-                Ok(snapshot) => Some(SnapshotInfo {
-                    started_ms: snapshot.started_ms,
-                    range: snapshot.range,
-                    online: snapshot.hosts.len(),
-                    cancelled: snapshot.summary.cancelled,
-                }),
+            .filter_map(|id| match self.info(id) {
+                Ok(info) => Some(info),
                 Err(error) => {
                     tracing::warn!(%error, "scan de l'historique illisible");
                     None
@@ -145,6 +158,27 @@ impl History {
             .collect();
         infos.sort_by_key(|info| std::cmp::Reverse(info.started_ms));
         Ok(infos)
+    }
+
+    fn info(&self, started_ms: u64) -> Result<SnapshotInfo, StoreError> {
+        let path = self.file(started_ms);
+        let mut reader = history_reader(&path)?;
+        let mut line = Vec::new();
+        reader
+            .by_ref()
+            .take(MAX_INFO_LINE)
+            .read_until(b'\n', &mut line)
+            .map_err(|error| StoreError::io(&path, error))?;
+        if let Some(info) = line
+            .strip_prefix(INFO_PREFIX)
+            .and_then(|line| line.strip_suffix(b",\n"))
+        {
+            return serde_json::from_slice(info).map_err(|error| StoreError::format(&path, error));
+        }
+        reader
+            .rewind()
+            .map_err(|error| StoreError::io(&path, error))?;
+        read_snapshot(reader, &path).map(|snapshot| SnapshotInfo::from(&snapshot))
     }
 
     /// Dernier scan complet de cette plage, pour la comparaison.
@@ -187,6 +221,17 @@ impl History {
         ids.sort_unstable();
         Ok(ids)
     }
+}
+
+fn history_reader(path: &Path) -> Result<BufReader<fs::File>, StoreError> {
+    fs::File::open(path)
+        .map(BufReader::new)
+        .map_err(|error| StoreError::io(path, error))
+}
+
+fn read_snapshot(reader: impl Read, path: &Path) -> Result<Snapshot, StoreError> {
+    let error = |error: serde_json::Error| StoreError::format(path, error);
+    serde_json::from_reader(reader).map_err(error)
 }
 
 /// Appareils connus d'un scan précédent.
@@ -286,6 +331,29 @@ mod tests {
         assert_eq!(history.load(1000).unwrap().hosts, first.hosts);
         history.clear().unwrap();
         assert!(history.list().unwrap().is_empty());
+    }
+
+    #[test]
+    fn new_history_lists_summary_without_deserializing_hosts() {
+        let dir = TempDir::new("history-summary");
+        let history = History::new(dir.0.clone());
+        let legacy = Snapshot::new(1000, "10.0.1.0/24", summary(false), vec![host(1, None)]);
+        fs::write(history.file(1000), serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let saved = Snapshot::new(2000, "10.0.2.0/24", summary(true), vec![host(2, None)]);
+        history.save(&saved).unwrap();
+        let path = history.file(2000);
+        let body = fs::read_to_string(&path).unwrap();
+        let broken = body.replacen("\"hosts\":[", "\"hosts\":null,\"ignored\":[", 1);
+        assert_ne!(body, broken);
+        fs::write(path, broken).unwrap();
+        assert!(history.load(2000).is_err());
+
+        let entries = history.list().unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].range, saved.range);
+        assert_eq!(entries[0].online, 1);
+        assert!(entries[0].cancelled);
+        assert_eq!(entries[1].range, legacy.range);
     }
 
     #[test]

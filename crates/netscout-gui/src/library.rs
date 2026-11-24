@@ -1,6 +1,7 @@
 //! Données gardées entre deux lancements : réglages, favoris, historique ; et exports.
 
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
 
 use netscout_core::arp::{self, ArpStatus};
 use netscout_core::history::{self, Baseline, History, Snapshot};
@@ -11,7 +12,7 @@ use slint::{ModelRc, SharedString, VecModel};
 
 use crate::app::{UiState, capitalize, rebuild_rows};
 use crate::details;
-use crate::engine::{self, ExportRow};
+use crate::engine::{self, ExportRow, HistoryResult};
 use crate::table::{SortColumn, View};
 use crate::ui::{AppWindow, ColumnVisibility, HistoryEntry, SettingsForm, SortColumn as UiSort};
 
@@ -123,30 +124,14 @@ pub fn imported(window: &AppWindow, result: Result<String, String>) {
     }
 }
 
-pub fn show_history(window: &AppWindow, state: &UiState) {
+pub fn show_history(window: &AppWindow, state: &mut UiState) {
     let Some(paths) = &state.paths else {
         window.set_notice("Pas de dossier personnel : l'historique est désactivé.".into());
         return;
     };
-    let entries = match History::new(paths.history_dir()).list() {
-        Ok(entries) => entries,
-        Err(error) => {
-            window.set_notice(capitalize(&error.to_string()).into());
-            Vec::new()
-        }
-    };
-    let entries: Vec<HistoryEntry> = entries
-        .into_iter()
-        .map(|info| HistoryEntry {
-            id: info.started_ms.to_string().into(),
-            date: history::format_timestamp(info.started_ms).into(),
-            range: info.range.into(),
-            online: i32::try_from(info.online).unwrap_or(i32::MAX),
-            cancelled: info.cancelled,
-        })
-        .collect();
-    window.set_history_entries(ModelRc::new(VecModel::from(entries)));
+    window.set_history_entries(ModelRc::new(VecModel::<HistoryEntry>::default()));
     window.set_history_open(true);
+    read_history(window, state, paths.history_dir(), None);
 }
 
 /// Affiche un scan de l'historique à la place du tableau courant.
@@ -158,13 +143,55 @@ pub fn open_history(window: &AppWindow, state: &mut UiState, id: &str) {
         window.set_notice("Arrêtez le scan en cours avant d'ouvrir l'historique.".into());
         return;
     }
-    let snapshot = match History::new(paths.history_dir()).load(id) {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            window.set_notice(capitalize(&error.to_string()).into());
-            return;
+    if window.get_history_open() && !window.get_history_loading() {
+        read_history(window, state, paths.history_dir(), Some(id));
+    }
+}
+
+fn read_history(window: &AppWindow, state: &mut UiState, dir: PathBuf, id: Option<u64>) {
+    state.history_request = state.history_request.wrapping_add(1);
+    window.set_history_loading(true);
+    engine::spawn_read_history(
+        &state.handle,
+        dir,
+        state.history_request,
+        id,
+        state.ui_tx.clone(),
+    );
+}
+
+pub fn history_loaded(
+    window: &AppWindow,
+    state: &mut UiState,
+    request: u64,
+    result: Result<HistoryResult, String>,
+) {
+    if request != state.history_request || !window.get_history_open() {
+        return;
+    }
+    window.set_history_loading(false);
+    match result {
+        Ok(HistoryResult::List(entries)) => {
+            let entries: Vec<HistoryEntry> = entries
+                .into_iter()
+                .map(|info| HistoryEntry {
+                    id: info.started_ms.to_string().into(),
+                    date: history::format_timestamp(info.started_ms).into(),
+                    range: info.range.into(),
+                    online: i32::try_from(info.online).unwrap_or(i32::MAX),
+                    cancelled: info.cancelled,
+                })
+                .collect();
+            window.set_history_entries(ModelRc::new(VecModel::from(entries)));
         }
-    };
+        Ok(HistoryResult::Snapshot(snapshot)) => show_snapshot(window, state, snapshot),
+        Err(error) => {
+            window.set_notice(capitalize(&error).into());
+        }
+    }
+}
+
+fn show_snapshot(window: &AppWindow, state: &mut UiState, snapshot: Snapshot) {
     details::close(window, state);
     state.baseline = None;
     state.viewing_history = true;
@@ -182,6 +209,9 @@ pub fn open_history(window: &AppWindow, state: &mut UiState, id: &str) {
 }
 
 pub fn clear_history(window: &AppWindow, state: &UiState) {
+    if window.get_history_loading() {
+        return;
+    }
     if let Some(paths) = &state.paths
         && let Err(error) = History::new(paths.history_dir()).clear()
     {

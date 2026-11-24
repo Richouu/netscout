@@ -64,6 +64,7 @@ pub(crate) struct UiState {
     pub(crate) scan_range: String,
     pub(crate) scan_started_ms: u64,
     pub(crate) viewing_history: bool,
+    pub(crate) history_request: u64,
     pub(crate) arp: ArpStatus,
     zoom: Zoom,
 }
@@ -159,6 +160,7 @@ impl App {
             scan_range: String::new(),
             scan_started_ms: 0,
             viewing_history: false,
+            history_request: 0,
             arp: ArpStatus::Missing,
             zoom,
         }));
@@ -297,7 +299,7 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     });
 
     let call = with_state(window, state);
-    window.on_show_history(move || call(&|window, state| library::show_history(window, state)));
+    window.on_show_history(move || call(&library::show_history));
 
     let call = with_state(window, state);
     window.on_close_history(move || call(&|window, _| window.set_history_open(false)));
@@ -515,6 +517,9 @@ fn request_scan(window: &AppWindow, state: &mut UiState, text: &str) {
 
 fn start_scan(window: &AppWindow, state: &mut UiState, targets: TargetSet, text: &str) {
     details::close(window, state);
+    state.history_request = state.history_request.wrapping_add(1);
+    window.set_history_loading(false);
+    window.set_history_open(false);
     state.viewing_history = false;
     state.baseline = None;
     state.previous_hosts.clear();
@@ -587,6 +592,9 @@ async fn receive_messages(
             UiMessage::ActionStatus(status) => window.set_action_status(status.into()),
             UiMessage::Baseline(previous) => {
                 library::baseline_loaded(&window, &mut state, previous)
+            }
+            UiMessage::HistoryLoaded { request, result } => {
+                library::history_loaded(&window, &mut state, request, result);
             }
             UiMessage::Notice(text) => append_notice(&window, &text),
             UiMessage::Imported(result) => library::imported(&window, result),
