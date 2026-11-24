@@ -2,43 +2,42 @@
 
 Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP Scanner. Il trouve les appareils d'un réseau local avec leur nom, leur adresse MAC, leur fabricant, leur système et leurs services ouverts, sans droits administrateur.
 
-Version actuelle : **0.3.1**. Licence : GPL-3.0-or-later. Historique des versions : [`CHANGELOG.md`](CHANGELOG.md) (aussi affiché dans Aide › Nouveautés).
+Version actuelle : **0.3.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
 
 ## Fonctions
 
-- Plages `192.168.1.0/24`, `192.168.1.1-254`, IP isolées ; scans récents et relance depuis l'historique.
-- Noms par DNS inverse, mDNS et NetBIOS ; détection des services et du système (colonne « Système »).
-- Panneau de détails, menu du clic droit, actions (SSH, RDP, VNC, partages SMB, Wake-on-LAN, ping continu, traceroute).
-- Reconnaissance des NAS Synology, Ugreen et QNAP avec lien vers leur interface.
-- Favoris, historique avec comparaison, exports, réglages, zoom (Ctrl + / Ctrl - / Ctrl 0).
-- Mode ARP optionnel via un petit programme privilégié (Linux).
+- Plages `192.168.1.0/24`, `192.168.1.1-254` ou IP isolées, séparées par des virgules ; scans récents et relance depuis l'historique.
+- Noms par DNS inverse, mDNS et NetBIOS ; détection des services ouverts et du système (colonne « Système »).
+- Panneau de détails et menu du clic droit avec toutes les actions : SSH, RDP, VNC, partages SMB, Wake-on-LAN, ping continu, traceroute.
+- NAS Synology, Ugreen et QNAP reconnus, avec lien vers leur interface (DSM, UGOS, QTS).
+- Favoris, historique avec comparaison entre deux scans, exports (CSV, JSON, HTML, import d'une liste d'adresses), réglages, zoom (Ctrl +, Ctrl -, Ctrl 0).
+- Mode ARP optionnel sous Linux, par un petit programme privilégié séparé.
 
 ## Installation
 
 ### Arch Linux / CachyOS
 
+Le paquet se construit depuis l'archive des sources, qu'il faut d'abord fabriquer et copier dans `packaging/arch/` :
+
 ```bash
-cd packaging/arch
-makepkg -si
+sh packaging/source-tarball.sh
+cp dist/netscout-0.3.1.tar.gz packaging/arch/
+cd packaging/arch && makepkg -si
 ```
 
-Le script `netscout.install` accorde automatiquement la capacité `cap_net_raw` au programme `netscout-arp-helper` (installé dans `/usr/lib/netscout/`).
+Le script `netscout.install` du paquet accorde `cap_net_raw` à `netscout-arp-helper`, installé dans `/usr/lib/netscout/`. Le paquet contient `/usr/bin/netscout`, `/usr/bin/netscout-cli`, le lanceur, l'icône, le metainfo et les licences.
 
 ### Fedora
 
-Paquet RPM construit depuis `packaging/fedora/netscout.spec` (testé sur Fedora 44) :
-
-```bash
-sudo dnf install ./netscout-<version>-1.fc44.x86_64.rpm
-```
-
-Le helper ARP est installé dans `/usr/libexec/netscout/` avec sa capacité.
+Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.3.1-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
 
 ### Windows 10 et 11 (64 bits)
 
-- **Installateur** (`netscout-<version>-windows-x64-setup.exe`) : choisir « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». Options silencieuses : `/PORTABLE`, `/DIR=...`.
-- **Archive .zip** : version portable, à décompresser puis double-cliquer sur `netscout.exe`.
-- NetScout n'est pas signé : au premier lancement, cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
+Les livrables viennent de `sh packaging/windows/build-windows.sh` (voir plus bas) :
+
+- **Installateur** `netscout-0.3.1-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`.
+- **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
+- NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
 
 ### Depuis les sources
 
@@ -52,29 +51,29 @@ cargo build --release -p netscout-gui -p netscout-cli -p netscout-arp-helper
 
 | Élément | Linux | Windows |
 |---|---|---|
-| Réglages, favoris | `~/.config/netscout` (`$XDG_CONFIG_HOME`) | `%APPDATA%\netscout` |
-| Historique, données | `~/.local/share/netscout` (`$XDG_DATA_HOME`) | `%APPDATA%\netscout` |
-| Table des fabricants complémentaire | `~/.local/share/netscout/oui.csv` | — |
+| Réglages, favoris | `$XDG_CONFIG_HOME/netscout`, sinon `~/.config/netscout` | `%APPDATA%\netscout` |
+| Historique, données | `$XDG_DATA_HOME/netscout`, sinon `~/.local/share/netscout` | `%APPDATA%\netscout` |
+| Table des fabricants complémentaire | `oui.csv` dans le dossier de données | — |
 
-**Mode portable** : un fichier `portable.txt` à côté de l'exécutable suffit ; réglages, favoris et historique sont alors enregistrés dans le sous-dossier `donnees/`. Aide › À propos indique l'emplacement utilisé.
+**Mode portable** : un fichier `portable.txt` à côté de l'exécutable suffit ; réglages, favoris et historique vont alors dans le sous-dossier `donnees/` à côté de lui. L'archive `.zip` et l'option « Version portable » de l'installateur posent ce fichier. Aide › À propos indique l'emplacement utilisé.
 
-**Mode ARP (Linux)** : le balayage ARP est plus fiable que le ping mais exige `CAP_NET_RAW`. Les paquets Arch et Fedora l'accordent d'eux-mêmes. Pour une compilation locale, lancer :
+**Mode ARP (Linux)** : le balayage ARP est plus fiable que le ping mais demande `CAP_NET_RAW`. Les paquets Arch et Fedora accordent la capacité eux-mêmes. Sur une compilation locale, lancer à la main :
 
 ```bash
 sudo setcap cap_net_raw+ep ./target/release/netscout-arp-helper
 ```
 
-Sans cette capacité, NetScout se rabat silencieusement sur ICMP/TCP et la table des voisins. Les réglages permettent de désactiver l'ARP, la détection des noms et celle du système.
+Sans cette capacité, NetScout se rabat silencieusement sur ICMP, TCP et la table des voisins ; la fenêtre signale une fois la commande à copier. Les réglages permettent de désactiver l'ARP, la résolution de noms et la détection du système.
 
 ## Ligne de commande
 
 ```bash
-netscout-cli                          # réseau de l'interface active
+netscout-cli                              # réseau de l'interface active
 netscout-cli 192.168.1.0/24 --json
 netscout-cli --interfaces
 ```
 
-Options principales : `--json`, `--timeout-ms`, `--concurrency`, `--ports`, `--services`, `--no-services`, `--no-names`, `--no-arp`, `--no-icmp`, `--no-os`, `--all` (inclut les hôtes hors ligne), `--yes` (au-delà de 65 536 adresses). Détail : `netscout-cli --help`.
+Options : `--json`, `--timeout-ms` (1000 par défaut), `--concurrency` (512), `--ports`, `--services`, `--no-services`, `--no-names`, `--no-arp`, `--no-icmp`, `--no-os`, `--all` (hôtes hors ligne compris), `--yes` (au-delà de 65 536 adresses), `--interfaces`. Détail : `netscout-cli --help`.
 
 ## Raccourcis
 
@@ -82,18 +81,20 @@ Ctrl+R scanner · Échap arrêter · Ctrl+F rechercher · Ctrl+E exporter · Ctr
 
 ## Développement
 
-Workspace de quatre crates dans `crates/` : `netscout-core` (logique réseau, sans GUI), `netscout-cli`, `netscout-gui` (Slint) et `netscout-arp-helper` (seul binaire privilégié).
+Workspace de quatre crates dans `crates/` : `netscout-core` (logique réseau, sans interface), `netscout-cli`, `netscout-gui` (Slint) et `netscout-arp-helper` (le seul binaire privilégié, dépendant seulement de `libc`).
 
 ```bash
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-### Construire les paquets
+Pour explorer sans toucher à ses propres données, lancer l'application avec `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pointant vers des dossiers jetables.
 
-- Source : `packaging/source-tarball.sh` (archive des sources et des dépendances vendorisées).
-- Arch / Fedora : `makepkg` dans `packaging/arch` ; `rpmbuild -ba packaging/fedora/netscout.spec` (dans un conteneur `fedora:44` pour ne pas dépendre de l'hôte).
-- Windows : `packaging/windows/build-windows.sh [--installer]` produit `dist/netscout-<version>-windows-x64.zip` et, avec `--installer`, le `-setup.exe` (Inno Setup sous Wine ; variables `ISCC` et `WINEPREFIX`). Prérequis : cible `x86_64-pc-windows-gnu`, `mingw-w64-gcc`, `python3`.
-- Pour tester sans toucher à ses données : lancer l'application avec `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pointant vers des dossiers jetables.
+### Construire les livrables
 
-Une nouvelle version se déclare dans `Cargo.toml`, `CHANGELOG.md`, `packaging/arch/PKGBUILD`, `packaging/fedora/netscout.spec` (et son `%changelog`), le fichier `metainfo.xml` et `packaging/windows/`.
+- **Sources** : `sh packaging/source-tarball.sh` écrit `dist/netscout-<version>.tar.gz` ; avec `--vendor`, il ajoute `dist/netscout-<version>-vendor.tar.gz` pour construire hors ligne sous Fedora.
+- **Arch** : copier l'archive dans `packaging/arch/` puis `makepkg -si` (ou `makepkg -f` pour un paquet seul).
+- **Fedora** : `rpmbuild -ba packaging/fedora/netscout.spec` dans un conteneur `registry.fedoraproject.org/fedora:44` avec `rpm-build`, `cargo`, `rust`, `gcc`, `pkgconfig(fontconfig)`, `desktop-file-utils` et `libappstream-glib`.
+- **Windows** : `sh packaging/windows/build-windows.sh` produit `dist/netscout-<version>-windows-x64.zip` ; `--installer` ajoute le `-setup.exe` par Inno Setup sous Wine (`ISCC` et `WINEPREFIX` désignent l'installation à utiliser). Prérequis : cible `x86_64-pc-windows-gnu`, `mingw-w64-gcc`, `python3`.
+
+Une nouvelle version se déclare dans `Cargo.toml`, `CHANGELOG.md`, `packaging/arch/PKGBUILD`, `packaging/fedora/netscout.spec` (et son `%changelog`), le `metainfo.xml` et `packaging/windows/`.
