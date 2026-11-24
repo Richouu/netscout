@@ -113,21 +113,19 @@ pub(crate) fn read_optional(path: &Path) -> Result<Option<String>, StoreError> {
 /// Écrit dans un fichier temporaire puis le renomme : une coupure ne laisse jamais un
 /// fichier à moitié écrit.
 pub fn write_atomic(path: &Path, contents: &[u8]) -> Result<(), StoreError> {
-    let parent = path.parent().unwrap_or(Path::new("."));
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(|error| StoreError::io(parent, error))?;
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    let temporary = PathBuf::from(temporary);
     let write = || -> io::Result<()> {
-        let mut file = fs::File::create(&temporary)?;
+        let mut file = tempfile::NamedTempFile::new_in(parent)?;
         file.write_all(contents)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)
+        file.as_file().sync_all()?;
+        file.persist(path).map_err(|error| error.error)?;
+        Ok(())
     };
-    write().map_err(|error| {
-        let _ = fs::remove_file(&temporary);
-        StoreError::io(path, error)
-    })
+    write().map_err(|error| StoreError::io(path, error))
 }
 
 #[cfg(test)]
@@ -186,6 +184,20 @@ mod tests {
         write_atomic(&path, b"deux").unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "deux");
         assert!(!dir.0.join("a/b/file.txt.tmp").exists());
+    }
+
+    #[test]
+    fn atomic_write_does_not_reuse_an_existing_temporary_file() {
+        let dir = TempDir::new("store-occupied");
+        let target = dir.0.join("settings.toml");
+        let existing = dir.0.join("settings.toml.tmp");
+        fs::write(&existing, b"autre sauvegarde").unwrap();
+
+        write_atomic(&target, b"nouvelle sauvegarde").unwrap();
+
+        assert_eq!(fs::read(target).unwrap(), b"nouvelle sauvegarde");
+        assert_eq!(fs::read(existing).unwrap(), b"autre sauvegarde");
+        assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 2);
     }
 
     #[test]
