@@ -48,6 +48,18 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.3.1" date="2026-11-13">
+      <description>
+        <p>Portable mode: the Windows installer offers a portable version.</p>
+        <p xml:lang="fr">Mode portable : l'installateur Windows propose une version portable.</p>
+      </description>
+    </release>
+    <release version="0.3.0" date="2026-11-10">
+      <description>
+        <p>Refreshed interface, full right-click menu, zoom control, direct link to Synology, Ugreen and QNAP NAS web interfaces.</p>
+        <p xml:lang="fr">Interface retravaillée, menu du clic droit complet, loupe de zoom, lien direct vers l'interface des NAS Synology, Ugreen et QNAP.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-11-10">
       <description>
         <p>Interface zoom, recent scans, Help menu with release notes.</p>

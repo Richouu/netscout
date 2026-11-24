@@ -1,18 +1,20 @@
-// Tableau des hôtes : en-tête triable et lignes, avec menu contextuel.
+// Tableau des hôtes : en-tête triable et lignes. Le clic droit est remonté à la fenêtre, qui
+// affiche un seul menu contextuel (dessiné par Slint, identique sous Linux et Windows).
 
 import { Palette } from "std-widgets.slint";
-import { ActionKind, ColumnVisibility, HostRow, Labels, SortColumn } from "types.slint";
+import { ColumnVisibility, HostRow, Icon, Icons, Labels, SortColumn, Theme } from "types.slint";
 
 export global Layout {
     out property <length> status-width: 104px;
-    out property <length> ip-width: 132px;
-    out property <length> name-min-width: 140px;
-    out property <length> mac-width: 150px;
-    out property <length> vendor-min-width: 120px;
+    out property <length> ip-width: 124px;
+    out property <length> name-min-width: 130px;
+    out property <length> mac-width: 140px;
+    out property <length> vendor-min-width: 110px;
     out property <length> rtt-width: 72px;
-    out property <length> detection-width: 130px;
-    out property <length> services-width: 170px;
-    out property <length> os-width: 260px;
+    out property <length> detection-width: 96px;
+    /// Services et système s'étirent ; en dessous de ces largeurs, le texte est abrégé.
+    out property <length> services-min-width: 110px;
+    out property <length> os-min-width: 150px;
     out property <length> row-height: 36px;
     out property <length> gutter: 16px;
 }
@@ -32,16 +34,17 @@ component HeaderCell inherits Rectangle {
         alignment: root.alignment == TextHorizontalAlignment.right ? end : start;
 
         Text {
-            color: Palette.foreground;
+            color: root.sort-column == root.column ? Palette.foreground : Theme.muted;
             font-weight: 600;
+            font-size: 12px;
             vertical-alignment: center;
             overflow: elide;
             text: root.text;
         }
 
         if root.sort-column == root.column: Text {
-            color: Palette.foreground;
-            opacity: 0.7;
+            color: Theme.accent;
+            font-size: 10px;
             vertical-alignment: center;
             text: root.sort-descending ? "▼" : "▲";
         }
@@ -61,8 +64,42 @@ component Cell inherits Text {
     overflow: elide;
 }
 
-/// `compact` : panneau de détails ouvert, les colonnes Détection et Services y sont déjà.
-export component TableHeader inherits HorizontalLayout {
+/// Pastille d'état : « En ligne », « Hors ligne » ou « Nouveau ».
+component StatusBadge inherits Rectangle {
+    in property <bool> online;
+    in property <bool> is-new;
+
+    property <brush> ink: root.is-new ? Theme.accent : root.online ? Theme.online : Theme.offline;
+
+    height: 22px;
+    border-radius: 11px;
+    background: root.is-new ? Theme.new-soft : root.online ? Theme.online-soft : Theme.offline-soft;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 6px;
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.ink;
+        }
+
+        Text {
+            vertical-alignment: center;
+            font-size: 12px;
+            font-weight: 600;
+            color: root.ink;
+            text: root.is-new ? @tr("Nouveau") : root.online ? @tr("En ligne") : @tr("Hors ligne");
+        }
+    }
+}
+
+/// `columns` : colonnes réellement affichées (la fenêtre tient compte de la place disponible).
+export component TableHeader inherits Rectangle {
     in property <bool> compact;
     in property <ColumnVisibility> columns;
     in property <SortColumn> sort-column;
@@ -71,117 +108,131 @@ export component TableHeader inherits HorizontalLayout {
     callback sort(SortColumn);
 
     height: Layout.row-height;
-    padding-left: Layout.gutter;
-    padding-right: Layout.gutter;
-    spacing: 8px;
+    background: Theme.surface;
 
-    HeaderCell {
-        width: Layout.status-width;
-        text: @tr("Statut");
-        column: SortColumn.status;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
+    HorizontalLayout {
+        padding-left: Layout.gutter;
+        padding-right: Layout.gutter;
+        spacing: 8px;
+
+        HeaderCell {
+            width: Layout.status-width;
+            text: @tr("Statut");
+            column: SortColumn.status;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        HeaderCell {
+            width: Layout.ip-width;
+            text: @tr("Adresse IP");
+            column: SortColumn.ip;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        if root.columns.name: HeaderCell {
+            horizontal-stretch: 1;
+            min-width: Layout.name-min-width;
+            preferred-width: Layout.name-min-width;
+            text: @tr("Nom");
+            column: SortColumn.name;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        if root.columns.mac: HeaderCell {
+            width: Layout.mac-width;
+            text: @tr("Adresse MAC");
+            column: SortColumn.mac;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        if root.columns.vendor: HeaderCell {
+            horizontal-stretch: 1;
+            min-width: Layout.vendor-min-width;
+            preferred-width: Layout.vendor-min-width;
+            text: @tr("Fabricant");
+            column: SortColumn.vendor;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        if root.columns.rtt: HeaderCell {
+            width: Layout.rtt-width;
+            alignment: right;
+            text: @tr("Temps");
+            column: SortColumn.rtt;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        if root.columns.detection && !root.compact: HeaderCell {
+            width: Layout.detection-width;
+            text: @tr("Détection");
+            column: SortColumn.detection;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        if root.columns.services && !root.compact: HeaderCell {
+            horizontal-stretch: 1;
+            min-width: Layout.services-min-width;
+            preferred-width: Layout.services-min-width;
+            text: @tr("Services");
+            column: SortColumn.services;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        if root.columns.os && !root.compact: HeaderCell {
+            horizontal-stretch: 1;
+            min-width: Layout.os-min-width;
+            preferred-width: Layout.os-min-width;
+            text: @tr("Système");
+            column: SortColumn.os;
+            sort-column: root.sort-column;
+            sort-descending: root.sort-descending;
+            sort(column) => {
+                root.sort(column);
+            }
+        }
+
+        // Garde l'alignement avec les lignes quand les colonnes extensibles sont masquées.
+        if !root.columns.name && !root.columns.vendor && !root.columns.services && !root.columns.os: Rectangle {
+            horizontal-stretch: 1;
         }
     }
 
-    HeaderCell {
-        width: Layout.ip-width;
-        text: @tr("Adresse IP");
-        column: SortColumn.ip;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
-        }
-    }
-
-    if root.columns.name: HeaderCell {
-        horizontal-stretch: 1;
-        min-width: Layout.name-min-width;
-        preferred-width: Layout.name-min-width;
-        text: @tr("Nom");
-        column: SortColumn.name;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
-        }
-    }
-
-    if root.columns.mac: HeaderCell {
-        width: Layout.mac-width;
-        text: @tr("Adresse MAC");
-        column: SortColumn.mac;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
-        }
-    }
-
-    if root.columns.vendor: HeaderCell {
-        horizontal-stretch: 1;
-        min-width: Layout.vendor-min-width;
-        preferred-width: Layout.vendor-min-width;
-        text: @tr("Fabricant");
-        column: SortColumn.vendor;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
-        }
-    }
-
-    if root.columns.rtt: HeaderCell {
-        width: Layout.rtt-width;
-        alignment: right;
-        text: @tr("Temps");
-        column: SortColumn.rtt;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
-        }
-    }
-
-    if root.columns.detection && !root.compact: HeaderCell {
-        width: Layout.detection-width;
-        text: @tr("Détection");
-        column: SortColumn.detection;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
-        }
-    }
-
-    if root.columns.services && !root.compact: HeaderCell {
-        width: Layout.services-width;
-        text: @tr("Services");
-        column: SortColumn.services;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
-        }
-    }
-
-    if root.columns.os && !root.compact: HeaderCell {
-        width: Layout.os-width;
-        text: @tr("Système");
-        column: SortColumn.os;
-        sort-column: root.sort-column;
-        sort-descending: root.sort-descending;
-        sort(column) => {
-            root.sort(column);
-        }
-    }
-
-    // Garde l'alignement avec les lignes quand les colonnes extensibles sont masquées.
-    if !root.columns.name && !root.columns.vendor: Rectangle {
-        horizontal-stretch: 1;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.border;
     }
 }
 
@@ -194,20 +245,16 @@ export component HostRowView inherits Rectangle {
     in property <ColumnVisibility> columns;
 
     callback clicked();
-    callback action(ActionKind);
-    callback copy(string);
-    callback toggle-favorite();
+    /// Clic droit, à cette position dans la fenêtre.
+    callback context-requested(length, length);
 
     height: Layout.row-height;
-    background: root.alternate ? Palette.alternate-background : transparent;
+    background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : root.alternate ? Theme.row-alt : transparent;
 
     if root.selected: Rectangle {
-        background: Palette.accent-background.with-alpha(0.22);
-        Rectangle {
-            x: 0;
-            width: 3px;
-            background: Palette.accent-background;
-        }
+        x: 0;
+        width: 3px;
+        background: Theme.accent;
     }
 
     HorizontalLayout {
@@ -217,48 +264,62 @@ export component HostRowView inherits Rectangle {
 
         HorizontalLayout {
             width: Layout.status-width;
-            spacing: 8px;
             alignment: start;
 
-            Rectangle {
+            StatusBadge {
                 y: (parent.height - self.height) / 2;
-                width: 10px;
-                height: 10px;
-                border-radius: 5px;
-                background: root.host.online ? #2ea043 : #8b949e;
-            }
-
-            Cell {
-                text: root.host.is-new ? @tr("Nouveau") : root.host.online ? @tr("En ligne") : @tr("Hors ligne");
-                color: root.host.is-new ? Palette.accent-background : Palette.foreground;
-                font-weight: root.host.is-new ? 600 : 400;
+                online: root.host.online;
+                is-new: root.host.is-new;
             }
         }
 
         HorizontalLayout {
             width: Layout.ip-width;
-            spacing: 4px;
+            spacing: 6px;
+            alignment: start;
 
             Cell {
+                font-family: "Noto Sans Mono";
+                font-size: 13px;
                 text: root.host.ip;
             }
 
-            if root.host.favorite: Cell {
-                color: #d4a72c;
-                text: "★";
+            if root.host.favorite: Icon {
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                source: Icons.star;
+                tint: #d4a72c;
             }
         }
 
-        if root.columns.name: Cell {
+        if root.columns.name: HorizontalLayout {
             horizontal-stretch: 1;
             min-width: Layout.name-min-width;
             preferred-width: Layout.name-min-width;
-            text: root.host.name != "" ? root.host.name : root.host.pending && root.scanning ? "…" : "";
-            opacity: root.host.name != "" ? 1 : 0.6;
+            spacing: 6px;
+
+            if root.host.nas != "": Icon {
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                source: Icons.server;
+                tint: Theme.accent;
+            }
+
+            Cell {
+                horizontal-stretch: 1;
+                font-weight: root.host.name != "" ? 600 : 400;
+                text: root.host.name != "" ? root.host.name : root.host.pending && root.scanning ? "…" : "";
+                opacity: root.host.name != "" ? 1 : 0.6;
+            }
         }
 
         if root.columns.mac: Cell {
             width: Layout.mac-width;
+            font-family: "Noto Sans Mono";
+            font-size: 12px;
+            color: Theme.muted;
             text: root.host.mac;
         }
 
@@ -272,82 +333,42 @@ export component HostRowView inherits Rectangle {
         if root.columns.rtt: Cell {
             width: Layout.rtt-width;
             horizontal-alignment: right;
+            color: Theme.muted;
             text: root.host.rtt;
         }
 
         if root.columns.detection && !root.compact: Cell {
             width: Layout.detection-width;
+            color: Theme.muted;
             text: Labels.detection(root.host);
         }
 
         if root.columns.services && !root.compact: Cell {
-            width: Layout.services-width;
+            horizontal-stretch: 1;
+            min-width: Layout.services-min-width;
+            preferred-width: Layout.services-min-width;
             text: root.host.services;
         }
 
         if root.columns.os && !root.compact: Cell {
-            width: Layout.os-width;
+            horizontal-stretch: 1;
+            min-width: Layout.os-min-width;
+            preferred-width: Layout.os-min-width;
             text: root.host.os;
         }
 
-        if !root.columns.name && !root.columns.vendor: Rectangle {
+        if !root.columns.name && !root.columns.vendor && !root.columns.services && !root.columns.os: Rectangle {
             horizontal-stretch: 1;
         }
     }
 
-    ContextMenuArea {
-        Menu {
-            MenuItem {
-                title: @tr("Détails");
-                activated => {
-                    root.clicked();
-                }
-            }
-
-            MenuItem {
-                title: root.host.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
-                activated => {
-                    root.toggle-favorite();
-                }
-            }
-
-            MenuSeparator { }
-
-            for offer in root.host.offers: MenuItem {
-                title: Labels.action(offer.action);
-                enabled: offer.missing == "";
-                activated => {
-                    root.action(offer.action);
-                }
-            }
-
-            MenuSeparator { }
-
-            MenuItem {
-                title: @tr("Copier l'adresse IP");
-                activated => {
-                    root.copy(root.host.ip);
-                }
-            }
-
-            if root.host.mac != "": MenuItem {
-                title: @tr("Copier l'adresse MAC");
-                activated => {
-                    root.copy(root.host.mac);
-                }
-            }
-
-            if root.host.name != "": MenuItem {
-                title: @tr("Copier le nom");
-                activated => {
-                    root.copy(root.host.name);
-                }
-            }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
         }
-
-        TouchArea {
-            clicked => {
-                root.clicked();
+        pointer-event(event) => {
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                root.context-requested(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
             }
         }
     }

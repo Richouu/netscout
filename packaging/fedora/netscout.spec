@@ -3,7 +3,7 @@
 # Les crates sont embarquées (archive vendor) : la construction se fait hors ligne.
 
 Name:           netscout
-Version:        0.2.0
+Version:        0.3.1
 Release:        1%{?dist}
 Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
 Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
@@ -100,6 +100,13 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
+* Fri Nov 13 2026 NetScout <netscout@localhost> - 0.3.1-1
+- Mode portable : réglages et historique à côté du programme si portable.txt s'y trouve
+
+* Tue Nov 10 2026 NetScout <netscout@localhost> - 0.3.0-1
+- Interface retravaillée, menu du clic droit complet, loupe de zoom
+- Lien direct vers l'interface des NAS Synology, Ugreen et QNAP
+
 * Tue Nov 10 2026 NetScout <netscout@localhost> - 0.2.0-1
 - Zoom de l'interface, scans récents, menu Aide avec les nouveautés
 - Windows : plus d'écran noir quand la fenêtre est rouverte après réduction

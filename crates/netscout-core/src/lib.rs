@@ -14,6 +14,7 @@ pub mod mac;
 pub mod mdns;
 pub mod monitor;
 pub mod names;
+pub mod nas;
 pub mod neighbor;
 pub mod netbios;
 pub mod osdetect;

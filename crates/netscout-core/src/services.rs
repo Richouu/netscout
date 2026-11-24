@@ -9,8 +9,15 @@ use tokio::net::TcpStream;
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
-/// Ports testés par défaut : partage de fichiers, accès à distance, web et impression.
-pub const DEFAULT_SERVICE_PORTS: [u16; 14] = [
+/// Ports testés par défaut : partage de fichiers, accès à distance, web, impression et
+/// interfaces des NAS (Synology 5000/5001, Ugreen 9443/9999).
+pub const DEFAULT_SERVICE_PORTS: [u16; 18] = [
+    21, 22, 80, 139, 443, 445, 515, 548, 631, 3389, 5000, 5001, 5900, 8080, 8443, 9100, 9443, 9999,
+];
+
+/// Liste par défaut d'avant les ports des NAS : remplacée à la lecture des réglages, pour
+/// qu'un utilisateur qui n'y a pas touché profite des nouveaux ports.
+pub const PREVIOUS_DEFAULT_SERVICE_PORTS: [u16; 14] = [
     21, 22, 80, 139, 443, 445, 515, 548, 631, 3389, 5900, 8080, 8443, 9100,
 ];
 

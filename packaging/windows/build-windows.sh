@@ -25,6 +25,8 @@ crlf() { sed 's/\r*$/\r/' "$1" > "$2"; }
 crlf "$root/packaging/windows/LISEZMOI.txt" "$stage/LISEZMOI.txt"
 crlf "$root/LICENSE" "$stage/LICENSE.txt"
 crlf "$root/crates/netscout-gui/ui/fonts/OFL.txt" "$stage/OFL.txt"
+# Le .zip est la version portable : réglages et historique dans son dossier.
+crlf "$root/packaging/windows/portable.txt" "$stage/portable.txt"
 (cd "$root" && cargo metadata --locked --format-version 1 --filter-platform "$target") | python3 -c '
 import json, sys
 metadata = json.load(sys.stdin)

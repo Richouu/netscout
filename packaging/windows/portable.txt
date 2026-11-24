@@ -1,0 +1,10 @@
+NetScout portable
+=================
+
+Ce fichier rend NetScout portable : tant qu'il est dans le même dossier que
+netscout.exe, les réglages, les favoris et l'historique sont enregistrés dans
+le sous-dossier « donnees » de ce dossier, et rien dans Windows.
+
+Le dossier entier peut donc être copié ou déplacé, par exemple sur une clé USB.
+
+Supprimez ce fichier pour revenir à l'emplacement habituel (%APPDATA%\netscout).

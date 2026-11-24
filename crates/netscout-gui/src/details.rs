@@ -11,7 +11,9 @@ use netscout_core::host::HostRecord;
 use netscout_core::iface::NetInterface;
 use netscout_core::monitor::MonitorLine;
 use netscout_core::names::NameSource;
-use netscout_core::services::Service;
+use netscout_core::nas;
+use netscout_core::osdetect::OsGuess;
+use netscout_core::services::{self, Service};
 use netscout_core::smb::{Credentials, Share, ShareKind, ShareLister, SmbError};
 use netscout_core::tools::Toolbox;
 use netscout_core::wol;
@@ -425,6 +427,7 @@ fn monitor_text(ip: Ipv4Addr, line: &MonitorLine) -> String {
 
 pub fn action_kind(action: Action) -> ActionKind {
     match action {
+        Action::OpenNas => ActionKind::OpenNas,
         Action::OpenWeb => ActionKind::OpenWeb,
         Action::OpenFiles => ActionKind::OpenFiles,
         Action::ListShares => ActionKind::ListShares,
@@ -442,6 +445,7 @@ pub fn action_kind(action: Action) -> ActionKind {
 
 fn action_from(kind: ActionKind) -> Action {
     match kind {
+        ActionKind::OpenNas => Action::OpenNas,
         ActionKind::OpenWeb => Action::OpenWeb,
         ActionKind::OpenFiles => Action::OpenFiles,
         ActionKind::ListShares => Action::ListShares,
@@ -457,10 +461,43 @@ fn action_from(kind: ActionKind) -> Action {
     }
 }
 
+/// Fiche d'un hôte en texte, une information par ligne, pour « Copier toutes les informations ».
+pub(crate) fn host_info_text(record: &HostRecord, name: Option<&str>) -> String {
+    let mut lines = Vec::new();
+    let mut add = |label: &str, value: Option<String>| {
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
+            lines.push(format!("{label} : {value}"));
+        }
+    };
+    add("Nom", name.map(str::to_owned));
+    add("Adresse IP", Some(record.ip.to_string()));
+    add("Adresse MAC", record.mac.map(|mac| mac.to_string()));
+    add("Fabricant", record.vendor.clone());
+    add("Système", record.os.as_ref().map(OsGuess::label));
+    add("Services", Some(services::summary(&record.services)));
+    match nas::link(record) {
+        Some(link) => add(link.brand.label(), Some(link.url)),
+        None => add("Adresse web", actions::web_url(record)),
+    }
+    lines.join("\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn host_info_lists_what_is_known() {
+        let mut record = HostRecord::offline(Ipv4Addr::new(192, 168, 1, 5));
+        record.vendor = Some("Synology Incorporated".into());
+        record.services = [22, 5001].into_iter().map(Service::new).collect();
+        assert_eq!(
+            host_info_text(&record, Some("DiskStation")),
+            "Nom : DiskStation\nAdresse IP : 192.168.1.5\nFabricant : Synology Incorporated\n\
+             Services : SSH, 5001\nSynology DSM : https://192.168.1.5:5001/"
+        );
+    }
 
     #[test]
     fn services_are_grouped_by_kind() {
@@ -495,6 +532,7 @@ mod tests {
     #[test]
     fn every_action_maps_both_ways() {
         let all = [
+            Action::OpenNas,
             Action::OpenWeb,
             Action::OpenFiles,
             Action::ListShares,

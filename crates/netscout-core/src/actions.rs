@@ -13,6 +13,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use thiserror::Error;
 
 use crate::host::HostRecord;
+use crate::nas;
 use crate::services::ServiceKind;
 use crate::tools::Toolbox;
 
@@ -35,6 +36,8 @@ const VNC_CLIENTS: [&str; 2] = ["vncviewer", "tvnviewer"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Action {
+    /// Interface d'administration d'un NAS reconnu (Synology DSM…).
+    OpenNas,
     OpenWeb,
     OpenFiles,
     ListShares,
@@ -235,6 +238,9 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
     let mut offers = Vec::new();
     let mut offer = |action, missing| offers.push(Offer { action, missing });
 
+    if nas::link(record).is_some() {
+        offer(Action::OpenNas, xdg());
+    }
     if web_url(record).is_some() {
         offer(Action::OpenWeb, xdg());
     }
@@ -283,6 +289,10 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
 pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<Launch, ActionError> {
     let ip = record.ip;
     match action {
+        Action::OpenNas => {
+            let link = nas::link(record).ok_or(ActionError::NotApplicable)?;
+            open_url(tools, link.url)
+        }
         Action::OpenWeb => {
             let url = web_url(record).ok_or(ActionError::NotApplicable)?;
             open_url(tools, url)

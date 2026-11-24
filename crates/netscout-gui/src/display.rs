@@ -116,7 +116,9 @@ fn system_scale(window: &slint::Window) -> Option<f32> {
 
 /// Applique `système × zoom` si ce n'est pas déjà le facteur de la fenêtre.
 fn ensure_scale(window: &slint::Window, percent: u16) {
-    let Some(system) = system_scale(window) else { return };
+    let Some(system) = system_scale(window) else {
+        return;
+    };
     let target = system * f32::from(percent) / 100.0;
     if (window.scale_factor() - target).abs() < 0.001 {
         return;

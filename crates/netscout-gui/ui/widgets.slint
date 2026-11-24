@@ -1,0 +1,203 @@
+// Petits composants communs : cartes, boutons d'action, entrées de menu, liens.
+
+import { Palette } from "std-widgets.slint";
+import { Icon, Theme } from "types.slint";
+
+/// Bloc encadré, avec un titre de section facultatif.
+export component Card inherits Rectangle {
+    in property <string> title;
+
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.card;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        if root.title != "": Text {
+            color: Theme.muted;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text: root.title;
+        }
+
+        @children
+    }
+}
+
+/// Ligne d'action : icône et libellé, pleine largeur ; `hint` explique une action grisée.
+export component ActionButton inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <string> hint;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+
+    callback clicked();
+
+    min-height: 34px;
+    border-radius: 6px;
+    background: !root.enabled ? transparent : touch.pressed ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 10px;
+
+        Icon {
+            y: 3px;
+            source: root.icon;
+            tint: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Theme.accent;
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+
+            Text {
+                color: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Palette.foreground;
+                vertical-alignment: center;
+                overflow: elide;
+                text: root.text;
+            }
+
+            if root.hint != "": Text {
+                color: Theme.muted;
+                font-size: 11px;
+                wrap: word-wrap;
+                text: root.hint;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// Entrée d'un menu contextuel.
+export component MenuEntry inherits Rectangle {
+    in property <image> icon;
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+
+    callback activated();
+
+    height: 30px;
+    border-radius: 5px;
+    background: root.enabled && touch.has-hover ? Theme.hover : transparent;
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 10px;
+        spacing: 10px;
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 15px;
+            height: 15px;
+            source: root.icon;
+            tint: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Theme.accent;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            color: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Palette.foreground;
+            text: root.text;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.activated();
+        }
+    }
+}
+
+export component MenuSeparatorLine inherits Rectangle {
+    height: 9px;
+
+    Rectangle {
+        y: 4px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+/// Bouton carré à icône seule (barre de zoom, fermeture).
+export component IconButton inherits Rectangle {
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <string> tooltip;
+
+    callback clicked();
+
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+    background: !root.enabled ? transparent : touch.pressed ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.tooltip;
+
+    Icon {
+        source: root.icon;
+        tint: root.enabled ? Palette.foreground : Theme.muted;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// Lien cliquable : texte coloré, icône « ouvrir », souligné au survol.
+export component LinkText inherits HorizontalLayout {
+    in property <string> text;
+
+    callback clicked();
+
+    spacing: 4px;
+    alignment: start;
+
+    label := Text {
+        color: Theme.link;
+        overflow: elide;
+        text: root.text;
+
+        if touch.has-hover: Rectangle {
+            y: parent.height - 2px;
+            height: 1px;
+            background: Theme.link;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+
+    Icon {
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        source: @image-url("icons/external.svg");
+        tint: Theme.link;
+    }
+}

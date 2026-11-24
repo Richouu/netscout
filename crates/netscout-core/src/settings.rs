@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::scanner::{self, DEFAULT_TCP_PORTS, ScanConfig};
-use crate::services::DEFAULT_SERVICE_PORTS;
+use crate::services::{DEFAULT_SERVICE_PORTS, PREVIOUS_DEFAULT_SERVICE_PORTS};
 use crate::store::{self, StoreError};
 use crate::wol::DEFAULT_WOL_PORT;
 
@@ -107,7 +107,14 @@ impl Settings {
     /// Réglages enregistrés ; les valeurs par défaut si le fichier n'existe pas.
     pub fn load(path: &Path) -> Result<Self, StoreError> {
         match store::read_optional(path)? {
-            Some(text) => toml::from_str(&text).map_err(|error| StoreError::format(path, error)),
+            Some(text) => {
+                let mut settings: Self =
+                    toml::from_str(&text).map_err(|error| StoreError::format(path, error))?;
+                if settings.service_ports == PREVIOUS_DEFAULT_SERVICE_PORTS {
+                    settings.service_ports = DEFAULT_SERVICE_PORTS.to_vec();
+                }
+                Ok(settings)
+            }
             None => Ok(Self::default()),
         }
     }
@@ -182,7 +189,11 @@ pub fn zoom_step(percent: u16, bigger: bool) -> u16 {
     let next = if bigger {
         ZOOM_STEPS.iter().copied().find(|&step| step > current)
     } else {
-        ZOOM_STEPS.iter().rev().copied().find(|&step| step < current)
+        ZOOM_STEPS
+            .iter()
+            .rev()
+            .copied()
+            .find(|&step| step < current)
     };
     next.unwrap_or(current)
 }
@@ -298,6 +309,28 @@ mod tests {
         }
         assert_eq!(settings.recent_ranges.len(), RECENT_RANGES);
         assert_eq!(settings.recent_ranges[0], "10.0.19.0/24");
+    }
+
+    #[test]
+    fn previous_default_ports_gain_the_nas_ports() {
+        let dir = TempDir::new("ports");
+        let path = dir.0.join("settings.toml");
+        let old = Settings {
+            service_ports: PREVIOUS_DEFAULT_SERVICE_PORTS.to_vec(),
+            ..Settings::default()
+        };
+        old.save(&path).unwrap();
+        assert_eq!(
+            Settings::load(&path).unwrap().service_ports,
+            DEFAULT_SERVICE_PORTS
+        );
+        // Liste choisie par l'utilisateur : gardée telle quelle.
+        let custom = Settings {
+            service_ports: vec![22, 80],
+            ..Settings::default()
+        };
+        custom.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap().service_ports, [22, 80]);
     }
 
     #[test]

@@ -43,13 +43,40 @@ pub struct Paths {
     pub data: PathBuf,
 }
 
+/// Fichier qui, posé à côté de l'exécutable, rend NetScout portable.
+pub const PORTABLE_MARKER: &str = "portable.txt";
+/// Dossier des données d'une installation portable, à côté de l'exécutable.
+pub const PORTABLE_DATA_DIR: &str = "donnees";
+
 impl Paths {
-    /// `None` sans répertoire personnel : rien ne sera alors enregistré.
+    /// Mode portable si `portable.txt` est à côté de l'exécutable : tout dans `donnees\`.
+    /// Sinon les dossiers de l'utilisateur. `None` sans répertoire personnel : rien ne sera
+    /// alors enregistré.
     pub fn detect() -> Option<Self> {
+        if let Some(paths) = Self::portable() {
+            return Some(paths);
+        }
         let dirs = ProjectDirs::from("", "", "netscout")?;
         Some(Self {
             config: dirs.config_dir().to_owned(),
             data: dirs.data_dir().to_owned(),
+        })
+    }
+
+    /// Emplacement portable, si l'exécutable en cours en est une copie portable.
+    pub fn portable() -> Option<Self> {
+        let exe = std::env::current_exe().ok()?;
+        Self::portable_in(exe.parent()?)
+    }
+
+    /// Réglages et données dans `dir/donnees` si `dir` contient le marqueur portable.
+    pub fn portable_in(dir: &Path) -> Option<Self> {
+        dir.join(PORTABLE_MARKER).is_file().then(|| {
+            let data = dir.join(PORTABLE_DATA_DIR);
+            Self {
+                config: data.clone(),
+                data,
+            }
         })
     }
 
@@ -134,6 +161,22 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::TempDir;
     use super::*;
+
+    #[test]
+    fn portable_marker_keeps_data_next_to_the_program() {
+        let dir = TempDir::new("portable");
+        assert_eq!(Paths::portable_in(&dir.0), None);
+        fs::write(dir.0.join(PORTABLE_MARKER), "portable").unwrap();
+        let paths = Paths::portable_in(&dir.0).unwrap();
+        assert_eq!(
+            paths.settings_file(),
+            dir.0.join("donnees").join("settings.toml")
+        );
+        assert_eq!(
+            paths.favorites_file(),
+            dir.0.join("donnees").join("favorites.json")
+        );
+    }
 
     #[test]
     fn atomic_write_creates_parents_and_replaces() {

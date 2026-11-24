@@ -1,28 +1,26 @@
 // Panneau latéral : détails de l'hôte sélectionné, actions, partages et sortie des outils.
 
 import { Button, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
-import { ActionKind, HostDetails, Labels, MonitorKind, ShareRow, SharesState } from "types.slint";
-
-component SectionTitle inherits Text {
-    color: Palette.foreground;
-    font-weight: 600;
-}
+import { ActionKind, HostDetails, Icon, Icons, Labels, MonitorKind, ShareRow, SharesState, Theme } from "types.slint";
+import { ActionButton, Card, IconButton, LinkText } from "widgets.slint";
 
 component Secondary inherits Text {
-    color: Palette.foreground;
-    opacity: 0.7;
+    color: Theme.muted;
     wrap: word-wrap;
 }
 
 component InfoLine inherits HorizontalLayout {
     in property <string> label;
     in property <string> value;
+    in property <bool> mono;
 
     spacing: 8px;
     vertical-stretch: 0;
 
-    Secondary {
-        width: 110px;
+    Text {
+        width: 96px;
+        color: Theme.muted;
+        wrap: word-wrap;
         text: root.label;
     }
 
@@ -30,6 +28,8 @@ component InfoLine inherits HorizontalLayout {
         horizontal-stretch: 1;
         color: Palette.foreground;
         wrap: word-wrap;
+        font-family: root.mono ? "Noto Sans Mono" : "";
+        font-size: root.mono ? 12px : 0px;
         text: root.value;
     }
 }
@@ -59,43 +59,66 @@ export component DetailsPanel inherits Rectangle {
     callback open-share(string);
     callback smb-login(string, string);
     callback copy(string);
+    /// Copie toutes les informations de l'hôte.
+    callback copy-all();
     callback toggle-favorite();
     callback save-favorite();
 
-    background: Palette.background;
+    background: Theme.surface;
 
     Rectangle {
         x: 0;
         width: 1px;
-        background: Palette.border;
+        background: Theme.border;
     }
 
     VerticalLayout {
         padding-left: 1px;
 
+        // En-tête : nom, IP et état.
         HorizontalLayout {
             padding: 16px;
-            spacing: 8px;
+            padding-bottom: 12px;
+            spacing: 12px;
+
+            Rectangle {
+                width: 40px;
+                height: 40px;
+                border-radius: 10px;
+                background: root.details.row.online ? Theme.online-soft : Theme.offline-soft;
+
+                Icon {
+                    width: 20px;
+                    height: 20px;
+                    source: root.details.row.nas != "" ? Icons.server : Icons.action(ActionKind.rdp);
+                    tint: root.details.row.online ? Theme.online : Theme.offline;
+                }
+            }
 
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 2px;
+                alignment: center;
 
                 Text {
                     color: Palette.foreground;
-                    font-size: 18px;
-                    font-weight: 600;
+                    font-size: 17px;
+                    font-weight: 700;
                     overflow: elide;
                     text: root.details.row.name != "" ? root.details.row.name : root.details.row.ip;
                 }
 
-                Secondary {
-                    text: root.details.row.online ? @tr("En ligne") : @tr("Hors ligne");
+                Text {
+                    color: Theme.muted;
+                    overflow: elide;
+                    text: (root.details.row.online ? @tr("En ligne") : @tr("Hors ligne")) + (root.details.row.name != "" ? " · " + root.details.row.ip : "");
                 }
             }
 
-            Button {
-                text: @tr("Fermer");
+            IconButton {
+                y: 6px;
+                icon: Icons.close;
+                tooltip: @tr("Fermer");
                 clicked => {
                     root.close();
                 }
@@ -109,254 +132,290 @@ export component DetailsPanel inherits Rectangle {
                 padding-left: 16px;
                 padding-right: 16px;
                 padding-bottom: 16px;
-                spacing: 10px;
+                spacing: 12px;
                 // Un texte sur plusieurs lignes ne doit pas écarter les autres.
                 alignment: start;
 
-                InfoLine {
-                    label: @tr("Adresse IP");
-                    value: root.details.row.ip;
-                }
+                // Accès direct à l'interface du NAS ou au site de l'hôte.
+                if root.details.row.nas-url != "": Card {
+                    title: @tr("INTERFACE DU NAS");
 
-                if root.details.row.mac != "": InfoLine {
-                    label: @tr("Adresse MAC");
-                    value: root.details.row.mac;
-                }
+                    Text {
+                        color: Palette.foreground;
+                        font-weight: 600;
+                        text: root.details.row.nas;
+                    }
 
-                if Labels.vendor-detail(root.details.row) != "": InfoLine {
-                    label: @tr("Fabricant");
-                    value: Labels.vendor-detail(root.details.row);
-                }
-
-                if root.details.workgroup != "": InfoLine {
-                    label: @tr("Groupe");
-                    value: root.details.workgroup;
-                }
-
-                if root.details.row.rtt != "": InfoLine {
-                    label: @tr("Temps");
-                    value: root.details.row.rtt;
-                }
-
-                if Labels.detection(root.details.row) != "": InfoLine {
-                    label: @tr("Détection");
-                    value: Labels.detection(root.details.row);
-                }
-
-                if root.details.row.os != "": InfoLine {
-                    label: @tr("Système");
-                    value: root.details.row.os;
-                }
-
-                if root.details.os-evidence != "": InfoLine {
-                    label: @tr("Révélé par");
-                    value: root.details.os-evidence;
-                }
-
-                for entry in root.details.names: InfoLine {
-                    label: @tr("Nom {0}", Labels.source(entry.source));
-                    value: entry.name;
-                }
-
-                if root.details.services != "": InfoLine {
-                    label: @tr("Services");
-                    value: root.details.services;
-                }
-
-                HorizontalLayout {
-                    spacing: 6px;
-
-                    Button {
-                        text: @tr("Copier l'IP");
+                    LinkText {
+                        text: root.details.row.nas-url;
                         clicked => {
-                            root.copy(root.details.row.ip);
+                            root.action(ActionKind.open-nas);
                         }
                     }
+                }
 
-                    if root.details.row.mac != "": Button {
-                        text: @tr("Copier la MAC");
+                if root.details.row.nas-url == "" && root.details.row.web-url != "": Card {
+                    title: @tr("SITE WEB");
+
+                    LinkText {
+                        text: root.details.row.web-url;
                         clicked => {
-                            root.copy(root.details.row.mac);
-                        }
-                    }
-
-                    if root.details.row.name != "": Button {
-                        text: @tr("Copier le nom");
-                        clicked => {
-                            root.copy(root.details.row.name);
+                            root.action(ActionKind.open-web);
                         }
                     }
                 }
 
-                Button {
-                    text: root.details.row.favorite ? @tr("★ Retirer des favoris") : @tr("☆ Ajouter aux favoris");
-                    clicked => {
-                        root.toggle-favorite();
+                Card {
+                    title: @tr("INFORMATIONS");
+
+                    InfoLine {
+                        label: @tr("Adresse IP");
+                        value: root.details.row.ip;
+                        mono: true;
                     }
-                }
 
-                if root.details.row.favorite: VerticalLayout {
-                    spacing: 6px;
+                    if root.details.row.mac != "": InfoLine {
+                        label: @tr("Adresse MAC");
+                        value: root.details.row.mac;
+                        mono: true;
+                    }
 
-                    LineEdit {
-                        placeholder-text: @tr("Nom personnalisé");
-                        text <=> root.favorite-label;
-                        accepted => {
-                            root.save-favorite();
+                    if Labels.vendor-detail(root.details.row) != "": InfoLine {
+                        label: @tr("Fabricant");
+                        value: Labels.vendor-detail(root.details.row);
+                    }
+
+                    if root.details.workgroup != "": InfoLine {
+                        label: @tr("Groupe");
+                        value: root.details.workgroup;
+                    }
+
+                    if root.details.row.rtt != "": InfoLine {
+                        label: @tr("Temps");
+                        value: root.details.row.rtt;
+                    }
+
+                    if Labels.detection(root.details.row) != "": InfoLine {
+                        label: @tr("Détection");
+                        value: Labels.detection(root.details.row);
+                    }
+
+                    if root.details.row.os != "": InfoLine {
+                        label: @tr("Système");
+                        value: root.details.row.os;
+                    }
+
+                    if root.details.os-evidence != "": InfoLine {
+                        label: @tr("Révélé par");
+                        value: root.details.os-evidence;
+                    }
+
+                    for entry in root.details.names: InfoLine {
+                        label: @tr("Nom {0}", Labels.source(entry.source));
+                        value: entry.name;
+                    }
+
+                    if root.details.services != "": InfoLine {
+                        label: @tr("Services");
+                        value: root.details.services;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+
+                        Button {
+                            text: @tr("Copier l'IP");
+                            icon: Icons.copy;
+                            colorize-icon: true;
+                            clicked => {
+                                root.copy(root.details.row.ip);
+                            }
+                        }
+
+                        Button {
+                            text: @tr("Tout copier");
+                            icon: Icons.copy;
+                            colorize-icon: true;
+                            clicked => {
+                                root.copy-all();
+                            }
                         }
                     }
-
-                    LineEdit {
-                        placeholder-text: @tr("Note");
-                        text <=> root.favorite-note;
-                        accepted => {
-                            root.save-favorite();
-                        }
-                    }
-
-                    Button {
-                        text: @tr("Enregistrer le nom et la note");
-                        clicked => {
-                            root.save-favorite();
-                        }
-                    }
                 }
 
-                SectionTitle {
-                    text: @tr("Actions");
-                }
-
-                for offer in root.details.row.offers: VerticalLayout {
-                    spacing: 2px;
-
-                    Button {
-                        text: Labels.action(offer.action);
-                        enabled: offer.missing == "" && !(offer.action == ActionKind.list-shares && root.shares-state == SharesState.loading);
-                        clicked => {
-                            root.action(offer.action);
-                        }
-                    }
-
-                    if offer.missing != "": Secondary {
-                        font-size: 12px;
-                        text: @tr("Installez {0}", offer.missing);
-                    }
-                }
-
-                if root.status != "": Secondary {
-                    text: root.status;
-                }
-
-                if root.confirming: Rectangle {
-                    border-radius: 6px;
-                    border-width: 1px;
-                    border-color: Palette.border;
-                    background: Palette.alternate-background;
+                Card {
+                    title: @tr("ACTIONS");
 
                     VerticalLayout {
-                        padding: 10px;
-                        spacing: 8px;
+                        spacing: 2px;
 
-                        Text {
-                            color: Palette.foreground;
-                            wrap: word-wrap;
-                            text: root.confirm-kind == ActionKind.reboot ? @tr("Redémarrer {0} ? Un terminal s'ouvre pour la connexion SSH et sudo.", root.details.row.ip) : @tr("Éteindre {0} ? Un terminal s'ouvre pour la connexion SSH et sudo.", root.details.row.ip);
-                        }
-
-                        HorizontalLayout {
-                            spacing: 8px;
-                            alignment: end;
-
-                            Button {
-                                text: @tr("Annuler");
-                                clicked => {
-                                    root.confirm-cancelled();
-                                }
-                            }
-
-                            Button {
-                                primary: true;
-                                text: root.confirm-kind == ActionKind.reboot ? @tr("Redémarrer") : @tr("Éteindre");
-                                clicked => {
-                                    root.confirm-accepted();
-                                }
+                        for offer in root.details.row.offers: ActionButton {
+                            icon: Icons.action(offer.action);
+                            text: Labels.action(offer.action);
+                            danger: offer.action == ActionKind.reboot || offer.action == ActionKind.shutdown;
+                            enabled: offer.missing == "" && !(offer.action == ActionKind.list-shares && root.shares-state == SharesState.loading);
+                            hint: offer.missing != "" ? @tr("Installez {0}", offer.missing) : "";
+                            clicked => {
+                                root.action(offer.action);
                             }
                         }
                     }
-                }
 
-                if root.shares-state != SharesState.idle: SectionTitle {
-                    text: @tr("Partages SMB");
-                }
+                    if root.status != "": Secondary {
+                        text: root.status;
+                    }
 
-                if root.shares-state == SharesState.loading: Secondary {
-                    text: @tr("Recherche des partages…");
-                }
-
-                if root.shares-state == SharesState.failed: Secondary {
-                    text: root.shares-error;
-                }
-
-                if root.shares-state == SharesState.loaded && root.shares.length == 0: Secondary {
-                    text: @tr("Aucun partage visible.");
-                }
-
-                if root.shares-state == SharesState.loaded: VerticalLayout {
-                    spacing: 4px;
-
-                    for share in root.shares: HorizontalLayout {
-                        spacing: 8px;
+                    if root.confirming: Rectangle {
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: Theme.danger;
+                        background: Theme.card;
 
                         VerticalLayout {
-                            horizontal-stretch: 1;
+                            padding: 10px;
+                            spacing: 8px;
 
                             Text {
                                 color: Palette.foreground;
-                                overflow: elide;
-                                text: share.printer ? @tr("{0} (imprimante)", share.name) : share.name;
+                                wrap: word-wrap;
+                                text: root.confirm-kind == ActionKind.reboot ? @tr("Redémarrer {0} ? Un terminal s'ouvre pour la connexion SSH et sudo.", root.details.row.ip) : @tr("Éteindre {0} ? Un terminal s'ouvre pour la connexion SSH et sudo.", root.details.row.ip);
                             }
 
-                            if share.comment != "": Secondary {
-                                font-size: 12px;
-                                text: share.comment;
-                            }
-                        }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: end;
 
-                        if !share.printer: Button {
-                            text: @tr("Ouvrir");
-                            clicked => {
-                                root.open-share(share.name);
+                                Button {
+                                    text: @tr("Annuler");
+                                    clicked => {
+                                        root.confirm-cancelled();
+                                    }
+                                }
+
+                                Button {
+                                    primary: true;
+                                    text: root.confirm-kind == ActionKind.reboot ? @tr("Redémarrer") : @tr("Éteindre");
+                                    clicked => {
+                                        root.confirm-accepted();
+                                    }
+                                }
                             }
                         }
                     }
                 }
 
-                if root.shares-state == SharesState.need-login: VerticalLayout {
-                    spacing: 6px;
+                if root.shares-state != SharesState.idle: Card {
+                    title: @tr("PARTAGES SMB");
 
-                    Secondary {
-                        text: root.shares-error != "" ? root.shares-error : @tr("Ce serveur refuse l'accès anonyme. Le mot de passe n'est pas conservé.");
+                    if root.shares-state == SharesState.loading: Secondary {
+                        text: @tr("Recherche des partages…");
                     }
 
-                    user-input := LineEdit {
-                        placeholder-text: @tr("Utilisateur");
+                    if root.shares-state == SharesState.failed: Secondary {
+                        text: root.shares-error;
                     }
 
-                    password-input := LineEdit {
-                        placeholder-text: @tr("Mot de passe");
-                        input-type: password;
-                        accepted => {
-                            root.smb-login(user-input.text, self.text);
-                            self.text = "";
+                    if root.shares-state == SharesState.loaded && root.shares.length == 0: Secondary {
+                        text: @tr("Aucun partage visible.");
+                    }
+
+                    if root.shares-state == SharesState.loaded: VerticalLayout {
+                        spacing: 4px;
+
+                        for share in root.shares: HorizontalLayout {
+                            spacing: 8px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+
+                                Text {
+                                    color: Palette.foreground;
+                                    overflow: elide;
+                                    text: share.printer ? @tr("{0} (imprimante)", share.name) : share.name;
+                                }
+
+                                if share.comment != "": Secondary {
+                                    font-size: 12px;
+                                    text: share.comment;
+                                }
+                            }
+
+                            if !share.printer: Button {
+                                text: @tr("Ouvrir");
+                                clicked => {
+                                    root.open-share(share.name);
+                                }
+                            }
                         }
                     }
 
+                    if root.shares-state == SharesState.need-login: VerticalLayout {
+                        spacing: 6px;
+
+                        Secondary {
+                            text: root.shares-error != "" ? root.shares-error : @tr("Ce serveur refuse l'accès anonyme. Le mot de passe n'est pas conservé.");
+                        }
+
+                        user-input := LineEdit {
+                            placeholder-text: @tr("Utilisateur");
+                        }
+
+                        password-input := LineEdit {
+                            placeholder-text: @tr("Mot de passe");
+                            input-type: password;
+                            accepted => {
+                                root.smb-login(user-input.text, self.text);
+                                self.text = "";
+                            }
+                        }
+
+                        Button {
+                            text: @tr("Se connecter");
+                            enabled: user-input.text != "";
+                            clicked => {
+                                root.smb-login(user-input.text, password-input.text);
+                                password-input.text = "";
+                            }
+                        }
+                    }
+                }
+
+                Card {
+                    title: @tr("FAVORI");
+
                     Button {
-                        text: @tr("Se connecter");
-                        enabled: user-input.text != "";
+                        text: root.details.row.favorite ? @tr("★ Retirer des favoris") : @tr("☆ Ajouter aux favoris");
                         clicked => {
-                            root.smb-login(user-input.text, password-input.text);
-                            password-input.text = "";
+                            root.toggle-favorite();
+                        }
+                    }
+
+                    if root.details.row.favorite: VerticalLayout {
+                        spacing: 6px;
+
+                        LineEdit {
+                            placeholder-text: @tr("Nom personnalisé");
+                            text <=> root.favorite-label;
+                            accepted => {
+                                root.save-favorite();
+                            }
+                        }
+
+                        LineEdit {
+                            placeholder-text: @tr("Note");
+                            text <=> root.favorite-note;
+                            accepted => {
+                                root.save-favorite();
+                            }
+                        }
+
+                        Button {
+                            text: @tr("Enregistrer le nom et la note");
+                            clicked => {
+                                root.save-favorite();
+                            }
                         }
                     }
                 }
@@ -368,7 +427,7 @@ export component DetailsPanel inherits Rectangle {
 
             Rectangle {
                 height: 1px;
-                background: Palette.border;
+                background: Theme.border;
             }
 
             HorizontalLayout {
@@ -376,10 +435,12 @@ export component DetailsPanel inherits Rectangle {
                 padding-left: 16px;
                 spacing: 8px;
 
-                SectionTitle {
+                Text {
                     horizontal-stretch: 1;
                     vertical-alignment: center;
                     overflow: elide;
+                    color: Palette.foreground;
+                    font-weight: 600;
                     text: root.monitor-kind == MonitorKind.ping ? @tr("Ping {0}", root.monitor-ip) : @tr("Traceroute {0}", root.monitor-ip);
                 }
 
@@ -391,16 +452,21 @@ export component DetailsPanel inherits Rectangle {
                 }
             }
 
-            ListView {
-                for line in root.monitor-lines: Text {
-                    x: 16px;
-                    width: parent.width - 32px;
-                    color: Palette.foreground;
-                    // Embarquée (voir app.slint) : identique partout, sans dépendre des polices installées.
-                    font-family: "Noto Sans Mono";
-                    font-size: 12px;
-                    overflow: elide;
-                    text: line;
+            Rectangle {
+                background: Theme.card;
+                vertical-stretch: 1;
+
+                ListView {
+                    for line in root.monitor-lines: Text {
+                        x: 16px;
+                        width: parent.width - 32px;
+                        color: Palette.foreground;
+                        // Embarquée (voir app.slint) : identique partout, sans dépendre des polices installées.
+                        font-family: "Noto Sans Mono";
+                        font-size: 12px;
+                        overflow: elide;
+                        text: line;
+                    }
                 }
             }
         }

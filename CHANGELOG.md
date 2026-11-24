@@ -3,6 +3,20 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement.
 
+## 0.3.1 — 13 novembre 2026
+
+- Windows : l'installateur propose deux types d'installation, « Installer NetScout sur cet ordinateur » ou « Version portable ». La version portable va dans un dossier autonome (sur le Bureau par défaut, modifiable) : ni raccourci, ni désinstallation, rien d'inscrit dans Windows.
+- Mode portable : un fichier portable.txt à côté de netscout.exe suffit pour que réglages, favoris et historique soient enregistrés dans le sous-dossier « donnees ». L'archive .zip est désormais portable de la même façon.
+- Aide › À propos indique où sont enregistrés les réglages et si NetScout est en version portable.
+
+## 0.3.0 — 10 novembre 2026
+
+- Interface retravaillée : en-tête avec la plage et le bouton Scanner, tableau dans une carte, pastilles d'état colorées, icônes, panneau de détails en sections. Le tableau s'adapte à la largeur de la fenêtre.
+- Clic droit sur un appareil : un menu complet, identique sous Linux et Windows (détails, toutes les actions, favori, copie de l'IP, de la MAC, du nom, du lien ou de toutes les informations).
+- Loupe de zoom en bas à droite : boutons - et +, et liste des niveaux au clic sur le pourcentage.
+- NAS Synology, Ugreen et QNAP : reconnus à leur adresse MAC, avec un lien direct vers leur interface (DSM, UGOS, QTS) dans le panneau de détails et le menu du clic droit. Les ports 5000, 5001, 9443 et 9999 sont ajoutés aux services testés.
+- Bouton « Tout copier » dans le panneau de détails.
+
 ## 0.2.0 — 10 novembre 2026
 
 - Zoom de l'interface : Affichage › Zoom avant (Ctrl + +), Zoom arrière (Ctrl + -) et Taille normale (Ctrl + 0). Le niveau est gardé d'une ouverture à l'autre.

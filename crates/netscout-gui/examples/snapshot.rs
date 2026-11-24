@@ -6,9 +6,10 @@
 //! Après trois secondes : `select=IP` ouvre le panneau de détails, `ping=IP`, `trace=IP` et
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
-//! `dialog=history|settings|changelog|about|recent` ouvre un dialogue, `zoom=N` zoome de N crans
+//! `dialog=history|settings|changelog|about|recent|zoom` ouvre un dialogue, `zoom=N` zoome de N crans
 //! (négatif : dézoome), `minimize` réduit la fenêtre puis la rouvre 2 s plus tard (écran noir
-//! sous Windows : capturer alors la vraie fenêtre, la capture de Slint redessine tout). Pour ne pas toucher aux données de l'utilisateur, lancer avec
+//! sous Windows : capturer alors la vraie fenêtre, la capture de Slint redessine tout),
+//! `rightclick=x,y` fait un clic droit à cette position (pixels logiques). Pour ne pas toucher aux données de l'utilisateur, lancer avec
 //! `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pointant vers un dossier jetable.
 //! Le fichier contient la largeur et la hauteur (u32 petit-boutiste), puis les pixels RGBA.
 
@@ -75,13 +76,41 @@ fn main() -> Result<()> {
         let Some(window) = weak.upgrade() else { return };
         if detail_action.as_deref() == Some("minimize") {
             use slint::winit_030::WinitWindowAccessor;
-            window.window().with_winit_window(|winit| winit.set_minimized(true));
+            window
+                .window()
+                .with_winit_window(|winit| winit.set_minimized(true));
             let weak = window.as_weak();
             Timer::single_shot(Duration::from_secs(2), move || {
                 if let Some(window) = weak.upgrade() {
-                    window.window().with_winit_window(|winit| winit.set_minimized(false));
+                    window
+                        .window()
+                        .with_winit_window(|winit| winit.set_minimized(false));
                 }
             });
+            return;
+        }
+        // `rightclick=x,y` : clic droit à cette position (pixels logiques).
+        if let Some((x, y)) = detail_action
+            .as_deref()
+            .and_then(|a| a.strip_prefix("rightclick="))
+            .and_then(|xy| xy.split_once(','))
+            .and_then(|(x, y)| Some((x.parse::<f32>().ok()?, y.parse::<f32>().ok()?)))
+        {
+            use slint::platform::{PointerEventButton, WindowEvent};
+            let position = slint::LogicalPosition::new(x, y);
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            window.window().dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Right,
+            });
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerReleased {
+                    position,
+                    button: PointerEventButton::Right,
+                });
             return;
         }
         let Some((verb, value)) = detail_action.as_deref().and_then(|a| a.split_once('=')) else {
@@ -128,6 +157,7 @@ fn main() -> Result<()> {
                     "changelog" => window.set_changelog_open(true),
                     "about" => window.set_about_open(true),
                     "recent" => window.invoke_show_recent(),
+                    "zoom" => window.invoke_show_zoom_levels(),
                     _ => window.invoke_show_settings(),
                 }
                 return;

@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
-use directories::ProjectDirs;
 use thiserror::Error;
 
 use crate::mac::MacAddr;
@@ -64,9 +63,10 @@ impl OuiDb {
         db
     }
 
-    /// Emplacement du fichier de mise à jour (`~/.local/share/netscout/oui.csv`).
+    /// Emplacement du fichier de mise à jour (`~/.local/share/netscout/oui.csv`, ou le
+    /// dossier `donnees` d'une copie portable).
     pub fn update_path() -> Option<PathBuf> {
-        ProjectDirs::from("", "", "netscout").map(|dirs| dirs.data_dir().join("oui.csv"))
+        crate::store::Paths::detect().map(|paths| paths.data.join("oui.csv"))
     }
 
     /// Ajoute les entrées d'un CSV IEEE, prioritaires sur la table embarquée.

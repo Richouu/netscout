@@ -1,7 +1,7 @@
 // Dialogues superposés à la fenêtre : historique des scans, réglages, nouveautés et à propos.
 
 import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
-import { HistoryEntry, ReleaseNotes, SettingsForm } from "types.slint";
+import { HistoryEntry, ReleaseNotes, SettingsForm, Theme } from "types.slint";
 
 /// Fond assombri et carte centrée ; un clic hors de la carte ferme le dialogue.
 component Overlay inherits Rectangle {
@@ -22,10 +22,13 @@ component Overlay inherits Rectangle {
     card := Rectangle {
         width: min(root.card-width, root.width - 32px);
         height: min(root.card-height, root.height - 32px);
-        border-radius: 8px;
-        background: Palette.background;
+        border-radius: 12px;
+        background: Theme.card;
         border-width: 1px;
-        border-color: Palette.border;
+        border-color: Theme.border;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #00000050;
 
         // Absorbe les clics pour qu'ils ne ferment pas le dialogue.
         TouchArea { }
@@ -402,10 +405,13 @@ export component ChangelogDialog inherits Overlay {
 /// Aide › À propos de NetScout.
 export component AboutDialog inherits Overlay {
     in property <string> version;
+    /// Dossier des réglages et de l'historique ; `portable` : copie portable.
+    in property <string> data-location;
+    in property <bool> portable;
 
     title: @tr("À propos de NetScout");
     card-width: 480px;
-    card-height: 330px;
+    card-height: 380px;
 
     Image {
         height: 64px;
@@ -417,7 +423,13 @@ export component AboutDialog inherits Overlay {
     Text {
         color: Palette.foreground;
         font-weight: 600;
-        text: @tr("Version {0}", root.version);
+        text: root.portable ? @tr("Version {0} (portable)", root.version) : @tr("Version {0}", root.version);
+    }
+
+    if root.data-location != "": Text {
+        color: Theme.muted;
+        wrap: char-wrap;
+        text: @tr("Réglages et historique : {0}", root.data-location);
     }
 
     Text {

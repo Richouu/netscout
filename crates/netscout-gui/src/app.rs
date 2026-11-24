@@ -8,10 +8,12 @@ use std::net::Ipv4Addr;
 use std::rc::Rc;
 
 use anyhow::{Context, Result};
+use netscout_core::actions;
 use netscout_core::arp::ArpStatus;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, Baseline};
 use netscout_core::host::{Detection, HostRecord, HostStatus};
+use netscout_core::nas;
 use netscout_core::osdetect::OsGuess;
 use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::ScanSummary;
@@ -112,6 +114,10 @@ impl App {
         }
         let zoom = display::install(&window, settings.zoom());
         help::fill(&window);
+        if let Some(paths) = &paths {
+            window.set_data_location(paths.data.display().to_string().into());
+        }
+        window.set_portable(Paths::portable().is_some());
         window.set_recent_ranges(recent_model(&settings));
         let seen_changed = settings.seen_version.as_deref() != Some(help::VERSION);
         if seen_changed {
@@ -322,6 +328,34 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
             window.set_history_open(false);
             window.set_range_text(range.clone());
             request_scan(window, state, &range);
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_set_zoom(move |percent| {
+        call(&|window, state| {
+            let next = netscout_core::settings::nearest_zoom(u16::try_from(percent).unwrap_or(100));
+            if next != state.zoom.percent() {
+                state.zoom.set(window, next);
+                state.settings.zoom_percent = next;
+                library::save_settings_file(window, state);
+            }
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_copy_host_info(move |ip| {
+        call(&|window, state| {
+            let Some(record) = ip
+                .parse::<Ipv4Addr>()
+                .ok()
+                .and_then(|ip| state.table.record(ip))
+            else {
+                return;
+            };
+            let name = state.table.display_name(record);
+            let text = details::host_info_text(record, name);
+            window.invoke_copy_text(text.into());
         });
     });
 
@@ -650,6 +684,7 @@ pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow
         Some(Detection::Arp) => (DetectionKind::Arp, 0),
         None => (DetectionKind::None, 0),
     };
+    let nas = nas::link(record);
     HostRow {
         ip: record.ip.to_string().into(),
         online: record.status == HostStatus::Online,
@@ -685,6 +720,13 @@ pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow
             .unwrap_or_default()
             .into(),
         offers: details::offers(record, context.tools),
+        nas: nas
+            .as_ref()
+            .map(|link| link.brand.label())
+            .unwrap_or_default()
+            .into(),
+        nas_url: nas.map(|link| link.url).unwrap_or_default().into(),
+        web_url: actions::web_url(record).unwrap_or_default().into(),
     }
 }
 
