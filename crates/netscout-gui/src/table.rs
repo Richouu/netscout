@@ -9,6 +9,7 @@ use std::net::Ipv4Addr;
 
 use netscout_core::export::detection_label;
 use netscout_core::favorites::Favorites;
+use netscout_core::history::{self, Snapshot};
 use netscout_core::host::{HostRecord, HostStatus};
 use netscout_core::services;
 
@@ -63,6 +64,7 @@ pub struct HostTable {
     favorite_records: BTreeMap<Ipv4Addr, HostRecord>,
     /// Favoris absents du scan, affichés depuis `favorite_records`.
     placeholders: HashSet<Ipv4Addr>,
+    scan_identity: Option<(u64, String)>,
 }
 
 impl HostTable {
@@ -74,11 +76,43 @@ impl HostTable {
             favorites: HashMap::new(),
             favorite_records: BTreeMap::new(),
             placeholders: HashSet::new(),
+            scan_identity: None,
         }
     }
 
     pub fn view(&self) -> &View {
         &self.view
+    }
+
+    pub fn scan_identity(&self) -> Option<(u64, &str)> {
+        self.scan_identity
+            .as_ref()
+            .map(|(started, range)| (*started, range.as_str()))
+    }
+
+    pub fn begin_scan(&mut self, started_ms: u64, range: String) {
+        self.scan_identity = Some((started_ms, range));
+        self.clear();
+    }
+
+    pub fn show_snapshot(&mut self, snapshot: Snapshot) {
+        self.begin_scan(snapshot.started_ms, snapshot.range);
+        for mut record in snapshot.hosts {
+            record.inspected = true;
+            self.upsert(record);
+        }
+    }
+
+    pub fn export_title(&self) -> String {
+        match self.scan_identity() {
+            Some((started_ms, range)) => {
+                format!(
+                    "Scan du {} — {range}",
+                    history::format_timestamp(started_ms)
+                )
+            }
+            None => "Appareils affichés".to_owned(),
+        }
     }
 
     /// Vide le tableau ; les favoris y restent, comme hôtes hors ligne.

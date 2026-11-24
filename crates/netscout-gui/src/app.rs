@@ -60,10 +60,6 @@ pub(crate) struct UiState {
     /// Appareils du scan précédent de la même plage.
     pub(crate) baseline: Option<Baseline>,
     pub(crate) previous_hosts: Vec<HostRecord>,
-    /// Plage et début du scan affiché, pour l'historique et les exports.
-    pub(crate) scan_range: String,
-    pub(crate) scan_started_ms: u64,
-    pub(crate) viewing_history: bool,
     pub(crate) history_request: u64,
     pub(crate) arp: ArpStatus,
     zoom: Zoom,
@@ -157,9 +153,6 @@ impl App {
             favorites,
             baseline: None,
             previous_hosts: Vec::new(),
-            scan_range: String::new(),
-            scan_started_ms: 0,
-            viewing_history: false,
             history_request: 0,
             arp: ArpStatus::Missing,
             zoom,
@@ -520,18 +513,16 @@ fn start_scan(window: &AppWindow, state: &mut UiState, targets: TargetSet, text:
     state.history_request = state.history_request.wrapping_add(1);
     window.set_history_loading(false);
     window.set_history_open(false);
-    state.viewing_history = false;
     state.baseline = None;
     state.previous_hosts.clear();
-    state.scan_range = history::normalize_range(text);
-    state.scan_started_ms = history::now_millis();
+    let range = history::normalize_range(text);
+    state.table.begin_scan(history::now_millis(), range.clone());
     if state.settings.remember_range(text) {
         window.set_recent_ranges(recent_model(&state.settings));
         library::save_settings_file(window, state);
     }
     window.set_history_date(SharedString::new());
     window.set_has_baseline(false);
-    state.table.clear();
     rebuild_rows(state);
     window.set_scan_ran(false);
     window.set_finished(false);
@@ -548,7 +539,7 @@ fn start_scan(window: &AppWindow, state: &mut UiState, targets: TargetSet, text:
     let history = state
         .paths
         .as_ref()
-        .map(|paths| (paths.history_dir(), state.scan_range.clone()));
+        .map(|paths| (paths.history_dir(), range));
     let arp = state.settings.arp.then(|| state.arp.clone());
     let request = engine::ScanRequest {
         targets,

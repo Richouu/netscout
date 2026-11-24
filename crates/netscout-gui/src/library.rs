@@ -102,16 +102,12 @@ pub fn export(window: &AppWindow, state: &UiState) {
         window.set_notice("Rien à exporter : le tableau est vide.".into());
         return;
     }
-    let title = if state.scan_range.is_empty() {
-        history::format_timestamp(history::now_millis())
-    } else {
-        format!(
-            "Scan du {} — {}",
-            history::format_timestamp(state.scan_started_ms),
-            state.scan_range
-        )
-    };
-    engine::spawn_export(&state.handle, rows, title, state.ui_tx.clone());
+    engine::spawn_export(
+        &state.handle,
+        rows,
+        state.table.export_title(),
+        state.ui_tx.clone(),
+    );
 }
 
 pub fn imported(window: &AppWindow, result: Result<String, String>) {
@@ -194,16 +190,11 @@ pub fn history_loaded(
 fn show_snapshot(window: &AppWindow, state: &mut UiState, snapshot: Snapshot) {
     details::close(window, state);
     state.baseline = None;
-    state.viewing_history = true;
-    state.table.clear();
-    for mut record in snapshot.hosts {
-        record.inspected = true;
-        state.table.upsert(record);
-    }
-    rebuild_rows(state);
     window.set_has_baseline(false);
     window.set_history_date(history::format_timestamp(snapshot.started_ms).into());
-    window.set_history_range(snapshot.range.into());
+    window.set_history_range(snapshot.range.as_str().into());
+    state.table.show_snapshot(snapshot);
+    rebuild_rows(state);
     window.set_online(i32::try_from(state.table.online_count()).unwrap_or(i32::MAX));
     window.set_history_open(false);
 }
@@ -260,14 +251,10 @@ pub fn after_scan(window: &AppWindow, state: &mut UiState, summary: &ScanSummary
     }
 
     if let Some(paths) = &state.paths
+        && let Some((started_ms, range)) = state.table.scan_identity()
         && (!summary.cancelled || !current.is_empty())
     {
-        let snapshot = Snapshot::new(
-            state.scan_started_ms,
-            &state.scan_range,
-            summary.clone(),
-            current,
-        );
+        let snapshot = Snapshot::new(started_ms, range, summary.clone(), current);
         engine::spawn_save_snapshot(
             &state.handle,
             paths.history_dir(),
@@ -436,6 +423,53 @@ fn ui_sort(column: SortColumn) -> UiSort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn html_export_uses_the_displayed_snapshot_instead_of_the_previous_scan() {
+        use netscout_core::export::{self, ExportFormat, ExportHost};
+        use netscout_core::host::Detection;
+
+        let mut table = crate::table::HostTable::new(View::default());
+        table.begin_scan(1_704_164_640_000, "192.0.2.0/24".to_owned());
+        assert!(table.export_title().contains("192.0.2.0/24"));
+        let started_ms = 1_707_112_800_000;
+        table.show_snapshot(Snapshot::new(
+            started_ms,
+            "198.51.100.0/24",
+            ScanSummary {
+                total: 1,
+                probed: 1,
+                online: 1,
+                cancelled: false,
+                neighbors_available: false,
+                duration_ms: 1,
+            },
+            vec![HostRecord::online(
+                Ipv4Addr::new(198, 51, 100, 7),
+                Detection::Icmp,
+                None,
+            )],
+        ));
+        let hosts: Vec<_> = table
+            .visible_records()
+            .map(|record| ExportHost {
+                record,
+                label: None,
+                note: None,
+            })
+            .collect();
+        let html = String::from_utf8(
+            export::export(&hosts, ExportFormat::Html, &table.export_title()).unwrap(),
+        )
+        .unwrap();
+        let expected = format!(
+            "<p>Scan du {} — 198.51.100.0/24 — 1 hôte(s)</p>",
+            history::format_timestamp(started_ms)
+        );
+        assert!(html.contains(&expected), "{html}");
+        assert!(html.contains("198.51.100.7"));
+        assert!(!html.contains("192.0.2.0/24"));
+    }
 
     #[test]
     fn form_round_trips_settings() {
