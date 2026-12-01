@@ -15,10 +15,8 @@ use crate::history::History;
 use crate::mac::MacAddr;
 use crate::store::{self, Paths, StoreError};
 
-/// Événements gardés dans le journal ; les plus anciens sont retirés au-delà.
+/// Événements gardés dans le journal, au plus ; le plus ancien est retiré à chaque ajout au-delà.
 pub const JOURNAL_MAX_ENTRIES: usize = 5000;
-/// Lignes tolérées en plus avant de réécrire le journal, pour ne pas le réécrire à chaque ajout.
-const JOURNAL_SLACK: usize = 500;
 
 pub fn journal_file(paths: &Paths) -> PathBuf {
     paths.watch_dir().join("journal.jsonl")
@@ -107,7 +105,7 @@ impl Journal {
             })
             .map_err(|error| StoreError::io(&self.path, error))?;
         self.lines += 1;
-        if self.lines > JOURNAL_MAX_ENTRIES + JOURNAL_SLACK {
+        if self.lines > JOURNAL_MAX_ENTRIES {
             self.trim()?;
         }
         Ok(())
@@ -320,19 +318,21 @@ mod tests {
         let dir = TempDir::new("watch-trim");
         let paths = Paths::under(&dir.0);
         let mut files = WatchFiles::open(&paths).unwrap();
-        for present in 0..JOURNAL_MAX_ENTRIES + JOURNAL_SLACK + 1 {
+        for present in 0..JOURNAL_MAX_ENTRIES + 1 {
             files.record(Event::Started {
                 network: String::new(),
                 present,
             });
         }
+        let text = fs::read_to_string(journal_file(&paths)).unwrap();
+        assert_eq!(text.lines().count(), JOURNAL_MAX_ENTRIES);
         let entries = read_journal(&journal_file(&paths)).unwrap();
         assert_eq!(entries.len(), JOURNAL_MAX_ENTRIES);
         assert_eq!(
             entries.last().map(|entry| &entry.event),
             Some(&Event::Started {
                 network: String::new(),
-                present: JOURNAL_MAX_ENTRIES + JOURNAL_SLACK,
+                present: JOURNAL_MAX_ENTRIES,
             })
         );
     }
