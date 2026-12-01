@@ -2,17 +2,21 @@
 # Tests de NetScout sur un vrai Windows, dans la VM QEMU/KVM installée pour ScanDisk
 # (voir ScanDisk/scripts/windows-vm/vm.sh pour l'installer).
 #
-#   vm.sh test      compile pour Windows, démarre la VM sans écran ni réseau,
-#                   exécute les tests et affiche le résultat
+#   vm.sh test [--wait SECONDES]
+#                   compile pour Windows, démarre la VM sans écran ni réseau,
+#                   exécute les tests et affiche le résultat ; avec --wait, attend
+#                   au plus SECONDES que la VM se libère au lieu d'abandonner
 #   vm.sh results   réaffiche les derniers résultats
 #
 # La VM lance à l'ouverture de session le `run-tests.ps1` qu'elle trouve sur une clé
 # USB contenant `autorun.flag`, puis s'éteint. NetScout a sa propre clé virtuelle
 # (netscout-usb.img) : celles de ScanDisk et de SyncData ne sont pas touchées.
+# Clé, fichiers préparés, pid et résultats vont dans $NETSCOUT_VM_WORK (défaut
+# ~/.cache/netscout-vm), jamais dans le répertoire de la VM.
 # Le disque de la VM est monté en instantané (`snapshot=on`) : rien de ce que font
 # les tests n'y est conservé, disk.raw n'est jamais modifié.
 # Une seule VM à la fois, tous outils confondus : verrou commun $NETSCOUT_VM_LOCK
-# (défaut ~/.cache/vm-windows.lock), pris sans attendre.
+# (défaut ~/.cache/vm-windows.lock), pris sans attendre sauf avec --wait.
 # Répertoire de la VM : $NETSCOUT_VM_DIR (défaut ~/VMs/scandisk-win).
 set -euo pipefail
 
@@ -20,9 +24,10 @@ SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
 PROJECT=$(cd "$SCRIPT_DIR/../.." && pwd)
 VM_DIR=${NETSCOUT_VM_DIR:-$HOME/VMs/scandisk-win}
 DISK=$VM_DIR/disk.raw
-USB=$VM_DIR/netscout-usb.img
-STAGE=$VM_DIR/netscout-stage
-RESULTS=${NETSCOUT_VM_RESULTS:-$VM_DIR/netscout-results}
+WORK=${NETSCOUT_VM_WORK:-$HOME/.cache/netscout-vm}
+USB=$WORK/netscout-usb.img
+STAGE=$WORK/stage
+RESULTS=${NETSCOUT_VM_RESULTS:-$WORK/results}
 TARGET=x86_64-pc-windows-gnu
 TEST_TIMEOUT=${NETSCOUT_VM_TIMEOUT:-2700}
 export MTOOLS_SKIP_CHECK=1
@@ -37,12 +42,22 @@ show_results() {
 }
 
 cmd_test() {
+    local wait=0
+    if [[ ${1:-} == --wait ]]; then
+        [[ ${2:-} =~ ^[0-9]+$ ]] || die "--wait attend un nombre de secondes"
+        wait=$2
+    fi
     [[ -e $DISK ]] || die "VM absente ($DISK) : l'installer avec ScanDisk/scripts/windows-vm/vm.sh install <iso>"
     [[ -w /dev/kvm ]] || die "/dev/kvm inaccessible"
     local lock=${NETSCOUT_VM_LOCK:-$HOME/.cache/vm-windows.lock}
     mkdir -p "$(dirname "$lock")"
     exec 9> "$lock"
-    flock -n 9 || die "une autre exécution de la VM est en cours (verrou $lock)"
+    if ((wait > 0)); then
+        echo ">> Attente de la VM (verrou $lock, ${wait}s au plus)"
+        flock -w "$wait" 9 || die "la VM est restée occupée ${wait}s (verrou $lock)"
+    else
+        flock -n 9 || die "une autre exécution de la VM est en cours (verrou $lock)"
+    fi
     if fuser -s "$DISK" 2> /dev/null; then
         die "le disque de la VM est ouvert par un autre programme : une autre VM tourne"
     fi
@@ -71,14 +86,15 @@ for line in sys.stdin:
     { printf '\xef\xbb\xbf'; sed 's/\r$//; s/$/\r/' "$SCRIPT_DIR/run-tests.ps1"; } > "$STAGE/run-tests.ps1"
     : > "$STAGE/autorun.flag"
 
+    mkdir -p "$WORK"
     rm -f "$USB"
     truncate -s 2G "$USB"
     mkfs.fat -F 32 -n NETSCOUT "$USB" > /dev/null
     mcopy -i "$USB" -s "$STAGE"/* ::/
 
     echo ">> Démarrage de la VM sans écran (délai max ${TEST_TIMEOUT}s)"
-    # L'instantané du disque est un fichier temporaire : le garder à côté de la VM.
-    TMPDIR=$VM_DIR timeout "$TEST_TIMEOUT" qemu-system-x86_64 -enable-kvm -machine q35 -cpu host \
+    # L'instantané du disque est un fichier temporaire, gardé avec la clé.
+    TMPDIR=$WORK timeout "$TEST_TIMEOUT" qemu-system-x86_64 -enable-kvm -machine q35 -cpu host \
         -smp "${NETSCOUT_VM_CPUS:-4}" -m "${NETSCOUT_VM_RAM:-6G}" \
         -rtc base=localtime -nic none -display none \
         -drive "file=$DISK,format=raw,if=none,id=hd0,snapshot=on" \
@@ -86,8 +102,12 @@ for line in sys.stdin:
         -device qemu-xhci,id=xhci -device usb-tablet \
         -drive "file=$USB,format=raw,if=none,id=usb0" \
         -device usb-storage,drive=usb0,removable=on \
-        -pidfile "$VM_DIR/netscout-qemu.pid" ||
+        -pidfile "$WORK/qemu.pid" || {
+        # Résultats partiels : ils disent où les tests se sont arrêtés.
+        rm -rf "$RESULTS"
+        mcopy -i "$USB" -s ::/results "$RESULTS" 2>/dev/null && show_results >&2
         die "la VM ne s'est pas éteinte à temps (délai ou plantage)"
+    }
 
     rm -rf "$RESULTS"
     mcopy -i "$USB" -s ::/results "$RESULTS" 2>/dev/null || die "aucun résultat sur la clé USB"
@@ -95,7 +115,7 @@ for line in sys.stdin:
 }
 
 case ${1:-} in
-    test) cmd_test ;;
+    test) shift; cmd_test "$@" ;;
     results) show_results ;;
-    *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac
