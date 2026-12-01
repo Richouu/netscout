@@ -9,6 +9,7 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
+use super::notify::{self, Notifier};
 use super::{Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles};
 use super::{NEIGHBOR_POLL, WatchSettings};
 use crate::arp::LinkSweeper;
@@ -27,6 +28,7 @@ pub struct Sources<P, I, N, A> {
     pub neighbors: Arc<N>,
     pub arp: Option<Arc<A>>,
     pub oui: Arc<OuiDb>,
+    pub notifier: Arc<dyn Notifier>,
 }
 
 pub struct WatchSetup {
@@ -84,7 +86,7 @@ where
             let mut changes = tracker.see(&seen, now);
             name_arrivals(&mut changes, &mut tracker, &sources, &setup.scan).await;
             changes.extend(tracker.expire(now));
-            report(changes, &mut files, &updates).await;
+            report(changes, &setup.settings, &sources, &mut files, &updates).await;
         } else {
             let seen = with_names(seen, &*sources.inspector, &setup.scan).await;
             let present = tracker.inventory(&seen, now);
@@ -112,7 +114,7 @@ where
             let seen = reachable_neighbors(&setup.scan, &sources).await;
             let mut changes = tracker.see(&seen, Instant::now().into_std());
             name_arrivals(&mut changes, &mut tracker, &sources, &setup.scan).await;
-            report(changes, &mut files, &updates).await;
+            report(changes, &setup.settings, &sources, &mut files, &updates).await;
         }
     }
     let entry = files.record(Event::Stopped);
@@ -252,7 +254,15 @@ async fn name_arrivals<P, I, N, A>(
     }
 }
 
-async fn report(changes: Vec<Change>, files: &mut WatchFiles, updates: &mpsc::Sender<WatchUpdate>) {
+/// Note les événements dans le journal, les transmet, puis envoie les notifications.
+async fn report<P, I, N, A>(
+    changes: Vec<Change>,
+    settings: &WatchSettings,
+    sources: &Sources<P, I, N, A>,
+    files: &mut WatchFiles,
+    updates: &mpsc::Sender<WatchUpdate>,
+) {
+    let mut events = Vec::with_capacity(changes.len());
     for change in changes {
         let event = match change.kind {
             ChangeKind::Arrived => Event::Arrived {
@@ -272,7 +282,23 @@ async fn report(changes: Vec<Change>, files: &mut WatchFiles, updates: &mpsc::Se
             files.remember([device]);
         }
         let entry = files.record(event);
+        events.push(entry.event.clone());
         let _ = updates.send(WatchUpdate::Entry(entry)).await;
+    }
+    let notices = notify::notices(&events, settings);
+    if notices.is_empty() {
+        return;
+    }
+    let notifier = Arc::clone(&sources.notifier);
+    let sent = tokio::task::spawn_blocking(move || {
+        for notice in &notices {
+            if let Err(error) = notifier.notify(notice) {
+                tracing::warn!(%error, "notification non envoyée");
+            }
+        }
+    });
+    if let Err(error) = sent.await {
+        tracing::warn!(%error, "notifications interrompues");
     }
 }
 
@@ -295,6 +321,7 @@ mod tests {
     use crate::range::TargetSet;
     use crate::store::Paths;
     use crate::store::testing::TempDir;
+    use crate::watch::notify::Notice;
     use crate::watch::{WatchMode, files};
 
     const GRACE: Duration = Duration::from_secs(60);
@@ -347,6 +374,16 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct Recorder(Mutex<Vec<Notice>>);
+
+    impl Notifier for Recorder {
+        fn notify(&self, notice: &Notice) -> Result<(), crate::watch::notify::NotifyError> {
+            self.0.lock().unwrap().push(notice.clone());
+            Ok(())
+        }
+    }
+
     struct Names;
 
     impl Inspector for Names {
@@ -385,6 +422,7 @@ mod tests {
         favorites.toggle(&favorite);
         favorites.save(&paths.favorites_file()).unwrap();
 
+        let recorder = Arc::new(Recorder::default());
         let lan = Lan::default();
         lan.plug(1, 1);
         lan.plug(2, 2);
@@ -407,6 +445,7 @@ mod tests {
             neighbors: Arc::new(lan.clone()),
             arp: None::<Arc<NoArp>>,
             oui: Arc::new(OuiDb::embedded()),
+            notifier: Arc::clone(&recorder) as Arc<dyn Notifier>,
         };
         let files = WatchFiles::open(&paths).unwrap();
         let (updates_tx, mut updates) = mpsc::channel(64);
@@ -486,5 +525,23 @@ mod tests {
         let journal = files::read_journal(&files::journal_file(&paths)).unwrap();
         let logged: Vec<Event> = journal.into_iter().map(|entry| entry.event).collect();
         assert_eq!(logged, events);
+
+        // Une notification par événement, aucune pour le début et la fin.
+        let titles: Vec<String> = recorder
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|notice| notice.title.clone())
+            .collect();
+        assert_eq!(
+            titles,
+            [
+                "Appareil jamais vu sur le réseau",
+                "Appareil déconnecté",
+                "Changement d'adresse IP",
+                "Appareil connecté",
+            ]
+        );
     }
 }

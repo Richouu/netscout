@@ -37,6 +37,8 @@ libc = "0.2"
 netlink-packet-route = "0.34"
 rtnetlink = "0.24"
 surge-ping = "0.9"
+# Notifications du bureau (org.freedesktop.Notifications) ; déjà tirée par Slint (accesskit).
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
@@ -47,6 +49,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_NetworkManagement_WNet",
     "Win32_Networking_WinSock",
     "Win32_Storage_FileSystem",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [dev-dependencies]
