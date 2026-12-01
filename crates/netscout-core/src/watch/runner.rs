@@ -321,6 +321,7 @@ where
             Err(error) => tracing::debug!(%error, "table des voisins illisible"),
         },
     }
+    tracing::debug!(?silent, ?answered, "sonde de suivi");
     answered
 }
 
