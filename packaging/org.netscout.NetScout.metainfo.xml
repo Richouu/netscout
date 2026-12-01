@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.4.0" date="2026-12-01">
+      <description>
+        <p>Network watch: arrivals, departures and IP changes of devices, desktop notifications, optional background task.</p>
+        <p xml:lang="fr">Surveillance du réseau : arrivées, départs et changements d'IP des appareils, notifications du bureau, tâche de fond en option.</p>
+      </description>
+    </release>
     <release version="0.3.1" date="2026-11-13">
       <description>
         <p>Portable mode: the Windows installer offers a portable version.</p>

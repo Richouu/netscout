@@ -3,6 +3,16 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement.
 
+## 0.4.0 — 1er décembre 2026
+
+- Surveillance du réseau (Scan › Surveillance du réseau…) : NetScout repasse régulièrement sur le réseau et note dans un journal chaque appareil qui arrive, qui part ou qui change d'adresse IP.
+- Quatre rythmes au choix : Rapide (toutes les 10 secondes), Normal (toutes les minutes, conseillé), Discret (toutes les 5 minutes) ou Personnalisé. Le premier passage fait l'inventaire, sans notification.
+- Délai avant « déconnecté » réglable (5 minutes par défaut) : un téléphone en veille n'est plus annoncé parti puis revenu.
+- Notification du bureau à chaque événement, une seule notification groupée au-delà de trois ; en option, seulement pour les appareils jamais vus, et un son d'alerte.
+- Tâche de fond : la surveillance peut continuer NetScout fermé et reprendre à chaque ouverture de session. La décocher l'arrête et la retire.
+- Ligne de commande : netscout-cli watch, avec --journal pour relire le journal et --background on, off ou status.
+- Correctif du scan sous Linux : quand l'ordinateur était très chargé, des adresses sans appareil pouvaient apparaître « en ligne » (détection ICMP). Seule une vraie réponse au ping compte désormais.
+
 ## 0.3.1 — 13 novembre 2026
 
 - Windows : l'installateur propose deux types d'installation, « Installer NetScout sur cet ordinateur » ou « Version portable ». La version portable va dans un dossier autonome (sur le Bureau par défaut, modifiable) : ni raccourci, ni désinstallation, rien d'inscrit dans Windows.
