@@ -22,8 +22,6 @@ pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(1);
 /// Sondes perdues d'affilée à partir desquelles on parle de coupure ; une perte isolée reste
 /// une perte.
 pub const OUTAGE_MIN_LOST: u32 = 2;
-/// Sondes sans réponse ICMP après lesquelles on essaie aussi TCP.
-const ICMP_GRACE: u64 = 3;
 
 /// Moyen par lequel l'appareil a été sondé.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +210,15 @@ pub fn format_seconds(duration: Duration) -> String {
     }
 }
 
+/// Durée d'une coupure : « 12,0 s » sous la minute, « 2 min 05 s » au-delà.
+pub fn format_length(duration: Duration) -> String {
+    if duration < Duration::from_secs(60) {
+        format!("{:.1} s", duration.as_secs_f64()).replace('.', ",")
+    } else {
+        crate::watch::format_duration(duration)
+    }
+}
+
 /// Heure d'une sonde, à la seconde : « 14:32:07 ».
 pub fn format_clock(at_ms: u64) -> String {
     history::format_time_of_day(at_ms)
@@ -329,9 +336,9 @@ impl DiagnoseConfig {
 }
 
 /// Sonde `config.ip` à intervalle fixe jusqu'à `cancel` ou fermeture du récepteur. ICMP d'abord ;
-/// si l'appareil n'a jamais répondu au ping après quelques sondes (ou si le ping est
-/// indisponible), une sonde perdue essaie aussi les ports TCP, et le premier qui répond devient
-/// la méthode pour la suite.
+/// tant que l'appareil n'a jamais répondu au ping (ou si le ping est indisponible), une sonde
+/// perdue essaie aussi les ports TCP, et le premier qui répond devient la méthode pour la
+/// suite : un appareil qui ignore le ping ne compte pas de fausse coupure au début.
 pub async fn run<P: Pinger>(
     config: DiagnoseConfig,
     pinger: P,
@@ -370,7 +377,7 @@ pub async fn run<P: Pinger>(
                 icmp_answered = true;
                 return (Method::Icmp, rtt);
             }
-            if icmp_answered || (icmp_usable && sequence + 1 < ICMP_GRACE) {
+            if icmp_answered {
                 return (Method::Icmp, None);
             }
             for &port in &config.tcp_ports {
@@ -505,6 +512,8 @@ mod tests {
         }
         assert_eq!(format_seconds(Duration::from_millis(500)), "0,5 s");
         assert_eq!(format_seconds(Duration::from_secs(10)), "10 s");
+        assert_eq!(format_length(Duration::from_millis(12_000)), "12,0 s");
+        assert_eq!(format_length(Duration::from_secs(125)), "2 min 05 s");
     }
 
     #[test]
@@ -611,17 +620,7 @@ mod tests {
         };
         let samples = collect(device, 5).await;
         let methods: Vec<Method> = samples.iter().map(|s| s.method).collect();
-        assert_eq!(
-            methods,
-            [
-                Method::Icmp,
-                Method::Icmp,
-                Method::Tcp(443),
-                Method::Tcp(443),
-                Method::Tcp(443)
-            ]
-        );
-        assert!(samples[..2].iter().all(|s| s.rtt.is_none()));
-        assert!(samples[2..].iter().all(|s| s.rtt.is_some()));
+        assert!(methods.iter().all(|&method| method == Method::Tcp(443)));
+        assert!(samples.iter().all(|s| s.rtt.is_some()));
     }
 }

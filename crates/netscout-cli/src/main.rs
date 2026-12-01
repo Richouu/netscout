@@ -1,5 +1,6 @@
 //! Scanner réseau NetScout en ligne de commande.
 
+mod monitor;
 mod watch;
 
 use std::collections::BTreeMap;
@@ -100,6 +101,8 @@ struct Args {
 enum Command {
     /// Surveille le réseau : arrivées, départs et changements d'IP des appareils
     Watch(watch::WatchArgs),
+    /// Diagnostic d'un appareil : une sonde à intervalle fixe, coupures et disponibilité
+    Monitor(monitor::MonitorArgs),
 }
 
 fn main() -> ExitCode {
@@ -130,8 +133,10 @@ async fn run() -> Result<ExitCode> {
         .init();
 
     let args = Args::parse();
-    if let Some(Command::Watch(watch)) = args.command {
-        return watch::run(watch).await;
+    match args.command {
+        Some(Command::Watch(watch)) => return watch::run(watch).await,
+        Some(Command::Monitor(monitor)) => return monitor::run(monitor).await,
+        None => {}
     }
     let interfaces = iface::list_interfaces();
     if args.interfaces {
@@ -393,6 +398,29 @@ mod tests {
         assert!(args.command.is_none());
         assert_eq!(args.ranges, ["192.168.1.0/24"]);
         assert!(Args::try_parse_from(["netscout-cli", "watch", "--mode", "turbo"]).is_err());
+        assert!(
+            Args::try_parse_from([
+                "netscout-cli",
+                "monitor",
+                "192.168.1.20",
+                "--interval",
+                "500ms",
+                "--duration",
+                "10m"
+            ])
+            .is_ok()
+        );
+        assert!(
+            Args::try_parse_from([
+                "netscout-cli",
+                "monitor",
+                "192.168.1.20",
+                "--interval",
+                "20s"
+            ])
+            .is_err()
+        );
+        assert!(Args::try_parse_from(["netscout-cli", "monitor", "nas.lan"]).is_err());
         assert!(Args::try_parse_from(["netscout-cli", "watch", "--background", "on"]).is_ok());
         assert!(Args::try_parse_from(["netscout-cli", "watch", "--background", "jamais"]).is_err());
         assert!(

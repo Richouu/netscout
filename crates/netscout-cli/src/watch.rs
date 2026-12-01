@@ -167,7 +167,7 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
 
 /// Annulé au premier Ctrl+C, ou à l'arrêt demandé par systemd (SIGTERM) : la surveillance
 /// note alors son arrêt dans le journal.
-fn ctrl_c_token() -> CancellationToken {
+pub(crate) fn ctrl_c_token() -> CancellationToken {
     let cancel = CancellationToken::new();
     tokio::spawn({
         let cancel = cancel.clone();
