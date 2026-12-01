@@ -5,19 +5,37 @@ use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+
 use crate::host::DeviceKey;
 use crate::mac::MacAddr;
 
 /// Un appareil vu lors d'un relevé.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sighting {
     pub ip: Ipv4Addr,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mac: Option<MacAddr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vendor: Option<String>,
 }
 
 impl Sighting {
+    /// « nom (IP, MAC) » ; le fabricant à défaut de nom.
+    pub fn label(&self) -> String {
+        let who = self
+            .name
+            .as_deref()
+            .or(self.vendor.as_deref())
+            .unwrap_or("appareil sans nom");
+        match self.mac {
+            Some(mac) => format!("{who} ({}, {mac})", self.ip),
+            None => format!("{who} ({})", self.ip),
+        }
+    }
+
     /// La MAC si elle est connue, sinon l'IP, comme pour l'historique.
     pub fn key(&self) -> DeviceKey {
         match self.mac {

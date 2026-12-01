@@ -1,0 +1,490 @@
+//! Boucle de surveillance : un passage complet à chaque intervalle et, entre deux, la table
+//! des voisins relue sans émettre de paquet.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use tokio::sync::{Semaphore, mpsc};
+use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
+
+use super::{Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles};
+use super::{NEIGHBOR_POLL, WatchSettings};
+use crate::arp::LinkSweeper;
+use crate::host::HostStatus;
+use crate::inspect::{InspectContext, Inspector};
+use crate::neighbor::{NeighborSource, NeighborState};
+use crate::oui::OuiDb;
+use crate::probe::Prober;
+use crate::scanner::{self, LinkLayer, ScanConfig, ScanEvent};
+use crate::settings::Settings;
+
+/// Ce qui sonde le réseau, remplaçable dans les tests.
+pub struct Sources<P, I, N, A> {
+    pub prober: Arc<P>,
+    pub inspector: Arc<I>,
+    pub neighbors: Arc<N>,
+    pub arp: Option<Arc<A>>,
+    pub oui: Arc<OuiDb>,
+}
+
+pub struct WatchSetup {
+    /// Plage et paramètres des sondes ; noms, services et système sont désactivés à chaque
+    /// passage pour rester léger.
+    pub scan: ScanConfig,
+    /// Réseau surveillé, tel qu'il s'affiche dans le journal.
+    pub network: String,
+    pub settings: WatchSettings,
+    /// Fichier de réglages relu avant chaque passage : un changement fait dans la fenêtre
+    /// s'applique aussi à la tâche de fond.
+    pub settings_file: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum WatchUpdate {
+    Entry(JournalEntry),
+    /// Appareils présents, après chaque passage complet.
+    Present(Vec<Sighting>),
+}
+
+/// Surveille jusqu'à `cancel`. Le premier passage fait l'inventaire, sans événement par
+/// appareil ; l'arrêt est noté dans le journal.
+pub async fn run<P, I, N, A>(
+    mut setup: WatchSetup,
+    sources: Sources<P, I, N, A>,
+    mut files: WatchFiles,
+    updates: mpsc::Sender<WatchUpdate>,
+    cancel: CancellationToken,
+) -> Result<(), RunError>
+where
+    P: Prober,
+    I: Inspector,
+    N: NeighborSource,
+    A: LinkSweeper,
+{
+    setup.scan.resolve_names = false;
+    setup.scan.detect_os = false;
+    setup.scan.service_ports.clear();
+    let mut tracker = Tracker::new(setup.settings.grace());
+    let mut primed = false;
+    'watch: loop {
+        if let Some(path) = &setup.settings_file
+            && let Ok(settings) = Settings::load(path)
+        {
+            setup.settings = settings.watch;
+            tracker.set_grace(setup.settings.grace());
+        }
+        let started = Instant::now();
+        let Some(seen) = scan_pass(&setup.scan, &sources, &cancel).await? else {
+            break;
+        };
+        let now = Instant::now().into_std();
+        if primed {
+            let mut changes = tracker.see(&seen, now);
+            name_arrivals(&mut changes, &mut tracker, &sources, &setup.scan).await;
+            changes.extend(tracker.expire(now));
+            report(changes, &mut files, &updates).await;
+        } else {
+            let seen = with_names(seen, &*sources.inspector, &setup.scan).await;
+            let present = tracker.inventory(&seen, now);
+            files.remember(&seen);
+            let entry = files.record(Event::Started {
+                network: setup.network.clone(),
+                present,
+            });
+            let _ = updates.send(WatchUpdate::Entry(entry)).await;
+            primed = true;
+        }
+        let present = tracker.present().into_iter().cloned().collect();
+        let _ = updates.send(WatchUpdate::Present(present)).await;
+
+        let next = started + setup.settings.interval();
+        loop {
+            let wake = (Instant::now() + NEIGHBOR_POLL).min(next);
+            tokio::select! {
+                () = cancel.cancelled() => break 'watch,
+                () = tokio::time::sleep_until(wake) => {}
+            }
+            if wake >= next {
+                break;
+            }
+            let seen = reachable_neighbors(&setup.scan, &sources).await;
+            let mut changes = tracker.see(&seen, Instant::now().into_std());
+            name_arrivals(&mut changes, &mut tracker, &sources, &setup.scan).await;
+            report(changes, &mut files, &updates).await;
+        }
+    }
+    let entry = files.record(Event::Stopped);
+    let _ = updates.send(WatchUpdate::Entry(entry)).await;
+    Ok(())
+}
+
+/// Un scan léger de la plage ; `None` s'il a été interrompu.
+async fn scan_pass<P, I, N, A>(
+    config: &ScanConfig,
+    sources: &Sources<P, I, N, A>,
+    cancel: &CancellationToken,
+) -> Result<Option<Vec<Sighting>>, RunError>
+where
+    P: Prober,
+    I: Inspector,
+    N: NeighborSource,
+    A: LinkSweeper,
+{
+    let (events_tx, mut events) = mpsc::channel(256);
+    let scan = scanner::run_scan(
+        config.clone(),
+        Arc::clone(&sources.prober),
+        Arc::clone(&sources.inspector),
+        LinkLayer {
+            neighbors: Arc::clone(&sources.neighbors),
+            arp: sources.arp.clone(),
+        },
+        Arc::clone(&sources.oui),
+        events_tx,
+        cancel.clone(),
+    );
+    let collect = async {
+        let mut hosts = BTreeMap::new();
+        while let Some(event) = events.recv().await {
+            if let ScanEvent::Host(record) = event {
+                hosts.insert(record.ip, record);
+            }
+        }
+        hosts
+    };
+    let (summary, hosts) = tokio::join!(scan, collect);
+    if summary?.cancelled {
+        return Ok(None);
+    }
+    Ok(Some(
+        hosts
+            .into_values()
+            .filter(|host| host.status == HostStatus::Online)
+            .map(|host| Sighting {
+                ip: host.ip,
+                mac: host.mac,
+                name: host.hostname,
+                vendor: host.vendor,
+            })
+            .collect(),
+    ))
+}
+
+/// Entrées confirmées de la table des voisins, dans la plage surveillée.
+async fn reachable_neighbors<P, I, N, A>(
+    config: &ScanConfig,
+    sources: &Sources<P, I, N, A>,
+) -> Vec<Sighting>
+where
+    N: NeighborSource,
+{
+    match sources.neighbors.snapshot().await {
+        Ok(neighbors) => neighbors
+            .into_iter()
+            .filter(|n| n.state == NeighborState::Reachable && config.targets.contains(n.ip))
+            .map(|n| Sighting {
+                ip: n.ip,
+                mac: Some(n.mac),
+                name: None,
+                vendor: sources.oui.lookup(n.mac).map(str::to_owned),
+            })
+            .collect(),
+        Err(error) => {
+            tracing::debug!(%error, "table des voisins illisible");
+            Vec::new()
+        }
+    }
+}
+
+/// Cherche le nom des appareils qui n'en ont pas (DNS inverse, mDNS, NetBIOS).
+async fn with_names<I: Inspector>(
+    devices: Vec<Sighting>,
+    inspector: &I,
+    config: &ScanConfig,
+) -> Vec<Sighting> {
+    let ctx = InspectContext {
+        timeout: config.timeout,
+        resolve_names: true,
+        detect_os: false,
+        service_ports: Arc::from([]),
+        sockets: Arc::new(Semaphore::new(config.concurrency.max(1))),
+    };
+    let ctx = &ctx;
+    futures::future::join_all(devices.into_iter().map(|mut device| async move {
+        if device.name.is_none() {
+            let mut names = inspector.inspect(device.ip, ctx).await.names.names;
+            names.sort_by_key(|name| name.source);
+            device.name = names.into_iter().next().map(|name| name.name);
+        }
+        device
+    }))
+    .await
+}
+
+/// Nomme les appareils qui arrivent, une seule fois, et garde ce nom dans le suivi.
+async fn name_arrivals<P, I, N, A>(
+    changes: &mut [Change],
+    tracker: &mut Tracker,
+    sources: &Sources<P, I, N, A>,
+    config: &ScanConfig,
+) where
+    I: Inspector,
+{
+    let arrived: Vec<Sighting> = changes
+        .iter()
+        .filter(|change| change.kind == ChangeKind::Arrived && change.device.name.is_none())
+        .map(|change| change.device.clone())
+        .collect();
+    if arrived.is_empty() {
+        return;
+    }
+    let named = with_names(arrived, &*sources.inspector, config).await;
+    let _ = tracker.see(&named, Instant::now().into_std());
+    for change in changes.iter_mut() {
+        if let Some(device) = named
+            .iter()
+            .find(|device| device.key() == change.device.key())
+        {
+            change.device.name.clone_from(&device.name);
+        }
+    }
+}
+
+async fn report(changes: Vec<Change>, files: &mut WatchFiles, updates: &mpsc::Sender<WatchUpdate>) {
+    for change in changes {
+        let event = match change.kind {
+            ChangeKind::Arrived => Event::Arrived {
+                unknown: !files.known().contains(&change.device),
+                device: change.device,
+            },
+            ChangeKind::Left { absent_for } => Event::Left {
+                device: change.device,
+                absent_secs: absent_for.as_secs(),
+            },
+            ChangeKind::IpChanged { previous } => Event::IpChanged {
+                device: change.device,
+                previous,
+            },
+        };
+        if let Event::Arrived { device, .. } | Event::IpChanged { device, .. } = &event {
+            files.remember([device]);
+        }
+        let entry = files.record(event);
+        let _ = updates.send(WatchUpdate::Entry(entry)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::net::Ipv4Addr;
+    use std::sync::Mutex;
+    use std::time::Duration;
+
+    use super::*;
+    use crate::arp::NoArp;
+    use crate::favorites::Favorites;
+    use crate::host::{Detection, HostRecord};
+    use crate::inspect::Inspection;
+    use crate::mac::MacAddr;
+    use crate::names::{HostName, NameLookup, NameSource};
+    use crate::neighbor::{Neighbor, NeighborError};
+    use crate::probe::{Alive, ProbeContext};
+    use crate::range::TargetSet;
+    use crate::store::Paths;
+    use crate::store::testing::TempDir;
+    use crate::watch::{WatchMode, files};
+
+    const GRACE: Duration = Duration::from_secs(60);
+
+    fn ip(last: u8) -> Ipv4Addr {
+        Ipv4Addr::new(10, 0, 0, last)
+    }
+
+    fn mac(last: u8) -> MacAddr {
+        MacAddr::new([0x02, 0, 0, 0, 0, last])
+    }
+
+    /// Réseau simulé : les appareils branchés répondent au ping et figurent, confirmés, dans
+    /// la table des voisins.
+    #[derive(Clone, Default)]
+    struct Lan(Arc<Mutex<HashMap<Ipv4Addr, MacAddr>>>);
+
+    impl Lan {
+        fn plug(&self, last: u8, mac_last: u8) {
+            self.0.lock().unwrap().insert(ip(last), mac(mac_last));
+        }
+
+        fn unplug(&self, last: u8) {
+            self.0.lock().unwrap().remove(&ip(last));
+        }
+    }
+
+    impl Prober for Lan {
+        async fn probe(&self, ip: Ipv4Addr, _ctx: &ProbeContext) -> Option<Alive> {
+            self.0.lock().unwrap().contains_key(&ip).then_some(Alive {
+                detection: Detection::Icmp,
+                rtt: Duration::from_millis(1),
+            })
+        }
+    }
+
+    impl NeighborSource for Lan {
+        async fn snapshot(&self) -> Result<Vec<Neighbor>, NeighborError> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(&ip, &mac)| Neighbor {
+                    ip,
+                    mac,
+                    state: NeighborState::Reachable,
+                })
+                .collect())
+        }
+    }
+
+    struct Names;
+
+    impl Inspector for Names {
+        async fn inspect(&self, ip: Ipv4Addr, _ctx: &InspectContext) -> Inspection {
+            Inspection {
+                names: NameLookup {
+                    names: vec![HostName {
+                        name: format!("appareil-{}", ip.octets()[3]),
+                        source: NameSource::Dns,
+                    }],
+                    ..NameLookup::default()
+                },
+                ..Inspection::default()
+            }
+        }
+    }
+
+    async fn next_event(updates: &mut mpsc::Receiver<WatchUpdate>) -> Event {
+        loop {
+            match updates.recv().await {
+                Some(WatchUpdate::Entry(entry)) => return entry.event,
+                Some(WatchUpdate::Present(_)) => {}
+                None => panic!("surveillance arrêtée sans événement"),
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn detects_arrivals_departures_and_ip_changes() {
+        let dir = TempDir::new("watch-run");
+        let paths = Paths::under(&dir.0);
+        // Appareil déjà mis en favori ailleurs, jamais vu par la surveillance : pas inconnu.
+        let mut favorite = HostRecord::online(ip(9), Detection::Icmp, None);
+        favorite.mac = Some(mac(5));
+        let mut favorites = Favorites::default();
+        favorites.toggle(&favorite);
+        favorites.save(&paths.favorites_file()).unwrap();
+
+        let lan = Lan::default();
+        lan.plug(1, 1);
+        lan.plug(2, 2);
+        let mut scan = ScanConfig::new(TargetSet::parse("10.0.0.1-20").unwrap());
+        scan.timeout = Duration::from_millis(100);
+        let setup = WatchSetup {
+            scan,
+            network: "10.0.0.0/24".into(),
+            settings: WatchSettings {
+                mode: WatchMode::Custom,
+                custom_interval_secs: 10,
+                grace_secs: GRACE.as_secs(),
+                ..WatchSettings::default()
+            },
+            settings_file: None,
+        };
+        let sources = Sources {
+            prober: Arc::new(lan.clone()),
+            inspector: Arc::new(Names),
+            neighbors: Arc::new(lan.clone()),
+            arp: None::<Arc<NoArp>>,
+            oui: Arc::new(OuiDb::embedded()),
+        };
+        let files = WatchFiles::open(&paths).unwrap();
+        let (updates_tx, mut updates) = mpsc::channel(64);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(run(setup, sources, files, updates_tx, cancel.clone()));
+
+        let mut events = vec![next_event(&mut updates).await];
+        assert_eq!(
+            events[0],
+            Event::Started {
+                network: "10.0.0.0/24".into(),
+                present: 2
+            }
+        );
+
+        // Arrivée vue dans la table des voisins, sans attendre le passage suivant.
+        lan.plug(3, 3);
+        let plugged = Instant::now();
+        events.push(next_event(&mut updates).await);
+        assert!(plugged.elapsed() <= NEIGHBOR_POLL);
+        let Event::Arrived { device, unknown } = &events[1] else {
+            panic!("arrivée attendue : {:?}", events[1]);
+        };
+        assert!(*unknown);
+        assert_eq!((device.ip, device.mac), (ip(3), Some(mac(3))));
+        assert_eq!(device.name.as_deref(), Some("appareil-3"));
+
+        // Départ : rien pendant le délai de grâce, puis un seul événement pour .2.
+        lan.unplug(2);
+        let unplugged = Instant::now();
+        events.push(next_event(&mut updates).await);
+        let waited = unplugged.elapsed();
+        let Event::Left {
+            device,
+            absent_secs,
+        } = &events[2]
+        else {
+            panic!("départ attendu : {:?}", events[2]);
+        };
+        assert_eq!(device.ip, ip(2));
+        assert!(*absent_secs >= GRACE.as_secs());
+        assert!(waited >= GRACE - NEIGHBOR_POLL, "départ après {waited:?}");
+        assert!(
+            waited <= GRACE + Duration::from_secs(10),
+            "départ après {waited:?}"
+        );
+
+        // Même MAC, autre IP.
+        lan.unplug(1);
+        lan.plug(4, 1);
+        events.push(next_event(&mut updates).await);
+        assert_eq!(
+            events[3],
+            Event::IpChanged {
+                device: Sighting {
+                    ip: ip(4),
+                    mac: Some(mac(1)),
+                    name: Some("appareil-1".into()),
+                    vendor: None,
+                },
+                previous: ip(1),
+            }
+        );
+
+        lan.plug(9, 5);
+        events.push(next_event(&mut updates).await);
+        assert!(matches!(
+            &events[4],
+            Event::Arrived { device, unknown: false } if device.mac == Some(mac(5))
+        ));
+
+        cancel.cancel();
+        events.push(next_event(&mut updates).await);
+        assert_eq!(events[5], Event::Stopped);
+        task.await.unwrap().unwrap();
+
+        let journal = files::read_journal(&files::journal_file(&paths)).unwrap();
+        let logged: Vec<Event> = journal.into_iter().map(|entry| entry.event).collect();
+        assert_eq!(logged, events);
+    }
+}

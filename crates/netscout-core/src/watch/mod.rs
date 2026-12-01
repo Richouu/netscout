@@ -1,14 +1,22 @@
 //! Surveillance du réseau : arrivées, départs et changements d'IP des appareils.
 
+pub mod files;
+mod runner;
 mod tracker;
 
+pub use files::{WatchFiles, is_running, journal_file, read_journal};
+pub use runner::{Sources, WatchSetup, WatchUpdate, run};
 pub use tracker::{Change, ChangeKind, Sighting, Tracker};
 
+use std::net::Ipv4Addr;
 use std::str::FromStr;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use crate::scanner::ScanError;
+use crate::store::StoreError;
 
 /// Intervalle autorisé pour le mode personnalisé, en secondes.
 pub const CUSTOM_INTERVAL_RANGE_SECS: (u64, u64) = (5, 3600);
@@ -16,6 +24,8 @@ pub const CUSTOM_INTERVAL_RANGE_SECS: (u64, u64) = (5, 3600);
 pub const GRACE_RANGE_SECS: (u64, u64) = (60, 86_400);
 /// Un appareil doit manquer au moins ce nombre de passages avant d'être déclaré parti.
 pub const MISSED_PASSES_BEFORE_LEAVING: u32 = 2;
+/// Relecture de la table des voisins entre deux passages : passive, aucun paquet émis.
+pub const NEIGHBOR_POLL: Duration = Duration::from_secs(5);
 
 /// Fréquence des passages de la surveillance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,6 +106,94 @@ pub enum WatchError {
         GRACE_RANGE_SECS.1 / 3600
     )]
     Grace,
+}
+
+/// Erreur qui empêche la surveillance de démarrer ou de continuer.
+#[derive(Debug, Error)]
+pub enum RunError {
+    #[error("une surveillance est déjà en cours (fenêtre de NetScout ou tâche de fond)")]
+    AlreadyRunning,
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error(transparent)]
+    Scan(#[from] ScanError),
+}
+
+/// Une ligne du journal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalEntry {
+    /// Millisecondes depuis l'époque Unix.
+    pub at_ms: u64,
+    #[serde(flatten)]
+    pub event: Event,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    /// Début de la surveillance : inventaire silencieux des appareils déjà là.
+    Started {
+        network: String,
+        present: usize,
+    },
+    Stopped,
+    /// `unknown` : jamais vu, ni par la surveillance, ni dans les favoris, ni dans l'historique.
+    Arrived {
+        device: Sighting,
+        unknown: bool,
+    },
+    Left {
+        device: Sighting,
+        absent_secs: u64,
+    },
+    IpChanged {
+        device: Sighting,
+        previous: Ipv4Addr,
+    },
+}
+
+impl Event {
+    /// Phrase du journal et des notifications.
+    pub fn describe(&self) -> String {
+        match self {
+            Self::Started { network, present } => {
+                let plural = if *present > 1 { "s" } else { "" };
+                format!(
+                    "Surveillance de {network} démarrée : {present} appareil{plural} présent{plural}"
+                )
+            }
+            Self::Stopped => "Surveillance arrêtée".to_owned(),
+            Self::Arrived {
+                device,
+                unknown: true,
+            } => format!("Arrivée d'un appareil jamais vu : {}", device.label()),
+            Self::Arrived { device, .. } => format!("Arrivée : {}", device.label()),
+            Self::Left {
+                device,
+                absent_secs,
+            } => format!(
+                "Départ : {}, plus vu depuis {}",
+                device.label(),
+                format_duration(Duration::from_secs(*absent_secs))
+            ),
+            Self::IpChanged { device, previous } => format!(
+                "Changement d'IP : {}, {previous} → {}",
+                device.label(),
+                device.ip
+            ),
+        }
+    }
+}
+
+/// Durée lisible : « 45 s », « 5 min », « 1 h 05 ».
+pub fn format_duration(duration: Duration) -> String {
+    let secs = duration.as_secs();
+    match secs {
+        0..60 => format!("{secs} s"),
+        60..3600 if secs.is_multiple_of(60) => format!("{} min", secs / 60),
+        60..3600 => format!("{} min {:02} s", secs / 60, secs % 60),
+        _ => format!("{} h {:02}", secs / 3600, secs / 60 % 60),
+    }
 }
 
 /// Réglages de la surveillance, section `[watch]` de `settings.toml`.
@@ -213,6 +311,64 @@ mod tests {
         assert_eq!(settings.interval(), Duration::from_secs(45));
         settings.grace_secs = 10;
         assert_eq!(settings.validate(), Err(WatchError::Grace));
+    }
+
+    #[test]
+    fn events_read_as_sentences() {
+        let phone = Sighting {
+            ip: Ipv4Addr::new(192, 168, 1, 30),
+            mac: Some("3A:00:00:00:00:01".parse().unwrap()),
+            name: Some("iphone.lan".into()),
+            vendor: None,
+        };
+        assert_eq!(
+            Event::Arrived {
+                device: phone.clone(),
+                unknown: true
+            }
+            .describe(),
+            "Arrivée d'un appareil jamais vu : iphone.lan (192.168.1.30, 3A:00:00:00:00:01)"
+        );
+        assert_eq!(
+            Event::Left {
+                device: Sighting {
+                    name: None,
+                    vendor: Some("Apple, Inc.".into()),
+                    ..phone.clone()
+                },
+                absent_secs: 300
+            }
+            .describe(),
+            "Départ : Apple, Inc. (192.168.1.30, 3A:00:00:00:00:01), plus vu depuis 5 min"
+        );
+        assert_eq!(
+            Event::Started {
+                network: "192.168.1.0/24".into(),
+                present: 1
+            }
+            .describe(),
+            "Surveillance de 192.168.1.0/24 démarrée : 1 appareil présent"
+        );
+        assert_eq!(format_duration(Duration::from_secs(45)), "45 s");
+        assert_eq!(format_duration(Duration::from_secs(90)), "1 min 30 s");
+        assert_eq!(format_duration(Duration::from_secs(3900)), "1 h 05");
+    }
+
+    #[test]
+    fn journal_lines_are_flat_json() {
+        let entry = JournalEntry {
+            at_ms: 7,
+            event: Event::Started {
+                network: "10.0.0.0/24".into(),
+                present: 2,
+            },
+        };
+        let line = serde_json::to_string(&entry).unwrap();
+        assert_eq!(
+            line,
+            r#"{"at_ms":7,"event":"started","network":"10.0.0.0/24","present":2}"#
+        );
+        assert_eq!(serde_json::from_str::<JournalEntry>(&line).unwrap(), entry);
     }
 
     #[test]

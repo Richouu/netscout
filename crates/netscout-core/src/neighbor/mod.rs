@@ -50,3 +50,10 @@ pub struct Neighbor {
 pub trait NeighborSource: Send + Sync + 'static {
     fn snapshot(&self) -> impl Future<Output = Result<Vec<Neighbor>, NeighborError>> + Send;
 }
+
+/// Source partagée entre les passages de la surveillance.
+impl<T: NeighborSource> NeighborSource for std::sync::Arc<T> {
+    fn snapshot(&self) -> impl Future<Output = Result<Vec<Neighbor>, NeighborError>> + Send {
+        (**self).snapshot()
+    }
+}

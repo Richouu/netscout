@@ -223,6 +223,19 @@ pub trait LinkSweeper: Send + Sync + 'static {
     ) -> impl Future<Output = ()> + Send;
 }
 
+/// Balayage partagé entre les passages de la surveillance.
+impl<T: LinkSweeper> LinkSweeper for std::sync::Arc<T> {
+    fn sweep(
+        &self,
+        jobs: Vec<SweepJob>,
+        timeout: Duration,
+        replies: mpsc::Sender<ArpReply>,
+        cancel: CancellationToken,
+    ) -> impl Future<Output = ()> + Send {
+        (**self).sweep(jobs, timeout, replies, cancel)
+    }
+}
+
 /// Lance un helper par interface ; annuler les tue.
 pub struct HelperSweeper {
     path: PathBuf,

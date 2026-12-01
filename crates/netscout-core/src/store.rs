@@ -99,6 +99,11 @@ impl Paths {
     pub fn history_dir(&self) -> PathBuf {
         self.data.join("history")
     }
+
+    /// Journal, appareils déjà vus et verrou de la surveillance.
+    pub fn watch_dir(&self) -> PathBuf {
+        self.data.join("watch")
+    }
 }
 
 /// Lit un fichier ; `None` s'il n'existe pas encore.
