@@ -6,7 +6,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use tokio::net::TcpStream;
+use tokio::net::{TcpSocket, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
@@ -118,6 +118,51 @@ fn classify_connect<T>(result: &io::Result<T>) -> TcpVerdict {
     }
 }
 
+/// Connexion d'une sonde. Windows renvoie le SYN après un refus (RST), quatre fois à 500 ms
+/// d'écart : un port fermé n'y était signalé qu'au bout de 2 s, après le délai de la sonde, et
+/// l'hôte qui refuse la connexion passait pour muet. Sans ces nouvelles tentatives, comme le
+/// font libuv et Chromium, le refus arrive aussitôt.
+async fn connect(address: SocketAddr) -> io::Result<TcpStream> {
+    let socket = TcpSocket::new_v4()?;
+    #[cfg(windows)]
+    no_syn_retransmissions(&socket);
+    socket.connect(address).await
+}
+
+#[cfg(windows)]
+fn no_syn_retransmissions(socket: &TcpSocket) {
+    use std::os::windows::io::AsRawSocket;
+
+    use windows_sys::Win32::Networking::WinSock::{
+        SIO_TCP_INITIAL_RTO, TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS, TCP_INITIAL_RTO_PARAMETERS,
+        WSAIoctl,
+    };
+
+    let parameters = TCP_INITIAL_RTO_PARAMETERS {
+        Rtt: TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS,
+        // Même valeur, réduite à un octet comme dans libuv (le champ est un UCHAR).
+        MaxSynRetransmissions: 0xFE,
+    };
+    let mut returned = 0u32;
+    // SAFETY : socket ouverte ; `parameters` et `returned` vivent pendant l'appel synchrone.
+    let status = unsafe {
+        WSAIoctl(
+            socket.as_raw_socket() as usize,
+            SIO_TCP_INITIAL_RTO,
+            std::ptr::from_ref(&parameters).cast(),
+            std::mem::size_of::<TCP_INITIAL_RTO_PARAMETERS>() as u32,
+            std::ptr::null_mut(),
+            0,
+            &raw mut returned,
+            std::ptr::null_mut(),
+            None,
+        )
+    };
+    if status != 0 {
+        tracing::debug!("SIO_TCP_INITIAL_RTO refusé : refus TCP détectés plus lentement");
+    }
+}
+
 /// Essaie les ports en parallèle et s'arrête dès la première réponse ;
 /// quitter la fonction annule les connexions restantes.
 pub(crate) async fn tcp_probe(ip: Ipv4Addr, ctx: &ProbeContext) -> Option<Alive> {
@@ -129,9 +174,7 @@ pub(crate) async fn tcp_probe(ip: Ipv4Addr, ctx: &ProbeContext) -> Option<Alive>
             let _permit = sockets.acquire_owned().await.ok()?;
             let started = Instant::now();
             let address = SocketAddr::from((ip, port));
-            let result = tokio::time::timeout(timeout, TcpStream::connect(address))
-                .await
-                .ok()?;
+            let result = tokio::time::timeout(timeout, connect(address)).await.ok()?;
             Some((classify_connect(&result), port, started.elapsed()))
         });
     }
