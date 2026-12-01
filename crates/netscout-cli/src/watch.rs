@@ -206,6 +206,24 @@ async fn print_updates(mut updates: mpsc::Receiver<WatchUpdate>, json: bool) -> 
                 inventory_shown = true;
             }
             WatchUpdate::Present(_) => {}
+            WatchUpdate::SlowPass {
+                took,
+                interval,
+                pause,
+            } => {
+                if json {
+                    println!(
+                        "{}",
+                        serde_json::json!({ "slow_pass": {
+                            "took_secs": took.as_secs(),
+                            "interval_secs": interval.as_secs(),
+                            "pause_secs": pause.as_secs(),
+                        } })
+                    );
+                } else {
+                    println!("    {}", watch::describe_slow_pass(took, interval, pause));
+                }
+            }
         }
     }
     Ok(())

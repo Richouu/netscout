@@ -8,7 +8,7 @@ pub mod system;
 mod tracker;
 
 pub use files::{WatchFiles, is_running, journal_file, read_journal};
-pub use runner::{Sources, WatchSetup, WatchUpdate, run};
+pub use runner::{Sources, WatchSetup, WatchUpdate, describe_slow_pass, run};
 pub use tracker::{Change, ChangeKind, Sighting, Tracker};
 
 use std::net::Ipv4Addr;

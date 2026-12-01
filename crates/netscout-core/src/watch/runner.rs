@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::{Semaphore, mpsc};
 use tokio::time::Instant;
@@ -12,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::notify::{self, Notifier};
 use super::{Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles};
-use super::{NEIGHBOR_POLL, WatchSettings};
+use super::{NEIGHBOR_POLL, WatchSettings, format_duration};
 use crate::arp::LinkSweeper;
 use crate::host::{Detection, HostRecord, HostStatus};
 use crate::inspect::{InspectContext, Inspector};
@@ -50,6 +51,29 @@ pub enum WatchUpdate {
     Entry(JournalEntry),
     /// Appareils présents, après chaque passage complet.
     Present(Vec<Sighting>),
+    /// Passage plus long que l'intervalle : le suivant attend `pause` au lieu de partir aussitôt.
+    SlowPass {
+        took: Duration,
+        interval: Duration,
+        pause: Duration,
+    },
+}
+
+/// « Passage plus long que l'intervalle (1 min 04 s pour 30 s) : pause de 15 s avant le suivant. »
+pub fn describe_slow_pass(took: Duration, interval: Duration, pause: Duration) -> String {
+    format!(
+        "Passage plus long que l'intervalle ({} pour {}) : pause de {} avant le suivant. Un mode \
+         plus lent ou une plage plus petite l'évite.",
+        format_duration(took),
+        format_duration(interval),
+        format_duration(pause)
+    )
+}
+
+/// Début du passage suivant : à l'intervalle, mais jamais moins d'une demi-période après la fin
+/// de celui-ci, pour qu'un passage trop long ne soit pas suivi d'un autre sans pause.
+fn next_pass(started: Instant, ended: Instant, interval: Duration) -> Instant {
+    (started + interval).max(ended + interval / 2)
 }
 
 /// Surveille jusqu'à `cancel`. Le premier passage fait l'inventaire, sans événement par
@@ -105,7 +129,18 @@ where
         let present = tracker.present().into_iter().cloned().collect();
         let _ = updates.send(WatchUpdate::Present(present)).await;
 
-        let next = started + setup.settings.interval();
+        let interval = setup.settings.interval();
+        let ended = Instant::now();
+        let next = next_pass(started, ended, interval);
+        if ended - started > interval {
+            let _ = updates
+                .send(WatchUpdate::SlowPass {
+                    took: ended - started,
+                    interval,
+                    pause: next - ended,
+                })
+                .await;
+        }
         loop {
             let wake = (Instant::now() + NEIGHBOR_POLL).min(next);
             tokio::select! {
@@ -431,10 +466,30 @@ mod tests {
         loop {
             match updates.recv().await {
                 Some(WatchUpdate::Entry(entry)) => return entry.event,
-                Some(WatchUpdate::Present(_)) => {}
+                Some(WatchUpdate::Present(_) | WatchUpdate::SlowPass { .. }) => {}
                 None => panic!("surveillance arrêtée sans événement"),
             }
         }
+    }
+
+    #[test]
+    fn a_pass_longer_than_the_interval_is_followed_by_a_pause() {
+        let interval = Duration::from_secs(30);
+        let started = Instant::now();
+        // Passage court : le suivant part à l'intervalle.
+        let ended = started + Duration::from_secs(2);
+        assert_eq!(next_pass(started, ended, interval), started + interval);
+        // 64 s pour un intervalle de 30 s : 15 s de pause, pas un enchaînement immédiat.
+        let ended = started + Duration::from_secs(64);
+        assert_eq!(
+            next_pass(started, ended, interval),
+            ended + Duration::from_secs(15)
+        );
+        assert_eq!(
+            describe_slow_pass(Duration::from_secs(64), interval, Duration::from_secs(15)),
+            "Passage plus long que l'intervalle (1 min 04 s pour 30 s) : pause de 15 s avant le \
+             suivant. Un mode plus lent ou une plage plus petite l'évite."
+        );
     }
 
     #[tokio::test(start_paused = true)]
