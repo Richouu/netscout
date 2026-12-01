@@ -102,9 +102,17 @@ enum Command {
     Watch(watch::WatchArgs),
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
-    match run().await {
+fn main() -> ExitCode {
+    // Avant le moindre fil : ensuite, l'heure locale ne peut plus être lue sous Linux.
+    netscout_core::history::init_local_offset();
+    let runtime = match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            eprintln!("Erreur : impossible de démarrer tokio : {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match runtime.block_on(run()) {
         Ok(code) => code,
         Err(error) => {
             eprintln!("Erreur : {error:#}");
