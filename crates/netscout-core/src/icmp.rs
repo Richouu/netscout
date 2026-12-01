@@ -63,7 +63,7 @@ mod system {
     use std::net::{IpAddr, Ipv4Addr};
     use std::time::Duration;
 
-    use surge_ping::{Client, Config, ICMP, PingIdentifier, PingSequence, SurgeError};
+    use surge_ping::{Client, Config, ICMP, IcmpPacket, PingIdentifier, PingSequence, SurgeError};
 
     use super::{IcmpClient, IcmpError, PAYLOAD};
 
@@ -154,6 +154,16 @@ mod system {
         None
     }
 
+    /// Seule une réponse d'écho prouve que l'hôte est là : surge-ping rend aussi, rangées sous
+    /// l'adresse visée, les erreurs ICMP qui citent notre requête (« hôte injoignable » envoyé
+    /// par un routeur ou par la machine elle-même quand l'ARP n'aboutit pas).
+    pub(super) fn is_echo_reply(packet: &IcmpPacket) -> bool {
+        match packet {
+            IcmpPacket::V4(packet) => packet.get_icmp_type().0 == 0,
+            IcmpPacket::V6(packet) => packet.get_icmpv6_type().0 == 129,
+        }
+    }
+
     impl IcmpClient {
         pub(super) fn open() -> Result<Self, IcmpError> {
             let config = Config::builder().kind(ICMP::V4).build();
@@ -173,7 +183,7 @@ mod system {
             let mut pinger = self.client.pinger(IpAddr::V4(ip), identifier).await;
             pinger.timeout(timeout);
             match pinger.ping(PingSequence(sequence), &PAYLOAD).await {
-                Ok((_, rtt)) => Ok(Some(rtt)),
+                Ok((packet, rtt)) => Ok(is_echo_reply(&packet).then_some(rtt)),
                 Err(SurgeError::Timeout { .. }) => Ok(None),
                 Err(error) => Err(IcmpError::Send(error.to_string())),
             }
@@ -347,5 +357,43 @@ mod system {
         // lecture non alignée car le tampon est un `Vec<u8>`.
         let answer = unsafe { std::ptr::read_unaligned(reply.as_ptr().cast::<ICMP_ECHO_REPLY>()) };
         Ok(Some((answer, elapsed)))
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use socket2::Type;
+    use surge_ping::{IcmpPacket, Icmpv4Packet, SurgeError};
+
+    use super::system::is_echo_reply;
+
+    const ME: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 1);
+    const TARGET: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 9);
+
+    /// Message ICMP tel que le rend un socket SOCK_DGRAM, sans en-tête IP.
+    fn decode(icmp: &[u8], from: Ipv4Addr) -> Result<IcmpPacket, SurgeError> {
+        Icmpv4Packet::decode(icmp, Type::DGRAM, from, ME).map(IcmpPacket::V4)
+    }
+
+    #[test]
+    fn echo_reply_proves_the_host_is_up() {
+        let reply = [0, 0, 0, 0, 0x12, 0x34, 0, 7, 0x4E, 0x4E];
+        assert!(is_echo_reply(&decode(&reply, TARGET).unwrap()));
+    }
+
+    #[test]
+    fn host_unreachable_about_the_target_is_not_a_reply() {
+        // « Hôte injoignable » envoyé par la machine locale quand l'ARP n'aboutit pas : il cite
+        // l'en-tête de la requête vers TARGET, et surge-ping le range sous TARGET.
+        let mut error = vec![3, 1, 0, 0, 0, 0, 0, 0];
+        error.extend([0x45, 0, 0, 60, 0, 0, 0x40, 0, 64, 1, 0, 0]);
+        error.extend(ME.octets());
+        error.extend(TARGET.octets());
+        error.extend([8, 0, 0, 0, 0x12, 0x34, 0, 7]);
+        let packet = decode(&error, ME).unwrap();
+        assert!(matches!(&packet, IcmpPacket::V4(v4) if v4.get_real_dest() == TARGET));
+        assert!(!is_echo_reply(&packet));
     }
 }
