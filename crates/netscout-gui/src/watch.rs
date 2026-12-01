@@ -8,8 +8,9 @@ use netscout_core::watch::background::{self, Background};
 use netscout_core::watch::notify::{DesktopNotifier, Notice, Notifier};
 use netscout_core::watch::system::{SystemWatch, run_system};
 use netscout_core::watch::{
-    self, CUSTOM_INTERVAL_RANGE_SECS, Event, GRACE_RANGE_SECS, JournalEntry, RunError, WatchMode,
-    WatchSettings, WatchUpdate,
+    self, CUSTOM_INTERVAL_RANGE_SECS, Event, FOLLOWUP_RANGE_SECS, GRACE_RANGE_SECS, JournalEntry,
+    RunError, UNSTABLE_OUTAGES_RANGE, UNSTABLE_WINDOW_RANGE_MINS, WatchMode, WatchSettings,
+    WatchUpdate,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use tokio::sync::mpsc;
@@ -65,6 +66,32 @@ pub(crate) fn form(settings: &WatchSettings, background: bool) -> WatchForm {
         unknown_only: settings.unknown_only,
         sound: settings.sound,
         background,
+        instability: settings.instability,
+        followup: settings.followup_secs.to_string().into(),
+        unstable_outages: settings.unstable_outages.to_string().into(),
+        unstable_window: settings.unstable_window_mins.to_string().into(),
+    }
+}
+
+/// Trafic de la sonde de suivi pour l'intervalle saisi : sur les appareils suivis, ou sur 20
+/// appareils pour l'exemple tant qu'aucun n'est connu.
+pub(crate) fn followup_traffic(devices: i32, followup: &str) -> String {
+    let (low, high) = FOLLOWUP_RANGE_SECS;
+    let Some(every) = followup
+        .trim()
+        .parse()
+        .ok()
+        .filter(|secs| (low..=high).contains(secs))
+        .map(Duration::from_secs)
+    else {
+        return format!("indiquez un nombre de secondes, de {low} à {high}");
+    };
+    match usize::try_from(devices).ok().filter(|&devices| devices > 0) {
+        Some(devices) => watch::describe_followup_traffic(devices, every),
+        None => format!(
+            "{} (exemple : le nombre réel s'affiche après un scan)",
+            watch::describe_followup_traffic(20, every)
+        ),
     }
 }
 
@@ -94,6 +121,24 @@ pub(crate) fn read_form(
             GRACE_RANGE_SECS.1 / 60
         )
     })?;
+    let followup_secs: u64 = form.followup.trim().parse().map_err(|_| {
+        format!(
+            "Sonde de suivi : un nombre de secondes, de {} à {}.",
+            FOLLOWUP_RANGE_SECS.0, FOLLOWUP_RANGE_SECS.1
+        )
+    })?;
+    let unstable_outages: u32 = form.unstable_outages.trim().parse().map_err(|_| {
+        format!(
+            "Seuil : un nombre de micro-coupures, de {} à {}.",
+            UNSTABLE_OUTAGES_RANGE.0, UNSTABLE_OUTAGES_RANGE.1
+        )
+    })?;
+    let unstable_window_mins: u64 = form.unstable_window.trim().parse().map_err(|_| {
+        format!(
+            "Fenêtre : un nombre de minutes, de {} à {}.",
+            UNSTABLE_WINDOW_RANGE_MINS.0, UNSTABLE_WINDOW_RANGE_MINS.1
+        )
+    })?;
     let settings = WatchSettings {
         mode,
         custom_interval_secs,
@@ -101,7 +146,10 @@ pub(crate) fn read_form(
         notify: form.notify,
         unknown_only: form.unknown_only,
         sound: form.sound,
-        ..current.clone()
+        instability: form.instability,
+        followup_secs,
+        unstable_outages,
+        unstable_window_mins,
     };
     settings
         .validate()
@@ -153,6 +201,11 @@ pub fn show(window: &AppWindow, state: &mut UiState) {
     state.watch.background = Background::new().is_ok_and(|tasks| tasks.is_enabled());
     window.set_watch_background_active(state.watch.background);
     window.set_watch_form(form(&state.settings.watch, state.watch.background));
+    window.set_watch_devices(if state.watch.running() {
+        window.get_watch_present()
+    } else {
+        i32::try_from(state.table.online_count()).unwrap_or(i32::MAX)
+    });
     window.set_watch_error(SharedString::new());
     window.set_watch_info(SharedString::new());
     refresh_status(window, state);
@@ -340,7 +393,9 @@ pub fn update(window: &AppWindow, state: &mut UiState, update: WatchUpdate) {
             }
         }
         WatchUpdate::Present(devices) => {
-            window.set_watch_present(i32::try_from(devices.len()).unwrap_or(i32::MAX));
+            let count = i32::try_from(devices.len()).unwrap_or(i32::MAX);
+            window.set_watch_present(count);
+            window.set_watch_devices(count);
         }
         WatchUpdate::SlowPass {
             took,
@@ -444,6 +499,67 @@ mod tests {
         );
         shown.grace_minutes = "15".into();
         assert_eq!(read_form(&shown, &current).unwrap().grace_secs, 900);
+    }
+
+    #[test]
+    fn instability_fields_are_read_and_checked() {
+        let current = WatchSettings::default();
+        let mut shown = form(&current, false);
+        assert!(shown.instability);
+        assert_eq!(
+            (
+                shown.followup.as_str(),
+                shown.unstable_outages.as_str(),
+                shown.unstable_window.as_str()
+            ),
+            ("10", "3", "10")
+        );
+        shown.instability = false;
+        shown.followup = " 20 ".into();
+        shown.unstable_outages = "4".into();
+        shown.unstable_window = "15".into();
+        let read = read_form(&shown, &current).unwrap();
+        assert!(!read.instability);
+        assert_eq!(
+            (
+                read.followup_secs,
+                read.unstable_outages,
+                read.unstable_window_mins
+            ),
+            (20, 4, 15)
+        );
+        shown.followup = "vite".into();
+        assert!(
+            read_form(&shown, &current)
+                .unwrap_err()
+                .starts_with("Sonde de suivi")
+        );
+        shown.followup = "2".into();
+        assert!(
+            read_form(&shown, &current)
+                .unwrap_err()
+                .contains("5 à 60 s")
+        );
+        shown.followup = "10".into();
+        shown.unstable_outages = "1".into();
+        assert!(read_form(&shown, &current).unwrap_err().contains("2 à 20"));
+    }
+
+    #[test]
+    fn followup_traffic_follows_the_typed_interval() {
+        assert_eq!(
+            followup_traffic(20, "10"),
+            "environ 2 paquets par seconde pour 20 appareils"
+        );
+        assert_eq!(
+            followup_traffic(0, "10"),
+            "environ 2 paquets par seconde pour 20 appareils (exemple : le nombre réel \
+             s'affiche après un scan)"
+        );
+        assert_eq!(
+            followup_traffic(20, "3"),
+            "indiquez un nombre de secondes, de 5 à 60"
+        );
     }
 
     #[test]

@@ -260,6 +260,22 @@ pub fn parse_duration(text: &str) -> Result<Duration, String> {
         .ok_or_else(invalid)
 }
 
+/// Trafic de la sonde de suivi : « environ 2 paquets par seconde pour 20 appareils ». Une
+/// requête par appareil et par sonde : le ping, ou l'ARP s'il reste sans réponse.
+pub fn describe_followup_traffic(devices: usize, every: Duration) -> String {
+    let rate = devices as f64 / every.as_secs_f64().max(1.0);
+    let shown = if rate >= 1.0 || rate == 0.0 {
+        format!("{rate:.0}")
+    } else {
+        format!("{rate:.1}").replace('.', ",")
+    };
+    format!(
+        "environ {shown} paquet{} par seconde pour {devices} appareil{}",
+        if rate >= 1.5 { "s" } else { "" },
+        if devices > 1 { "s" } else { "" }
+    )
+}
+
 /// Durée lisible : « 45 s », « 5 min », « 1 h 05 ».
 pub fn format_duration(duration: Duration) -> String {
     let secs = duration.as_secs();
@@ -509,6 +525,31 @@ mod tests {
         assert_eq!(format_duration(Duration::from_secs(45)), "45 s");
         assert_eq!(format_duration(Duration::from_secs(90)), "1 min 30 s");
         assert_eq!(format_duration(Duration::from_secs(3900)), "1 h 05");
+    }
+
+    #[test]
+    fn followup_traffic_reads_as_packets_per_second() {
+        let every = Duration::from_secs(10);
+        assert_eq!(
+            describe_followup_traffic(20, every),
+            "environ 2 paquets par seconde pour 20 appareils"
+        );
+        assert_eq!(
+            describe_followup_traffic(3, every),
+            "environ 0,3 paquet par seconde pour 3 appareils"
+        );
+        assert_eq!(
+            describe_followup_traffic(1, Duration::from_secs(5)),
+            "environ 0,2 paquet par seconde pour 1 appareil"
+        );
+        assert_eq!(
+            describe_followup_traffic(254, Duration::from_secs(5)),
+            "environ 51 paquets par seconde pour 254 appareils"
+        );
+        assert_eq!(
+            describe_followup_traffic(0, every),
+            "environ 0 paquet par seconde pour 0 appareil"
+        );
     }
 
     #[test]

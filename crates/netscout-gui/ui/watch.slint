@@ -109,6 +109,11 @@ export component WatchDialog inherits Overlay {
     in property <bool> busy;
     /// Tâche de fond réellement installée (unité systemd ou valeur Run).
     in property <bool> background-active;
+    /// Appareils suivis, pour estimer le trafic de la sonde de suivi.
+    in property <int> devices;
+
+    /// « environ 2 paquets par seconde pour 20 appareils », ou l'erreur de saisie.
+    pure callback traffic(int, string) -> string;
 
     callback start();
     callback stop();
@@ -226,6 +231,50 @@ export component WatchDialog inherits Overlay {
 
                 Note {
                     text: @tr("Un téléphone en veille ne répond plus pendant quelques minutes sans avoir quitté le réseau : un délai trop court le ferait apparaître parti puis revenu. 5 minutes par défaut, et jamais moins de deux passages.");
+                }
+
+                Section {
+                    text: @tr("Appareils instables");
+                }
+
+                CheckBox {
+                    text: @tr("Signaler les appareils qui font des micro-coupures");
+                    checked <=> root.form.instability;
+                }
+
+                Note {
+                    text: @tr("Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, sans être déclaré parti.");
+                }
+
+                Note {
+                    text: @tr("Un téléphone en veille reste muet plusieurs minutes d'affilée : ce n'est pas une micro-coupure, c'est une absence ordinaire (délai de grâce, puis départ).");
+                }
+
+                Note {
+                    text: @tr("Une perte isolée de ping ne compte pas si l'appareil répond toujours à l'ARP : en économie d'énergie Wi-Fi, beaucoup de téléphones ignorent des pings mais répondent à l'ARP.");
+                }
+
+                Note {
+                    text: @tr("Seuil : 3 micro-coupures en 10 min, réglable. Au-delà, un événement « instable » est écrit dans le journal, avec une notification qui suit les options existantes. L'alerte n'est relancée qu'après 10 min sans coupure.");
+                }
+
+                if root.form.instability: NumberField {
+                    label: @tr("Seuil (micro-coupures)");
+                    value <=> root.form.unstable-outages;
+                }
+
+                if root.form.instability: NumberField {
+                    label: @tr("Dans une fenêtre de (minutes)");
+                    value <=> root.form.unstable-window;
+                }
+
+                if root.form.instability: NumberField {
+                    label: @tr("Sonde de suivi toutes les (secondes)");
+                    value <=> root.form.followup;
+                }
+
+                if root.form.instability: Note {
+                    text: @tr("La sonde de suivi envoie un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas : {0}.", root.traffic(root.devices, root.form.followup));
                 }
 
             }

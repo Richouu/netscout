@@ -349,6 +349,10 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
         });
     });
 
+    window.on_followup_traffic(|devices, followup| {
+        watch::followup_traffic(devices, &followup).into()
+    });
+
     let call = with_state(window, state);
     window.on_show_diagnose(move || call(&diagnose::show));
 

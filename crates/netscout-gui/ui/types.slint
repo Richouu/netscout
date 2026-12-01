@@ -101,6 +101,14 @@ export struct WatchForm {
     sound: bool,
     /// Surveillance fenêtre fermée (service systemd ou lancement à l'ouverture de session).
     background: bool,
+    /// Détection des appareils instables et sa sonde de suivi.
+    instability: bool,
+    /// Sonde de suivi, en secondes.
+    followup: string,
+    /// Micro-coupures qui rendent un appareil instable…
+    unstable-outages: string,
+    /// … dans cette fenêtre, en minutes.
+    unstable-window: string,
 }
 
 export enum WatchStatus { stopped, running, elsewhere }

@@ -102,6 +102,7 @@ export component AppWindow inherits Window {
     in property <string> watch-info;
     in property <bool> watch-busy;
     in property <bool> watch-background-active;
+    in property <int> watch-devices;
     in property <bool> diagnose-open: false;
     in-out property <string> diagnose-ip;
     in-out property <string> diagnose-interval: "1";
@@ -186,6 +187,7 @@ export component AppWindow inherits Window {
     callback start-watch();
     callback stop-watch();
     callback save-watch();
+    pure callback followup-traffic(int, string) -> string;
     /// Ouvre le diagnostic sur l'appareil sélectionné, sans le démarrer.
     callback show-diagnose();
     callback close-diagnose();
@@ -1133,6 +1135,10 @@ export component AppWindow inherits Window {
         info: root.watch-info;
         busy: root.watch-busy;
         background-active: root.watch-background-active;
+        devices: root.watch-devices;
+        traffic(devices, followup) => {
+            return root.followup-traffic(devices, followup);
+        }
         start => {
             root.start-watch();
         }

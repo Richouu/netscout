@@ -7,6 +7,7 @@
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
 //! `dialog=history|settings|changelog|about|recent|zoom|watch` ouvre un dialogue,
+//! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
 //! `diagnose=IP` ouvre le diagnostic de cet appareil et le démarre,
 //! `background=on|off` coche ou décoche la tâche de fond de la surveillance puis enregistre
 //! (à ne lancer que dans un conteneur ou une VM : l'unité ou la valeur Run est vraiment écrite), `zoom=N` zoome de N crans
@@ -14,6 +15,7 @@
 //! sous Windows : capturer alors la vraie fenêtre, la capture de Slint redessine tout),
 //! `rightclick=x,y` fait un clic droit à cette position (pixels logiques). Pour ne pas toucher aux données de l'utilisateur, lancer avec
 //! `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pointant vers un dossier jetable.
+//! La variable `SNAPSHOT_SIZE=LxH` fixe la taille de la fenêtre, en pixels logiques.
 //! Le fichier contient la largeur et la hauteur (u32 petit-boutiste), puis les pixels RGBA.
 
 use std::cell::Cell;
@@ -37,6 +39,14 @@ fn main() -> Result<()> {
 
     let app = App::new()?;
     let window = app.window();
+    if let Some((width, height)) = std::env::var("SNAPSHOT_SIZE").ok().and_then(|size| {
+        let (width, height) = size.split_once('x')?;
+        Some((width.parse::<f32>().ok()?, height.parse::<f32>().ok()?))
+    }) {
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(width, height));
+    }
     match scheme.as_deref() {
         Some("light") => window.invoke_force_color_scheme(false),
         Some("dark") => window.invoke_force_color_scheme(true),
@@ -164,6 +174,31 @@ fn main() -> Result<()> {
                     "watch" => window.invoke_show_watch(),
                     _ => window.invoke_show_settings(),
                 }
+                return;
+            }
+            "watch-scroll" => {
+                window.invoke_show_watch();
+                let delta: f32 = value.parse().unwrap_or(0.0);
+                let weak = window.as_weak();
+                Timer::single_shot(Duration::from_millis(500), move || {
+                    let Some(window) = weak.upgrade() else { return };
+                    let size = window
+                        .window()
+                        .size()
+                        .to_logical(window.window().scale_factor());
+                    let position = slint::LogicalPosition::new(size.width * 0.3, size.height * 0.6);
+                    use slint::platform::WindowEvent;
+                    window
+                        .window()
+                        .dispatch_event(WindowEvent::PointerMoved { position });
+                    window
+                        .window()
+                        .dispatch_event(WindowEvent::PointerScrolled {
+                            position,
+                            delta_x: 0.0,
+                            delta_y: -delta,
+                        });
+                });
                 return;
             }
             "diagnose" => {

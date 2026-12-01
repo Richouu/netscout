@@ -52,6 +52,25 @@ pub struct WatchArgs {
     #[arg(long)]
     no_arp: bool,
 
+    /// Coupe la détection des appareils instables (micro-coupures) et sa sonde de suivi
+    #[arg(long)]
+    no_instability: bool,
+
+    /// Sonde de suivi des appareils présents, de 5 à 60 s (10s par défaut) : un ping, puis
+    /// l'ARP s'il reste sans réponse
+    #[arg(long, value_parser = parse_duration)]
+    followup: Option<Duration>,
+
+    /// Micro-coupures qui rendent un appareil instable, de 2 à 20 (3 par défaut). Une
+    /// micro-coupure : plus de réponse, ni au ping ni à l'ARP, puis un retour en moins de 2 min
+    #[arg(long)]
+    unstable: Option<u32>,
+
+    /// Fenêtre dans laquelle elles sont comptées, de 5 min à 1 h (10m par défaut) ; l'alerte
+    /// n'est relancée qu'après autant de temps sans coupure
+    #[arg(long, value_parser = parse_duration)]
+    unstable_window: Option<Duration>,
+
     /// Événements en JSON, un par ligne
     #[arg(long)]
     json: bool,
@@ -99,6 +118,16 @@ impl WatchArgs {
         settings.unknown_only |= self.unknown_only;
         settings.sound |= self.sound;
         settings.notify &= !self.no_notify;
+        settings.instability &= !self.no_instability;
+        if let Some(followup) = self.followup {
+            settings.followup_secs = followup.as_secs();
+        }
+        if let Some(outages) = self.unstable {
+            settings.unstable_outages = outages;
+        }
+        if let Some(window) = self.unstable_window {
+            settings.unstable_window_mins = window.as_secs() / 60;
+        }
         *settings != before
     }
 }
@@ -115,7 +144,7 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
     }
     if args.service {
         let (updates_tx, updates) = mpsc::channel(64);
-        let printer = tokio::spawn(print_updates(updates, args.json));
+        let printer = tokio::spawn(print_updates(updates, args.json, None));
         run_service(paths, updates_tx, ctrl_c_token()).await?;
         printer.await.context("arrêt anormal de l'affichage")??;
         return Ok(ExitCode::SUCCESS);
@@ -149,6 +178,17 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
             ""
         },
     );
+    let followup = watch_settings.followup();
+    match followup {
+        Some(every) => eprintln!(
+            "Appareils instables : {} micro-coupures en {} (silence complet, ni ping ni ARP, de \
+             moins de 2 min) ; sonde de suivi toutes les {}.",
+            watch_settings.unstable_outages(),
+            format_duration(watch_settings.unstable_window()),
+            format_duration(every)
+        ),
+        None => eprintln!("Détection des appareils instables coupée."),
+    }
     let (updates_tx, updates) = mpsc::channel(64);
     let watch = tokio::spawn(run_system(
         SystemWatch {
@@ -160,7 +200,7 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
         updates_tx,
         ctrl_c_token(),
     ));
-    print_updates(updates, args.json).await?;
+    print_updates(updates, args.json, followup).await?;
     watch.await.context("arrêt anormal de la surveillance")??;
     Ok(ExitCode::SUCCESS)
 }
@@ -193,15 +233,25 @@ pub(crate) fn ctrl_c_token() -> CancellationToken {
 }
 
 /// Affiche les événements jusqu'à la fin de la surveillance ; la liste des appareils
-/// présents une seule fois, après l'inventaire.
-async fn print_updates(mut updates: mpsc::Receiver<WatchUpdate>, json: bool) -> Result<()> {
+/// présents une seule fois, après l'inventaire, avec le trafic de la sonde de suivi.
+async fn print_updates(
+    mut updates: mpsc::Receiver<WatchUpdate>,
+    json: bool,
+    followup: Option<Duration>,
+) -> Result<()> {
     let mut inventory_shown = false;
     while let Some(update) = updates.recv().await {
         match update {
             WatchUpdate::Entry(entry) => print_entry(&entry, json)?,
             WatchUpdate::Present(devices) if !json && !inventory_shown => {
-                for device in devices {
+                for device in &devices {
                     println!("    présent : {}", device.label());
+                }
+                if let Some(every) = followup {
+                    println!(
+                        "    sonde de suivi : {}",
+                        watch::describe_followup_traffic(devices.len(), every)
+                    );
                 }
                 inventory_shown = true;
             }
@@ -308,5 +358,33 @@ mod tests {
         assert_eq!(settings.interval(), Duration::from_secs(20));
         assert_eq!(settings.grace_secs, 600);
         assert!(!settings.notify);
+    }
+
+    #[test]
+    fn instability_options_override_saved_settings() {
+        let mut settings = WatchSettings::default();
+        let args = WatchArgs {
+            followup: Some(Duration::from_secs(20)),
+            unstable: Some(5),
+            unstable_window: Some(Duration::from_secs(15 * 60)),
+            ..WatchArgs::default()
+        };
+        assert!(args.apply(&mut settings));
+        assert_eq!(settings.followup(), Some(Duration::from_secs(20)));
+        assert_eq!(settings.unstable_outages(), 5);
+        assert_eq!(settings.unstable_window(), Duration::from_secs(900));
+        let off = WatchArgs {
+            no_instability: true,
+            ..WatchArgs::default()
+        };
+        assert!(off.apply(&mut settings));
+        assert_eq!(settings.followup(), None);
+        let mut settings = WatchSettings::default();
+        let bad = WatchArgs {
+            followup: Some(Duration::from_secs(2)),
+            ..WatchArgs::default()
+        };
+        bad.apply(&mut settings);
+        assert!(settings.validate().is_err());
     }
 }
