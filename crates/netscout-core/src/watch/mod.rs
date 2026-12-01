@@ -2,12 +2,14 @@
 
 pub mod background;
 pub mod files;
+mod instability;
 pub mod notify;
 mod runner;
 pub mod system;
 mod tracker;
 
 pub use files::{WatchFiles, is_running, journal_file, read_journal};
+pub use instability::{Instability, MICRO_OUTAGE_MAX};
 pub use runner::{Sources, WatchSetup, WatchUpdate, describe_slow_pass, run};
 pub use tracker::{Change, ChangeKind, Sighting, Tracker};
 
@@ -30,6 +32,12 @@ pub const GRACE_RANGE_SECS: (u64, u64) = (60, 86_400);
 pub const MISSED_PASSES_BEFORE_LEAVING: u32 = 2;
 /// Relecture de la table des voisins entre deux passages : passive, aucun paquet émis.
 pub const NEIGHBOR_POLL: Duration = Duration::from_secs(5);
+/// Intervalle autorisé pour la sonde de suivi des appareils présents, en secondes.
+pub const FOLLOWUP_RANGE_SECS: (u64, u64) = (5, 60);
+/// Nombre de micro-coupures qui rend un appareil instable, bornes comprises.
+pub const UNSTABLE_OUTAGES_RANGE: (u32, u32) = (2, 20);
+/// Fenêtre dans laquelle ces micro-coupures sont comptées, en minutes.
+pub const UNSTABLE_WINDOW_RANGE_MINS: (u64, u64) = (5, 60);
 
 /// Fréquence des passages de la surveillance.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +118,24 @@ pub enum WatchError {
         GRACE_RANGE_SECS.1 / 3600
     )]
     Grace,
+    #[error(
+        "la sonde de suivi doit avoir lieu toutes les {} à {} s",
+        FOLLOWUP_RANGE_SECS.0,
+        FOLLOWUP_RANGE_SECS.1
+    )]
+    Followup,
+    #[error(
+        "le seuil d'instabilité doit être de {} à {} micro-coupures",
+        UNSTABLE_OUTAGES_RANGE.0,
+        UNSTABLE_OUTAGES_RANGE.1
+    )]
+    UnstableOutages,
+    #[error(
+        "la fenêtre d'instabilité doit être de {} à {} min",
+        UNSTABLE_WINDOW_RANGE_MINS.0,
+        UNSTABLE_WINDOW_RANGE_MINS.1
+    )]
+    UnstableWindow,
 }
 
 /// Erreur qui empêche la surveillance de démarrer ou de continuer.
@@ -163,6 +189,12 @@ pub enum Event {
         device: Sighting,
         previous: Ipv4Addr,
     },
+    /// `outages` micro-coupures dans les `window_secs` dernières secondes.
+    Unstable {
+        device: Sighting,
+        outages: u32,
+        window_secs: u64,
+    },
 }
 
 impl Event {
@@ -193,6 +225,15 @@ impl Event {
                 "Changement d'IP : {}, {previous} → {}",
                 device.label(),
                 device.ip
+            ),
+            Self::Unstable {
+                device,
+                outages,
+                window_secs,
+            } => format!(
+                "Appareil instable : {}, {outages} micro-coupures en {}",
+                device.label(),
+                format_duration(Duration::from_secs(*window_secs))
             ),
         }
     }
@@ -245,6 +286,16 @@ pub struct WatchSettings {
     pub unknown_only: bool,
     /// Son avec la notification.
     pub sound: bool,
+    /// Détection des appareils instables (micro-coupures), avec sa sonde de suivi.
+    pub instability: bool,
+    /// Sonde de suivi des appareils présents : un ping, puis une requête ARP s'il reste sans
+    /// réponse, toutes les `followup_secs` secondes.
+    pub followup_secs: u64,
+    /// Micro-coupures qui rendent un appareil instable…
+    pub unstable_outages: u32,
+    /// … dans cette fenêtre, en minutes ; l'alerte n'est relancée qu'après autant de temps
+    /// sans coupure.
+    pub unstable_window_mins: u64,
 }
 
 impl Default for WatchSettings {
@@ -256,6 +307,10 @@ impl Default for WatchSettings {
             notify: true,
             unknown_only: false,
             sound: false,
+            instability: true,
+            followup_secs: 10,
+            unstable_outages: 3,
+            unstable_window_mins: 10,
         }
     }
 }
@@ -270,7 +325,44 @@ impl WatchSettings {
         if !(GRACE_RANGE_SECS.0..=GRACE_RANGE_SECS.1).contains(&self.grace_secs) {
             return Err(WatchError::Grace);
         }
+        if !(FOLLOWUP_RANGE_SECS.0..=FOLLOWUP_RANGE_SECS.1).contains(&self.followup_secs) {
+            return Err(WatchError::Followup);
+        }
+        if !(UNSTABLE_OUTAGES_RANGE.0..=UNSTABLE_OUTAGES_RANGE.1).contains(&self.unstable_outages) {
+            return Err(WatchError::UnstableOutages);
+        }
+        if !(UNSTABLE_WINDOW_RANGE_MINS.0..=UNSTABLE_WINDOW_RANGE_MINS.1)
+            .contains(&self.unstable_window_mins)
+        {
+            return Err(WatchError::UnstableWindow);
+        }
         Ok(())
+    }
+
+    /// Intervalle de la sonde de suivi, ramené dans ses bornes ; `None` si la détection des
+    /// appareils instables est coupée.
+    pub fn followup(&self) -> Option<Duration> {
+        self.instability.then(|| {
+            Duration::from_secs(
+                self.followup_secs
+                    .clamp(FOLLOWUP_RANGE_SECS.0, FOLLOWUP_RANGE_SECS.1),
+            )
+        })
+    }
+
+    /// Seuil d'instabilité, ramené dans ses bornes.
+    pub fn unstable_outages(&self) -> u32 {
+        self.unstable_outages
+            .clamp(UNSTABLE_OUTAGES_RANGE.0, UNSTABLE_OUTAGES_RANGE.1)
+    }
+
+    /// Fenêtre d'instabilité, ramenée dans ses bornes.
+    pub fn unstable_window(&self) -> Duration {
+        Duration::from_secs(
+            self.unstable_window_mins
+                .clamp(UNSTABLE_WINDOW_RANGE_MINS.0, UNSTABLE_WINDOW_RANGE_MINS.1)
+                * 60,
+        )
     }
 
     /// Temps entre deux passages ; un intervalle écrit à la main hors limites y est ramené.
@@ -311,6 +403,27 @@ mod tests {
         assert_eq!(settings.grace(), Duration::from_secs(300));
         assert!(settings.notify);
         assert!(!settings.unknown_only && !settings.sound);
+    }
+
+    #[test]
+    fn instability_is_on_by_default_with_three_outages_in_ten_minutes() {
+        let mut settings = WatchSettings::default();
+        assert_eq!(settings.followup(), Some(Duration::from_secs(10)));
+        assert_eq!(settings.unstable_outages(), 3);
+        assert_eq!(settings.unstable_window(), Duration::from_secs(600));
+        settings.instability = false;
+        assert_eq!(settings.followup(), None);
+        settings.followup_secs = 2;
+        assert_eq!(settings.validate(), Err(WatchError::Followup));
+        settings.followup_secs = 30;
+        settings.unstable_outages = 1;
+        assert_eq!(settings.validate(), Err(WatchError::UnstableOutages));
+        settings.unstable_outages = 5;
+        settings.unstable_window_mins = 120;
+        assert_eq!(settings.validate(), Err(WatchError::UnstableWindow));
+        assert_eq!(settings.unstable_window(), Duration::from_secs(3600));
+        settings.unstable_window_mins = 15;
+        settings.validate().unwrap();
     }
 
     #[test]
@@ -382,6 +495,16 @@ mod tests {
             }
             .describe(),
             "Surveillance de 192.168.1.0/24 démarrée : 1 appareil présent"
+        );
+        assert_eq!(
+            Event::Unstable {
+                device: phone.clone(),
+                outages: 3,
+                window_secs: 600
+            }
+            .describe(),
+            "Appareil instable : iphone.lan (192.168.1.30, 3A:00:00:00:00:01), 3 micro-coupures \
+             en 10 min"
         );
         assert_eq!(format_duration(Duration::from_secs(45)), "45 s");
         assert_eq!(format_duration(Duration::from_secs(90)), "1 min 30 s");

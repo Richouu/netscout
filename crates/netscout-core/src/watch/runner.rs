@@ -13,16 +13,20 @@ use tokio_util::sync::CancellationToken;
 
 use super::notify::{self, Notifier};
 use super::{Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles};
-use super::{NEIGHBOR_POLL, WatchSettings, format_duration};
-use crate::arp::LinkSweeper;
+use super::{Instability, NEIGHBOR_POLL, WatchSettings, format_duration};
+use crate::arp::{self, LinkSweeper};
 use crate::host::{Detection, HostRecord, HostStatus};
 use crate::inspect::{InspectContext, Inspector};
 use crate::mac::MacAddr;
 use crate::neighbor::{NeighborSource, NeighborState};
 use crate::oui::OuiDb;
-use crate::probe::Prober;
+use crate::probe::{ProbeContext, Prober};
+use crate::range::TargetSet;
 use crate::scanner::{self, LinkLayer, ScanConfig, ScanEvent};
 use crate::settings::Settings;
+
+/// Attente d'une réponse à la sonde de suivi, ping puis ARP.
+const FOLLOWUP_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// Ce qui sonde le réseau, remplaçable dans les tests.
 pub struct Sources<P, I, N, A> {
@@ -95,6 +99,11 @@ where
     setup.scan.detect_os = false;
     setup.scan.service_ports.clear();
     let mut tracker = Tracker::new(setup.settings.grace());
+    let mut instability = Instability::new(
+        setup.settings.unstable_outages(),
+        setup.settings.unstable_window(),
+    );
+    let mut next_followup = Instant::now();
     let mut primed = false;
     'watch: loop {
         if let Some(path) = &setup.settings_file
@@ -102,6 +111,13 @@ where
         {
             setup.settings = settings.watch;
             tracker.set_grace(setup.settings.grace());
+        }
+        instability.configure(
+            setup.settings.unstable_outages(),
+            setup.settings.unstable_window(),
+        );
+        if setup.settings.followup().is_none() {
+            instability.clear();
         }
         let started = Instant::now();
         let Some((seen, answered)) = scan_pass(&setup.scan, &sources, &cancel).await? else {
@@ -142,13 +158,25 @@ where
                 .await;
         }
         loop {
-            let wake = (Instant::now() + NEIGHBOR_POLL).min(next);
+            let mut wake = (Instant::now() + NEIGHBOR_POLL).min(next);
+            if setup.settings.followup().is_some() {
+                wake = wake.min(next_followup);
+            }
             tokio::select! {
                 () = cancel.cancelled() => break 'watch,
                 () = tokio::time::sleep_until(wake) => {}
             }
             if wake >= next {
                 break;
+            }
+            if let Some(every) = setup.settings.followup()
+                && Instant::now() >= next_followup
+            {
+                next_followup = Instant::now() + every;
+                let present: Vec<Sighting> = tracker.present().into_iter().cloned().collect();
+                let answered = followup_round(&present, &setup.scan, &sources, &cancel).await;
+                let changes = instability.observe(&present, &answered, Instant::now().into_std());
+                report(changes, &setup.settings, &sources, &mut files, &updates).await;
             }
             let seen = reachable_neighbors(&setup.scan, &sources).await;
             let mut changes = tracker.see(&seen, Instant::now().into_std());
@@ -224,6 +252,76 @@ where
         })
         .collect();
     Ok(Some((seen, answered_ips)))
+}
+
+/// Sonde de suivi des appareils présents : un ping chacun, puis une requête ARP pour ceux qui
+/// n'y ont pas répondu, car en économie d'énergie beaucoup de téléphones ignorent des pings
+/// mais répondent à l'ARP. Sans mode ARP (helper absent), la table des voisins est relue juste
+/// après le ping, qui a fait vérifier l'adresse MAC par le système. Renvoie les IP qui ont
+/// répondu.
+async fn followup_round<P, I, N, A>(
+    devices: &[Sighting],
+    config: &ScanConfig,
+    sources: &Sources<P, I, N, A>,
+    cancel: &CancellationToken,
+) -> HashSet<Ipv4Addr>
+where
+    P: Prober,
+    N: NeighborSource,
+    A: LinkSweeper,
+{
+    let ctx = ProbeContext {
+        timeout: FOLLOWUP_TIMEOUT,
+        icmp_attempts: 1,
+        tcp_ports: Arc::from([]),
+        sockets: Arc::new(Semaphore::new(config.concurrency.max(1))),
+    };
+    let ctx = &ctx;
+    let pinged = futures::future::join_all(devices.iter().map(|device| async move {
+        sources
+            .prober
+            .probe(device.ip, ctx)
+            .await
+            .map(|_| device.ip)
+    }))
+    .await;
+    let mut answered: HashSet<Ipv4Addr> = pinged.into_iter().flatten().collect();
+    let silent: Vec<String> = devices
+        .iter()
+        .filter(|device| !answered.contains(&device.ip))
+        .map(|device| device.ip.to_string())
+        .collect();
+    let Ok(targets) = TargetSet::parse(&silent.join(",")) else {
+        return answered;
+    };
+    match &sources.arp {
+        Some(sweeper) => {
+            let jobs = arp::plan(&targets, &config.interfaces);
+            if jobs.is_empty() {
+                return answered;
+            }
+            let (replies_tx, mut replies) = mpsc::channel(64);
+            let sweep = sweeper.sweep(jobs, FOLLOWUP_TIMEOUT, replies_tx, cancel.child_token());
+            let collect = async {
+                while let Some(reply) = replies.recv().await {
+                    if targets.contains(reply.ip) {
+                        answered.insert(reply.ip);
+                    }
+                }
+            };
+            tokio::join!(sweep, collect);
+        }
+        None => match sources.neighbors.snapshot().await {
+            Ok(neighbors) => answered.extend(
+                neighbors
+                    .into_iter()
+                    .filter(|n| n.state == NeighborState::Reachable && targets.contains(n.ip))
+                    .map(|n| n.ip),
+            ),
+            Err(error) => tracing::debug!(%error, "table des voisins illisible"),
+        },
+    }
+    answered
 }
 
 /// Entrées confirmées de la table des voisins, dans la plage surveillée.
@@ -328,6 +426,11 @@ async fn report<P, I, N, A>(
             ChangeKind::IpChanged { previous } => Event::IpChanged {
                 device: change.device,
                 previous,
+            },
+            ChangeKind::Unstable { outages, window } => Event::Unstable {
+                device: change.device,
+                outages,
+                window_secs: window.as_secs(),
             },
         };
         if let Event::Arrived { device, .. } | Event::IpChanged { device, .. } = &event {
@@ -625,5 +728,195 @@ mod tests {
                 "Appareil connecté",
             ]
         );
+    }
+
+    /// Réseau simulé pour l'instabilité : chaque appareil répond au ping, à l'ARP, aux deux ou
+    /// à rien. Un appareil qui répond à l'ARP figure, confirmé, dans la table des voisins.
+    /// MAC, réponse au ping, réponse à l'ARP.
+    type Radios = HashMap<Ipv4Addr, (MacAddr, bool, bool)>;
+
+    #[derive(Clone, Default)]
+    struct Radio(Arc<Mutex<Radios>>);
+
+    impl Radio {
+        fn set(&self, last: u8, ping: bool, arp: bool) {
+            self.0
+                .lock()
+                .unwrap()
+                .insert(ip(last), (mac(last), ping, arp));
+        }
+
+        fn answering(&self, wanted: impl Fn(bool, bool) -> bool) -> Vec<(Ipv4Addr, MacAddr)> {
+            self.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|(_, (_, ping, arp))| wanted(*ping, *arp))
+                .map(|(ip, (mac, _, _))| (*ip, *mac))
+                .collect()
+        }
+    }
+
+    impl Prober for Radio {
+        async fn probe(&self, target: Ipv4Addr, _ctx: &ProbeContext) -> Option<Alive> {
+            self.answering(|ping, _| ping)
+                .iter()
+                .any(|(ip, _)| *ip == target)
+                .then_some(Alive {
+                    detection: Detection::Icmp,
+                    rtt: Duration::from_millis(1),
+                })
+        }
+    }
+
+    impl NeighborSource for Radio {
+        async fn snapshot(&self) -> Result<Vec<Neighbor>, NeighborError> {
+            Ok(self
+                .answering(|_, arp| arp)
+                .into_iter()
+                .map(|(ip, mac)| Neighbor {
+                    ip,
+                    mac,
+                    state: NeighborState::Reachable,
+                })
+                .collect())
+        }
+    }
+
+    impl LinkSweeper for Radio {
+        async fn sweep(
+            &self,
+            jobs: Vec<arp::SweepJob>,
+            _timeout: Duration,
+            replies: mpsc::Sender<arp::ArpReply>,
+            _cancel: CancellationToken,
+        ) {
+            for (ip, mac) in self.answering(|_, arp| arp) {
+                let swept = jobs.iter().any(|job| {
+                    job.ranges
+                        .iter()
+                        .any(|(start, end)| (*start..=*end).contains(&ip))
+                });
+                if swept {
+                    let reply = arp::ArpReply {
+                        ip,
+                        mac,
+                        rtt: Duration::from_micros(300),
+                    };
+                    let _ = replies.send(reply).await;
+                }
+            }
+        }
+    }
+
+    /// .7 coupe 10 s toutes les 30 s ; .8 ignore le ping mais répond à l'ARP (Wi-Fi en économie
+    /// d'énergie) ; .9 dort 3 min puis se réveille. Seul .7 est signalé instable, une fois.
+    #[tokio::test(start_paused = true)]
+    async fn short_outages_make_a_device_unstable_but_not_sleep_or_ignored_pings() {
+        let dir = TempDir::new("watch-unstable");
+        let paths = Paths::under(&dir.0);
+        let recorder = Arc::new(Recorder::default());
+        let radio = Radio::default();
+        for last in [7, 8, 9] {
+            radio.set(last, true, true);
+        }
+        radio.set(8, false, true);
+        let mut scan = ScanConfig::new(TargetSet::parse("10.0.0.1-20").unwrap());
+        scan.timeout = Duration::from_millis(100);
+        scan.interfaces = vec![crate::iface::NetInterface {
+            name: "eth0".into(),
+            index: 1,
+            kind: crate::iface::InterfaceKind::Ethernet,
+            mac: Some(mac(50)),
+            networks: vec!["10.0.0.50/24".parse().unwrap()],
+            gateway: None,
+            is_up: true,
+            is_default: true,
+        }];
+        let setup = WatchSetup {
+            scan,
+            network: "10.0.0.0/24".into(),
+            settings: WatchSettings::default(),
+            settings_file: None,
+        };
+        let sources = Sources {
+            prober: Arc::new(radio.clone()),
+            inspector: Arc::new(Names),
+            neighbors: Arc::new(radio.clone()),
+            arp: Some(Arc::new(radio.clone())),
+            oui: Arc::new(OuiDb::embedded()),
+            notifier: Arc::clone(&recorder) as Arc<dyn Notifier>,
+        };
+        let files = WatchFiles::open(&paths).unwrap();
+        let (updates_tx, mut updates) = mpsc::channel(64);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(run(setup, sources, files, updates_tx, cancel.clone()));
+        assert!(matches!(
+            next_event(&mut updates).await,
+            Event::Started { present: 3, .. }
+        ));
+        let started = Instant::now();
+
+        let network = radio.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            network.set(9, false, false);
+            tokio::time::sleep(Duration::from_secs(10)).await;
+            for _ in 0..30 {
+                network.set(7, false, false);
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                network.set(7, true, true);
+                if started.elapsed() > Duration::from_secs(180) {
+                    network.set(9, true, true);
+                }
+                tokio::time::sleep(Duration::from_secs(20)).await;
+            }
+        });
+
+        let collect = async {
+            let mut events = Vec::new();
+            while let Some(update) = updates.recv().await {
+                if let WatchUpdate::Entry(entry) = update {
+                    events.push((started.elapsed(), entry.event));
+                }
+            }
+            events
+        };
+        let stop = async {
+            tokio::time::sleep(Duration::from_secs(12 * 60)).await;
+            cancel.cancel();
+        };
+        let (events, ()) = tokio::join!(collect, stop);
+        task.await.unwrap().unwrap();
+
+        let (at, unstable) = &events[0];
+        assert_eq!(
+            *unstable,
+            Event::Unstable {
+                device: Sighting {
+                    ip: ip(7),
+                    mac: Some(mac(7)),
+                    name: Some("appareil-7".into()),
+                    vendor: None,
+                },
+                outages: 3,
+                window_secs: 600,
+            }
+        );
+        // Troisième retour vers 1 min 25 s (coupures à 15, 45 et 75 s).
+        assert!(
+            (Duration::from_secs(80)..Duration::from_secs(100)).contains(at),
+            "instable après {at:?}"
+        );
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert_eq!(events[1].1, Event::Stopped);
+        let titles: Vec<String> = recorder
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|notice| notice.title.clone())
+            .collect();
+        assert_eq!(titles, ["Appareil instable"]);
     }
 }

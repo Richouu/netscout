@@ -34,7 +34,9 @@ pub fn notices(events: &[Event], settings: &WatchSettings) -> Vec<Notice> {
         .iter()
         .filter(|event| match event {
             Event::Arrived { unknown, .. } => *unknown || !settings.unknown_only,
-            Event::Left { .. } | Event::IpChanged { .. } => !settings.unknown_only,
+            Event::Left { .. } | Event::IpChanged { .. } | Event::Unstable { .. } => {
+                !settings.unknown_only
+            }
             Event::Started { .. } | Event::Stopped => false,
         })
         .collect();
@@ -79,6 +81,18 @@ pub fn notices(events: &[Event], settings: &WatchSettings) -> Vec<Notice> {
                 Event::IpChanged { device, previous } => (
                     "Changement d'adresse IP",
                     format!("{}\nAncienne adresse : {previous}", device.label()),
+                ),
+                Event::Unstable {
+                    device,
+                    outages,
+                    window_secs,
+                } => (
+                    "Appareil instable",
+                    format!(
+                        "{}\n{outages} micro-coupures en {}",
+                        device.label(),
+                        format_duration(std::time::Duration::from_secs(*window_secs))
+                    ),
                 ),
                 Event::Started { .. } | Event::Stopped => return None,
             };
@@ -386,6 +400,40 @@ mod tests {
             ..WatchSettings::default()
         };
         assert!(super::notices(&events, &silent).is_empty());
+    }
+
+    #[test]
+    fn unstable_devices_follow_the_same_options() {
+        let events = [Event::Unstable {
+            device: device(7, "box"),
+            outages: 3,
+            window_secs: 600,
+        }];
+        assert_eq!(
+            notices(&events, &WatchSettings::default()),
+            [Notice {
+                title: "Appareil instable".into(),
+                body: "box (192.168.1.7)\n3 micro-coupures en 10 min".into(),
+                sound: false,
+            }]
+        );
+        let sound = WatchSettings {
+            sound: true,
+            ..WatchSettings::default()
+        };
+        assert!(notices(&events, &sound)[0].sound);
+        for settings in [
+            WatchSettings {
+                notify: false,
+                ..WatchSettings::default()
+            },
+            WatchSettings {
+                unknown_only: true,
+                ..WatchSettings::default()
+            },
+        ] {
+            assert!(notices(&events, &settings).is_empty());
+        }
     }
 
     #[test]

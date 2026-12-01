@@ -68,6 +68,11 @@ pub enum ChangeKind {
     IpChanged {
         previous: Ipv4Addr,
     },
+    /// `outages` micro-coupures dans la fenêtre `window`.
+    Unstable {
+        outages: u32,
+        window: Duration,
+    },
 }
 
 /// Un événement, avec ce qui est connu de l'appareil à ce moment.

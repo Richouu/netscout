@@ -101,6 +101,7 @@ pub(crate) fn read_form(
         notify: form.notify,
         unknown_only: form.unknown_only,
         sound: form.sound,
+        ..current.clone()
     };
     settings
         .validate()
@@ -111,7 +112,7 @@ pub(crate) fn read_form(
 fn entry_row(entry: &JournalEntry) -> WatchEntry {
     let kind = match entry.event {
         Event::Arrived { .. } => WatchEntryKind::Arrived,
-        Event::Left { .. } => WatchEntryKind::Left,
+        Event::Left { .. } | Event::Unstable { .. } => WatchEntryKind::Left,
         Event::IpChanged { .. } => WatchEntryKind::Changed,
         Event::Started { .. } | Event::Stopped => WatchEntryKind::Info,
     };
