@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::Write;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
@@ -73,37 +73,35 @@ impl WatchLock {
 struct Journal {
     path: PathBuf,
     lines: usize,
+    /// Le fichier finit par une ligne coupée (arrêt brutal pendant une écriture) : sans retour
+    /// à la ligne avant lui, l'événement suivant y serait collé et se perdrait avec elle.
+    torn: bool,
 }
 
 impl Journal {
     fn open(path: PathBuf) -> Result<Self, StoreError> {
-        let lines = store::read_optional(&path)?.map_or(0, |text| text.lines().count());
-        Ok(Self { path, lines })
+        let text = store::read_optional(&path)?.unwrap_or_default();
+        Ok(Self {
+            lines: text.lines().count(),
+            torn: !text.is_empty() && !text.ends_with('\n'),
+            path,
+        })
     }
 
     fn append(&mut self, entry: &JournalEntry) -> Result<(), StoreError> {
         let mut line =
             serde_json::to_string(entry).map_err(|error| StoreError::format(&self.path, error))?;
         line.push('\n');
+        if self.torn {
+            line.insert(0, '\n');
+        }
         OpenOptions::new()
             .create(true)
-            .read(true)
             .append(true)
             .open(&self.path)
-            .and_then(|mut file| {
-                // Une écriture coupée a laissé une ligne sans fin : sans ce retour à la ligne,
-                // l'événement suivant lui serait collé et se perdrait avec elle.
-                if file.seek(SeekFrom::End(0))? > 0 {
-                    let mut last = [0u8];
-                    file.seek(SeekFrom::End(-1))?;
-                    file.read_exact(&mut last)?;
-                    if last[0] != b'\n' {
-                        line.insert(0, '\n');
-                    }
-                }
-                file.write_all(line.as_bytes())
-            })
+            .and_then(|mut file| file.write_all(line.as_bytes()))
             .map_err(|error| StoreError::io(&self.path, error))?;
+        self.torn = false;
         self.lines += 1;
         if self.lines > JOURNAL_MAX_ENTRIES {
             self.trim()?;
@@ -298,7 +296,10 @@ mod tests {
         let entries = read_journal(&journal_file(&paths)).unwrap();
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[1], arrived);
-        // L'événement suivant n'est pas collé à la ligne coupée.
+        // Après le redémarrage qui suit la coupure, l'événement suivant n'est pas collé à la
+        // ligne coupée.
+        drop(files);
+        let mut files = WatchFiles::open(&paths).unwrap();
         let left = files.record(Event::Left {
             device: sighting(9, Some(9)),
             absent_secs: 300,
