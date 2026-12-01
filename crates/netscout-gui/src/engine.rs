@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use netscout_core::actions::Launch;
 use netscout_core::arp::{self, ArpStatus};
+use netscout_core::diagnose::{self, DiagnoseConfig, Sample, SystemPinger};
 use netscout_core::export::{self, ExportFormat, ExportHost};
 use netscout_core::history::{History, Snapshot, SnapshotInfo};
 use netscout_core::host::HostRecord;
@@ -88,6 +89,16 @@ pub enum UiMessage {
     /// Tâche de fond activée ou retirée : son nouvel état.
     WatchBackground(Result<bool, String>),
     WatchNotified(Result<(), String>),
+    /// Sonde du diagnostic ; `session` écarte celles d'un diagnostic arrêté.
+    Diagnose {
+        session: u64,
+        sample: Sample,
+    },
+    DiagnoseEnded {
+        session: u64,
+    },
+    /// Résultat de l'export des sondes, à afficher dans le dialogue.
+    DiagnoseExported(String),
 }
 
 #[derive(Debug)]
@@ -188,6 +199,63 @@ pub fn spawn_monitor(
         };
         tokio::join!(run, relay);
         let _ = ui.send(UiMessage::MonitorEnded { session });
+    });
+}
+
+pub fn spawn_diagnose(
+    handle: &Handle,
+    config: DiagnoseConfig,
+    session: u64,
+    cancel: CancellationToken,
+    ui: UiSender,
+) {
+    handle.spawn(async move {
+        let (samples_tx, mut samples) = mpsc::channel(64);
+        let run = diagnose::run(config, SystemPinger::new(), samples_tx, cancel);
+        let relay = async {
+            while let Some(sample) = samples.recv().await {
+                if ui.send(UiMessage::Diagnose { session, sample }).is_err() {
+                    break;
+                }
+            }
+        };
+        tokio::join!(run, relay);
+        let _ = ui.send(UiMessage::DiagnoseEnded { session });
+    });
+}
+
+/// Demande le fichier de destination, puis y écrit les sondes du diagnostic en CSV.
+pub fn spawn_diagnose_export(handle: &Handle, ip: Ipv4Addr, samples: Vec<Sample>, ui: UiSender) {
+    handle.spawn(async move {
+        let file_name = format!(
+            "netscout-diagnostic-{ip}-{}.csv",
+            netscout_core::history::now_millis() / 1000
+        );
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_title("Exporter le diagnostic")
+            .set_file_name(file_name)
+            .add_filter("CSV", &["csv"])
+            .save_file()
+            .await
+        else {
+            return;
+        };
+        let mut path = file.path().to_owned();
+        if path.extension().is_none() {
+            path.set_extension("csv");
+        }
+        let message = match diagnose::samples_csv(&samples) {
+            Ok(bytes) => match tokio::fs::write(&path, bytes).await {
+                Ok(()) => format!(
+                    "{} sonde(s) exportée(s) vers {}",
+                    samples.len(),
+                    path.display()
+                ),
+                Err(error) => format!("Export impossible vers {} : {error}", path.display()),
+            },
+            Err(error) => format!("Export impossible : {error}"),
+        };
+        let _ = ui.send(UiMessage::DiagnoseExported(message));
     });
 }
 

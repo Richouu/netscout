@@ -28,6 +28,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::batch::Batch;
 use crate::details::{self, DetailsState};
+use crate::diagnose::{self, DiagnoseState};
 use crate::display::{self, Zoom};
 use crate::engine::{self, UiMessage, UiSender};
 use crate::help;
@@ -66,6 +67,7 @@ pub(crate) struct UiState {
     pub(crate) arp: ArpStatus,
     zoom: Zoom,
     pub(crate) watch: WatchState,
+    pub(crate) diagnose: DiagnoseState,
 }
 
 /// Ce qu'il faut savoir, en plus de l'hôte, pour construire une ligne.
@@ -160,6 +162,7 @@ impl App {
             arp: ArpStatus::Missing,
             zoom,
             watch: WatchState::default(),
+            diagnose: DiagnoseState::default(),
         }));
         rebuild_rows(&state.borrow());
         if seen_changed {
@@ -345,6 +348,21 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
             watch::save(window, state);
         });
     });
+
+    let call = with_state(window, state);
+    window.on_show_diagnose(move || call(&diagnose::show));
+
+    let call = with_state(window, state);
+    window.on_close_diagnose(move || call(&diagnose::close));
+
+    let call = with_state(window, state);
+    window.on_start_diagnose(move || call(&diagnose::start));
+
+    let call = with_state(window, state);
+    window.on_stop_diagnose(move || call(&diagnose::stop));
+
+    let call = with_state(window, state);
+    window.on_export_diagnose(move || call(&diagnose::export));
 
     let call = with_state(window, state);
     window.on_test_notification(move || {
@@ -638,6 +656,11 @@ async fn receive_messages(
                 watch::background_changed(&window, &mut state, result);
             }
             UiMessage::WatchNotified(result) => watch::notified(&window, result),
+            UiMessage::Diagnose { session, sample } => {
+                diagnose::sample(&window, &mut state, session, sample);
+            }
+            UiMessage::DiagnoseEnded { session } => diagnose::ended(&window, &mut state, session),
+            UiMessage::DiagnoseExported(text) => window.set_diagnose_info(text.into()),
             UiMessage::Batch(batch) => apply_batch(&window, &mut state, batch),
             UiMessage::Finished(result) => finish_scan(&window, &mut state, result),
         }

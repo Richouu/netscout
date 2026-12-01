@@ -139,6 +139,7 @@ pub fn run(window: &AppWindow, state: &mut UiState, kind: ActionKind) {
             window.set_confirming(true);
         }
         Action::Ping => start_monitor(window, state, record.ip, MonitorTool::Ping),
+        Action::Diagnose => crate::diagnose::open_on(window, state, record.ip),
         Action::Traceroute => start_monitor(window, state, record.ip, MonitorTool::Traceroute),
         Action::WakeOnLan => {
             let Some(mac) = record.mac else { return };
@@ -437,6 +438,7 @@ pub fn action_kind(action: Action) -> ActionKind {
         Action::Ftp => ActionKind::Ftp,
         Action::WakeOnLan => ActionKind::WakeOnLan,
         Action::Ping => ActionKind::Ping,
+        Action::Diagnose => ActionKind::Diagnose,
         Action::Traceroute => ActionKind::Traceroute,
         Action::Reboot => ActionKind::Reboot,
         Action::Shutdown => ActionKind::Shutdown,
@@ -455,6 +457,7 @@ fn action_from(kind: ActionKind) -> Action {
         ActionKind::Ftp => Action::Ftp,
         ActionKind::WakeOnLan => Action::WakeOnLan,
         ActionKind::Ping => Action::Ping,
+        ActionKind::Diagnose => Action::Diagnose,
         ActionKind::Traceroute => Action::Traceroute,
         ActionKind::Reboot => Action::Reboot,
         ActionKind::Shutdown => Action::Shutdown,

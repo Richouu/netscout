@@ -9,9 +9,10 @@ import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
 import { AboutDialog, ChangelogDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
-import { WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
+import { DiagnoseDialog } from "diagnose.slint";
+import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 
-export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
+export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, DiagnoseOutage, DiagnosePoint, DiagnoseStats, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
 
 /// Bandeau d'erreur ou de confirmation sous la barre d'en-tête.
 component Banner inherits Rectangle {
@@ -101,6 +102,18 @@ export component AppWindow inherits Window {
     in property <string> watch-info;
     in property <bool> watch-busy;
     in property <bool> watch-background-active;
+    in property <bool> diagnose-open: false;
+    in-out property <string> diagnose-ip;
+    in-out property <string> diagnose-interval: "1";
+    in property <bool> diagnose-running;
+    in property <DiagnoseStats> diagnose-stats;
+    in property <[DiagnosePoint]> diagnose-points;
+    in property <int> diagnose-capacity: 120;
+    in property <string> diagnose-scale;
+    in property <[DiagnoseOutage]> diagnose-outages;
+    in property <bool> diagnose-can-export;
+    in property <string> diagnose-error;
+    in property <string> diagnose-info;
     in property <[ReleaseNotes]> releases;
     in property <string> version;
     in property <string> data-location;
@@ -173,6 +186,12 @@ export component AppWindow inherits Window {
     callback start-watch();
     callback stop-watch();
     callback save-watch();
+    /// Ouvre le diagnostic sur l'appareil sélectionné, sans le démarrer.
+    callback show-diagnose();
+    callback close-diagnose();
+    callback start-diagnose();
+    callback stop-diagnose();
+    callback export-diagnose();
     callback test-notification();
     /// Remplit la plage et lance le scan (scans récents, historique).
     callback rescan(string);
@@ -361,6 +380,13 @@ export component AppWindow inherits Window {
 
         Menu {
             title: @tr("Outils");
+            MenuItem {
+                title: @tr("Diagnostic d'un appareil…");
+                activated => {
+                    root.show-diagnose();
+                }
+            }
+            MenuSeparator { }
             MenuItem {
                 title: @tr("Réglages…");
                 activated => {
@@ -1121,6 +1147,32 @@ export component AppWindow inherits Window {
         }
         close => {
             root.close-watch();
+        }
+    }
+
+    if root.diagnose-open: DiagnoseDialog {
+        ip <=> root.diagnose-ip;
+        interval <=> root.diagnose-interval;
+        running: root.diagnose-running;
+        stats: root.diagnose-stats;
+        points: root.diagnose-points;
+        capacity: root.diagnose-capacity;
+        scale: root.diagnose-scale;
+        outages: root.diagnose-outages;
+        can-export: root.diagnose-can-export;
+        error: root.diagnose-error;
+        info: root.diagnose-info;
+        start => {
+            root.start-diagnose();
+        }
+        stop => {
+            root.stop-diagnose();
+        }
+        export => {
+            root.export-diagnose();
+        }
+        close => {
+            root.close-diagnose();
         }
     }
 

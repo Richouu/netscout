@@ -1,0 +1,351 @@
+// Diagnostic d'un appareil : une sonde à intervalle fixe, graphique de latence et de pertes,
+// coupures, disponibilité et export CSV.
+
+import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, Theme } from "types.slint";
+import { Overlay } from "dialogs.slint";
+
+component Note inherits Text {
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+component Section inherits Text {
+    color: Palette.foreground;
+    font-weight: 600;
+}
+
+/// Une mesure du bilan : son nom, puis sa valeur en gros.
+component Figure inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <brush> value-color: Palette.foreground;
+
+    horizontal-stretch: 1;
+    border-radius: Theme.radius;
+    background: Theme.surface;
+
+    VerticalLayout {
+        padding: 10px;
+        spacing: 2px;
+
+        Text {
+            color: Theme.muted;
+            font-size: 12px;
+            text: root.label;
+        }
+
+        Text {
+            color: root.value-color;
+            font-size: 16px;
+            font-weight: 600;
+            text: root.value;
+        }
+    }
+}
+
+export component DiagnoseDialog inherits Overlay {
+    in-out property <string> ip;
+    in-out property <string> interval;
+    in property <bool> running;
+    in property <DiagnoseStats> stats;
+    in property <[DiagnosePoint]> points;
+    /// Nombre de barres que le graphique peut afficher.
+    in property <int> capacity: 120;
+    /// Latence du haut du graphique : « 20 ms ».
+    in property <string> scale;
+    in property <[DiagnoseOutage]> outages;
+    in property <bool> can-export;
+    in property <string> error;
+    in property <string> info;
+
+    callback start();
+    callback stop();
+    callback export();
+
+    title: @tr("Diagnostic de l'appareil");
+    card-width: min(920px, self.width - 40px);
+    card-height: min(820px, self.height - 40px);
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            vertical-alignment: center;
+            color: Palette.foreground;
+            text: @tr("Adresse");
+        }
+
+        LineEdit {
+            width: 160px;
+            enabled: !root.running;
+            placeholder-text: "192.168.1.20";
+            text <=> root.ip;
+            accepted => {
+                root.start();
+            }
+        }
+
+        Text {
+            vertical-alignment: center;
+            color: Palette.foreground;
+            text: @tr("Une sonde toutes les");
+        }
+
+        LineEdit {
+            width: 70px;
+            enabled: !root.running;
+            text <=> root.interval;
+            accepted => {
+                root.start();
+            }
+        }
+
+        Text {
+            vertical-alignment: center;
+            color: Theme.muted;
+            text: @tr("s (de 0,5 à 10)");
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+
+        if !root.running: Button {
+            primary: true;
+            text: @tr("Démarrer");
+            clicked => {
+                root.start();
+            }
+        }
+
+        if root.running: Button {
+            text: @tr("Arrêter");
+            clicked => {
+                root.stop();
+            }
+        }
+    }
+
+    Note {
+        text: @tr("Ping d'abord ; si l'appareil ignore le ping, une connexion TCP sur ses ports (un refus de connexion compte comme une réponse). Une coupure, c'est au moins 2 sondes perdues d'affilée : une perte isolée reste une simple perte.");
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        Figure {
+            label: @tr("Disponibilité");
+            value: root.stats.availability;
+        }
+
+        Figure {
+            label: @tr("Sondes");
+            value: root.stats.probes;
+        }
+
+        Figure {
+            label: @tr("Latence min / moyenne / max");
+            value: root.stats.latency;
+        }
+
+        Figure {
+            label: @tr("Dernière sonde");
+            value: root.stats.last;
+        }
+
+        Figure {
+            label: @tr("Coupures");
+            value: root.stats.outages;
+            value-color: root.stats.outages > 0 ? Theme.danger : Palette.foreground;
+        }
+    }
+
+    HorizontalLayout {
+        spacing: 16px;
+
+        Section {
+            horizontal-stretch: 1;
+            text: @tr("Latence et pertes ({0} dernières sondes, {1})", root.capacity, root.stats.method);
+        }
+
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 6px;
+
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.accent;
+            }
+
+            Text {
+                color: Theme.muted;
+                font-size: 12px;
+                vertical-alignment: center;
+                text: @tr("latence");
+            }
+
+            Rectangle {
+                width: 10px;
+            }
+
+            Rectangle {
+                width: 10px;
+                height: 10px;
+                y: (parent.height - self.height) / 2;
+                background: Theme.danger;
+            }
+
+            Text {
+                color: Theme.muted;
+                font-size: 12px;
+                vertical-alignment: center;
+                text: @tr("sonde perdue");
+            }
+        }
+    }
+
+    chart := Rectangle {
+        height: 180px;
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: Theme.border;
+        background: Theme.surface;
+        clip: true;
+
+        property <length> plot-height: self.height - 24px;
+        property <length> step: (self.width - 2px) / max(1, root.capacity);
+
+        // Repères : l'échelle en haut, sa moitié au milieu.
+        for ratio in [1.0, 0.5]: Rectangle {
+            x: 1px;
+            y: 18px + chart.plot-height * (1 - ratio);
+            width: chart.width - 2px;
+            height: 1px;
+            background: Theme.border;
+        }
+
+        Text {
+            x: 6px;
+            y: 2px;
+            color: Theme.muted;
+            font-size: 11px;
+            text: root.scale;
+        }
+
+        for point[index] in root.points: Rectangle {
+            x: 1px + index * chart.step;
+            width: max(1px, chart.step - 1px);
+            height: chart.plot-height * point.height;
+            y: chart.height - 6px - self.height;
+            background: point.lost ? Theme.danger : Theme.accent;
+            opacity: point.lost ? 0.75 : 1;
+        }
+
+        if root.points.length == 0: Text {
+            color: Theme.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            text: root.running ? @tr("Première sonde en cours…") : @tr("Saisissez l'adresse d'un appareil, puis Démarrer.");
+        }
+    }
+
+    Section {
+        text: @tr("Coupures");
+    }
+
+    if root.outages.length == 0: Note {
+        vertical-stretch: 1;
+        text: root.points.length == 0 ? "" : @tr("Aucune coupure pour l'instant.");
+    }
+
+    if root.outages.length > 0: VerticalLayout {
+        vertical-stretch: 1;
+        spacing: 4px;
+
+        HorizontalLayout {
+            spacing: 12px;
+
+            Text {
+                width: 120px;
+                color: Theme.muted;
+                font-size: 12px;
+                text: @tr("Début");
+            }
+
+            Text {
+                width: 160px;
+                color: Theme.muted;
+                font-size: 12px;
+                text: @tr("Durée");
+            }
+
+            Text {
+                horizontal-stretch: 1;
+                color: Theme.muted;
+                font-size: 12px;
+                text: @tr("Sondes perdues");
+            }
+        }
+
+        ListView {
+            vertical-stretch: 1;
+
+            for outage in root.outages: HorizontalLayout {
+                padding-top: 3px;
+                padding-bottom: 3px;
+                spacing: 12px;
+
+                Text {
+                    width: 120px;
+                    color: Palette.foreground;
+                    text: outage.start;
+                }
+
+                Text {
+                    width: 160px;
+                    color: outage.ongoing ? Theme.danger : Palette.foreground;
+                    text: outage.length;
+                }
+
+                Text {
+                    horizontal-stretch: 1;
+                    color: Palette.foreground;
+                    text: outage.lost;
+                }
+            }
+        }
+    }
+
+    if root.error != "": Text {
+        color: Theme.danger;
+        wrap: word-wrap;
+        text: root.error;
+    }
+
+    if root.error == "" && root.info != "": Note {
+        text: root.info;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+
+        Button {
+            text: @tr("Exporter en CSV…");
+            enabled: root.can-export;
+            clicked => {
+                root.export();
+            }
+        }
+
+        Button {
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}

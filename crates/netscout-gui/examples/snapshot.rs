@@ -7,6 +7,7 @@
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
 //! `dialog=history|settings|changelog|about|recent|zoom|watch` ouvre un dialogue,
+//! `diagnose=IP` ouvre le diagnostic de cet appareil et le démarre,
 //! `background=on|off` coche ou décoche la tâche de fond de la surveillance puis enregistre
 //! (à ne lancer que dans un conteneur ou une VM : l'unité ou la valeur Run est vraiment écrite), `zoom=N` zoome de N crans
 //! (négatif : dézoome), `minimize` réduit la fenêtre puis la rouvre 2 s plus tard (écran noir
@@ -163,6 +164,12 @@ fn main() -> Result<()> {
                     "watch" => window.invoke_show_watch(),
                     _ => window.invoke_show_settings(),
                 }
+                return;
+            }
+            "diagnose" => {
+                window.invoke_show_diagnose();
+                window.set_diagnose_ip(value.into());
+                window.invoke_start_diagnose();
                 return;
             }
             "background" => {

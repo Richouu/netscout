@@ -47,6 +47,8 @@ pub enum Action {
     Ftp,
     WakeOnLan,
     Ping,
+    /// Diagnostic : latence, pertes et coupures, dans sa propre fenêtre.
+    Diagnose,
     Traceroute,
     Shutdown,
     Reboot,
@@ -276,6 +278,7 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
         offer(Action::WakeOnLan, None);
     }
     offer(Action::Ping, None);
+    offer(Action::Diagnose, None);
     offer(Action::Traceroute, traceroute_missing(tools));
     if has(ServiceKind::Ssh) {
         offer(Action::Reboot, ssh_missing());
@@ -284,8 +287,8 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
     offers
 }
 
-/// Commande d'une action qui ouvre un programme externe. Ping, traceroute, Wake-on-LAN et la
-/// liste des partages sont exécutés par NetScout lui-même : `NotApplicable`.
+/// Commande d'une action qui ouvre un programme externe. Ping, diagnostic, traceroute,
+/// Wake-on-LAN et la liste des partages sont exécutés par NetScout lui-même : `NotApplicable`.
 pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<Launch, ActionError> {
     let ip = record.ip;
     match action {
@@ -335,9 +338,11 @@ pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<La
             };
             Ok(Launch::new(program, args))
         }
-        Action::ListShares | Action::WakeOnLan | Action::Ping | Action::Traceroute => {
-            Err(ActionError::NotApplicable)
-        }
+        Action::ListShares
+        | Action::WakeOnLan
+        | Action::Ping
+        | Action::Diagnose
+        | Action::Traceroute => Err(ActionError::NotApplicable),
     }
 }
 
@@ -523,6 +528,7 @@ mod tests {
                 Action::ListShares,
                 Action::Ssh,
                 Action::Ping,
+                Action::Diagnose,
                 Action::Traceroute,
                 Action::Reboot,
                 Action::Shutdown,
@@ -537,7 +543,7 @@ mod tests {
         let mut record = host(&[]);
         assert_eq!(
             actions(&offers(&record, &full_tools())),
-            [Action::Ping, Action::Traceroute]
+            [Action::Ping, Action::Diagnose, Action::Traceroute]
         );
         record.mac = Some(MacAddr::new([0, 1, 2, 3, 4, 5]));
         assert!(actions(&offers(&record, &full_tools())).contains(&Action::WakeOnLan));

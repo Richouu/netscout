@@ -17,6 +17,7 @@ export enum ActionKind {
     ftp,
     wake-on-lan,
     ping,
+    diagnose,
     traceroute,
     reboot,
     shutdown,
@@ -113,6 +114,31 @@ export struct WatchEntry {
     kind: WatchEntryKind,
 }
 
+/// Barre du graphique du diagnostic : hauteur de 0 à 1 (la latence rapportée à l'échelle),
+/// pleine hauteur si la sonde est perdue.
+export struct DiagnosePoint {
+    height: float,
+    lost: bool,
+}
+
+/// Coupure du diagnostic, déjà mise en texte.
+export struct DiagnoseOutage {
+    start: string,
+    length: string,
+    lost: string,
+    ongoing: bool,
+}
+
+/// Bilan du diagnostic, déjà mis en texte ; un tiret tant qu'il n'y a pas de mesure.
+export struct DiagnoseStats {
+    availability: string,
+    probes: string,
+    latency: string,
+    last: string,
+    method: string,
+    outages: int,
+}
+
 export struct HistoryEntry {
     /// Identifiant du scan (instant de début en millisecondes), en texte.
     id: string,
@@ -178,6 +204,9 @@ export global Labels {
         }
         if kind == ActionKind.ping {
             return @tr("Ping continu");
+        }
+        if kind == ActionKind.diagnose {
+            return @tr("Diagnostic de l'appareil…");
         }
         if kind == ActionKind.traceroute {
             return @tr("Traceroute");
@@ -309,6 +338,9 @@ export global Icons {
         }
         if kind == ActionKind.ping {
             return @image-url("icons/activity.svg");
+        }
+        if kind == ActionKind.diagnose {
+            return @image-url("icons/chart.svg");
         }
         if kind == ActionKind.traceroute {
             return @image-url("icons/route.svg");
