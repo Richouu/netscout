@@ -79,7 +79,11 @@ pub struct Change {
 
 struct Present {
     device: Sighting,
+    /// Dernier relevé, table des voisins comprise.
     last_seen: Instant,
+    /// Dernière vraie réponse à une sonde : la table des voisins garde une entrée confirmée
+    /// une trentaine de secondes après le départ de l'appareil.
+    last_answer: Option<Instant>,
 }
 
 /// Appareils présents et dernière fois qu'ils ont été vus.
@@ -144,6 +148,15 @@ impl Tracker {
         kept
     }
 
+    /// Appareils qui ont répondu aux sondes à ces IP : l'absence se compte à partir d'ici.
+    pub fn answered(&mut self, ips: &[Ipv4Addr], now: Instant) {
+        for present in self.present.values_mut() {
+            if ips.contains(&present.device.ip) {
+                present.last_answer = Some(now);
+            }
+        }
+    }
+
     /// Départs des appareils absents depuis au moins le délai de grâce, par IP croissante.
     /// À appeler après un passage complet seulement : après une mise en veille de
     /// l'ordinateur, ce passage revoit d'abord les appareils toujours là.
@@ -160,7 +173,7 @@ impl Tracker {
             .filter_map(|key| self.present.remove(&key))
             .map(|p| Change {
                 kind: ChangeKind::Left {
-                    absent_for: now.saturating_duration_since(p.last_seen),
+                    absent_for: now.saturating_duration_since(p.last_answer.unwrap_or(p.last_seen)),
                 },
                 device: p.device,
             })
@@ -200,6 +213,7 @@ impl Tracker {
                     Present {
                         device: sighting.clone(),
                         last_seen: now,
+                        last_answer: None,
                     },
                 );
                 Some(Change {
@@ -312,6 +326,33 @@ mod tests {
         assert!(tracker.expire(start + GRACE * 2).is_empty());
         let back = tracker.see(std::slice::from_ref(&laptop), start + GRACE * 3);
         assert_eq!(kinds(&back), [(ChangeKind::Arrived, laptop.ip)]);
+    }
+
+    #[test]
+    fn absence_counts_from_the_last_real_answer() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        let laptop = device(40, Some(40));
+        tracker.inventory(std::slice::from_ref(&laptop), start);
+        tracker.answered(&[laptop.ip], start);
+        // Parti : la table des voisins le donne encore confirmé pendant 30 s.
+        let table = start + Duration::from_secs(30);
+        assert!(tracker.see(std::slice::from_ref(&laptop), table).is_empty());
+        assert!(
+            tracker
+                .expire(table + GRACE - Duration::from_secs(1))
+                .is_empty()
+        );
+        let changes = tracker.expire(table + GRACE);
+        assert_eq!(
+            kinds(&changes),
+            [(
+                ChangeKind::Left {
+                    absent_for: GRACE + Duration::from_secs(30)
+                },
+                laptop.ip
+            )]
+        );
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! des voisins relue sans émettre de paquet.
 
 use std::collections::{BTreeMap, HashSet};
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -13,7 +14,7 @@ use super::notify::{self, Notifier};
 use super::{Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles};
 use super::{NEIGHBOR_POLL, WatchSettings};
 use crate::arp::LinkSweeper;
-use crate::host::{Detection, HostStatus};
+use crate::host::{Detection, HostRecord, HostStatus};
 use crate::inspect::{InspectContext, Inspector};
 use crate::mac::MacAddr;
 use crate::neighbor::{NeighborSource, NeighborState};
@@ -79,18 +80,20 @@ where
             tracker.set_grace(setup.settings.grace());
         }
         let started = Instant::now();
-        let Some(seen) = scan_pass(&setup.scan, &sources, &cancel).await? else {
+        let Some((seen, answered)) = scan_pass(&setup.scan, &sources, &cancel).await? else {
             break;
         };
         let now = Instant::now().into_std();
         if primed {
             let mut changes = tracker.see(&seen, now);
+            tracker.answered(&answered, now);
             name_arrivals(&mut changes, &mut tracker, &sources, &setup.scan).await;
             changes.extend(tracker.expire(now));
             report(changes, &setup.settings, &sources, &mut files, &updates).await;
         } else {
             let seen = with_names(seen, &*sources.inspector, &setup.scan).await;
             let present = tracker.inventory(&seen, now);
+            tracker.answered(&answered, now);
             files.remember(&seen);
             let entry = files.record(Event::Started {
                 network: setup.network.clone(),
@@ -123,12 +126,13 @@ where
     Ok(())
 }
 
-/// Un scan léger de la plage ; `None` s'il a été interrompu.
+/// Un scan léger de la plage : appareils vus et IP qui ont vraiment répondu aux sondes (et non
+/// seulement figuré dans la table des voisins) ; `None` s'il a été interrompu.
 async fn scan_pass<P, I, N, A>(
     config: &ScanConfig,
     sources: &Sources<P, I, N, A>,
     cancel: &CancellationToken,
-) -> Result<Option<Vec<Sighting>>, RunError>
+) -> Result<Option<(Vec<Sighting>, Vec<Ipv4Addr>)>, RunError>
 where
     P: Prober,
     I: Inspector,
@@ -163,28 +167,28 @@ where
     }
     // Une MAC qui a répondu aux sondes à une IP n'est plus à l'ancienne, même si la table
     // des voisins l'y croit encore (« ARP seul »).
-    let answered: HashSet<MacAddr> = hosts
+    let answering: Vec<&HostRecord> = hosts
         .values()
         .filter(|host| host.status == HostStatus::Online)
         .filter(|host| host.detection != Some(Detection::Neighbor))
-        .filter_map(|host| host.mac)
         .collect();
-    Ok(Some(
-        hosts
-            .into_values()
-            .filter(|host| host.status == HostStatus::Online)
-            .filter(|host| {
-                host.detection != Some(Detection::Neighbor)
-                    || !host.mac.is_some_and(|mac| answered.contains(&mac))
-            })
-            .map(|host| Sighting {
-                ip: host.ip,
-                mac: host.mac,
-                name: host.hostname,
-                vendor: host.vendor,
-            })
-            .collect(),
-    ))
+    let answered_ips: Vec<Ipv4Addr> = answering.iter().map(|host| host.ip).collect();
+    let answered: HashSet<MacAddr> = answering.iter().filter_map(|host| host.mac).collect();
+    let seen = hosts
+        .into_values()
+        .filter(|host| host.status == HostStatus::Online)
+        .filter(|host| {
+            host.detection != Some(Detection::Neighbor)
+                || !host.mac.is_some_and(|mac| answered.contains(&mac))
+        })
+        .map(|host| Sighting {
+            ip: host.ip,
+            mac: host.mac,
+            name: host.hostname,
+            vendor: host.vendor,
+        })
+        .collect();
+    Ok(Some((seen, answered_ips)))
 }
 
 /// Entrées confirmées de la table des voisins, dans la plage surveillée.
