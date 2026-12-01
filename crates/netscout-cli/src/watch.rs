@@ -264,11 +264,7 @@ async fn print_updates(
                 if json {
                     println!(
                         "{}",
-                        serde_json::json!({ "slow_pass": {
-                            "took_secs": took.as_secs(),
-                            "interval_secs": interval.as_secs(),
-                            "pause_secs": pause.as_secs(),
-                        } })
+                        slow_pass_json(history::now_millis(), took, interval, pause)
                     );
                 } else {
                     println!("    {}", watch::describe_slow_pass(took, interval, pause));
@@ -312,6 +308,23 @@ fn manage_background(action: BackgroundAction, paths: &Paths) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Passage lent en `--json`, à plat comme les lignes du journal : `at_ms`, `event`, puis les
+/// durées en millisecondes.
+fn slow_pass_json(
+    at_ms: u64,
+    took: Duration,
+    interval: Duration,
+    pause: Duration,
+) -> serde_json::Value {
+    serde_json::json!({
+        "at_ms": at_ms,
+        "event": "slow_pass",
+        "took_ms": took.as_millis(),
+        "interval_ms": interval.as_millis(),
+        "pause_ms": pause.as_millis(),
+    })
 }
 
 fn print_entry(entry: &JournalEntry, json: bool) -> Result<()> {
@@ -386,5 +399,32 @@ mod tests {
         };
         bad.apply(&mut settings);
         assert!(settings.validate().is_err());
+    }
+
+    #[test]
+    fn slow_pass_json_has_the_shape_of_journal_events() {
+        let value = slow_pass_json(
+            7,
+            Duration::from_millis(5050),
+            Duration::from_secs(5),
+            Duration::from_millis(2500),
+        );
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "at_ms": 7,
+                "event": "slow_pass",
+                "took_ms": 5050,
+                "interval_ms": 5000,
+                "pause_ms": 2500,
+            })
+        );
+        let entry = serde_json::to_value(JournalEntry {
+            at_ms: 7,
+            event: watch::Event::Stopped,
+        })
+        .unwrap();
+        assert_eq!(entry["at_ms"], value["at_ms"]);
+        assert!(entry["event"].is_string() && value["event"].is_string());
     }
 }

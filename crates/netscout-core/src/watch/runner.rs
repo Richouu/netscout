@@ -594,6 +594,15 @@ mod tests {
             "Passage plus long que l'intervalle (1 min 04 s pour 30 s) : pause de 15 s avant le \
              suivant. Un mode plus lent ou une plage plus petite l'évite."
         );
+        assert_eq!(
+            describe_slow_pass(
+                Duration::from_millis(5050),
+                Duration::from_secs(5),
+                Duration::from_millis(2500)
+            ),
+            "Passage plus long que l'intervalle (5,1 s pour 5 s) : pause de 2,5 s avant le \
+             suivant. Un mode plus lent ou une plage plus petite l'évite."
+        );
     }
 
     #[tokio::test(start_paused = true)]

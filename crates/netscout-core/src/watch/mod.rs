@@ -276,14 +276,25 @@ pub fn describe_followup_traffic(devices: usize, every: Duration) -> String {
     )
 }
 
-/// Durée lisible : « 45 s », « 5 min », « 1 h 05 ».
+/// Durée lisible, arrondie : « 5,1 s » (une décimale sous 10 s), « 45 s », « 5 min », « 1 h 05 ».
 pub fn format_duration(duration: Duration) -> String {
-    let secs = duration.as_secs();
+    let millis = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
+    let tenths = millis.saturating_add(50) / 100;
+    if tenths < 100 {
+        return match tenths % 10 {
+            0 => format!("{} s", tenths / 10),
+            decimal => format!("{},{decimal} s", tenths / 10),
+        };
+    }
+    let secs = millis.saturating_add(500) / 1000;
     match secs {
         0..60 => format!("{secs} s"),
         60..3600 if secs.is_multiple_of(60) => format!("{} min", secs / 60),
         60..3600 => format!("{} min {:02} s", secs / 60, secs % 60),
-        _ => format!("{} h {:02}", secs / 3600, secs / 60 % 60),
+        _ => {
+            let mins = (secs + 30) / 60;
+            format!("{} h {:02}", mins / 60, mins % 60)
+        }
     }
 }
 
@@ -525,6 +536,20 @@ mod tests {
         assert_eq!(format_duration(Duration::from_secs(45)), "45 s");
         assert_eq!(format_duration(Duration::from_secs(90)), "1 min 30 s");
         assert_eq!(format_duration(Duration::from_secs(3900)), "1 h 05");
+    }
+
+    #[test]
+    fn durations_are_rounded_with_a_decimal_under_ten_seconds() {
+        assert_eq!(format_duration(Duration::from_millis(5050)), "5,1 s");
+        assert_eq!(format_duration(Duration::from_millis(5000)), "5 s");
+        assert_eq!(format_duration(Duration::from_millis(5049)), "5 s");
+        assert_eq!(format_duration(Duration::from_millis(9960)), "10 s");
+        assert_eq!(format_duration(Duration::from_millis(12_600)), "13 s");
+        assert_eq!(format_duration(Duration::from_millis(59_600)), "1 min");
+        assert_eq!(format_duration(Duration::from_millis(64_500)), "1 min 05 s");
+        assert_eq!(format_duration(Duration::from_secs(3929)), "1 h 05");
+        assert_eq!(format_duration(Duration::from_secs(3930)), "1 h 06");
+        assert_eq!(format_duration(Duration::from_millis(3_599_600)), "1 h 00");
     }
 
     #[test]
