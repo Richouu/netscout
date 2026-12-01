@@ -96,7 +96,7 @@ impl Prober for SystemProber {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TcpVerdict {
+pub(crate) enum TcpVerdict {
     Open,
     /// Le port est fermé, mais le refus vient bien de l'hôte : il est vivant.
     Refused,
@@ -105,7 +105,7 @@ enum TcpVerdict {
     Inconclusive,
 }
 
-fn classify_connect<T>(result: &io::Result<T>) -> TcpVerdict {
+pub(crate) fn classify_connect<T>(result: &io::Result<T>) -> TcpVerdict {
     match result {
         Ok(_) => TcpVerdict::Open,
         Err(error) => match error.kind() {
@@ -122,7 +122,7 @@ fn classify_connect<T>(result: &io::Result<T>) -> TcpVerdict {
 /// d'écart : un port fermé n'y était signalé qu'au bout de 2 s, après le délai de la sonde, et
 /// l'hôte qui refuse la connexion passait pour muet. Sans ces nouvelles tentatives, comme le
 /// font libuv et Chromium, le refus arrive aussitôt.
-async fn connect(address: SocketAddr) -> io::Result<TcpStream> {
+pub(crate) async fn connect(address: SocketAddr) -> io::Result<TcpStream> {
     let socket = TcpSocket::new_v4()?;
     #[cfg(windows)]
     no_syn_retransmissions(&socket);

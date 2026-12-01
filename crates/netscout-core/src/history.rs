@@ -43,6 +43,28 @@ pub fn format_timestamp(millis: u64) -> String {
         .unwrap_or_default()
 }
 
+/// Date et heure à la seconde : « 05/11/2026 14:32:07 ».
+pub fn format_timestamp_seconds(millis: u64) -> String {
+    format_with(
+        millis,
+        format_description!("[day]/[month]/[year] [hour]:[minute]:[second]"),
+    )
+}
+
+/// Heure à la seconde : « 14:32:07 ».
+pub fn format_time_of_day(millis: u64) -> String {
+    format_with(millis, format_description!("[hour]:[minute]:[second]"))
+}
+
+fn format_with(millis: u64, format: &[time::format_description::BorrowedFormatItem<'_>]) -> String {
+    let seconds = i64::try_from(millis / 1000).unwrap_or(i64::MAX);
+    let offset = LOCAL_OFFSET.get().copied().unwrap_or(UtcOffset::UTC);
+    OffsetDateTime::from_unix_timestamp(seconds)
+        .ok()
+        .and_then(|date| date.to_offset(offset).format(format).ok())
+        .unwrap_or_default()
+}
+
 pub fn now_millis() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
