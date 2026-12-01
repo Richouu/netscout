@@ -1,0 +1,340 @@
+//! Machine d'états de la surveillance : qui est présent, qui arrive, qui part.
+//! Sans réseau ni horloge : l'instant est passé à chaque appel, ce qui rend les tests exacts.
+
+use std::collections::HashMap;
+use std::net::Ipv4Addr;
+use std::time::{Duration, Instant};
+
+use crate::host::DeviceKey;
+use crate::mac::MacAddr;
+
+/// Un appareil vu lors d'un relevé.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sighting {
+    pub ip: Ipv4Addr,
+    pub mac: Option<MacAddr>,
+    pub name: Option<String>,
+    pub vendor: Option<String>,
+}
+
+impl Sighting {
+    /// La MAC si elle est connue, sinon l'IP, comme pour l'historique.
+    pub fn key(&self) -> DeviceKey {
+        match self.mac {
+            Some(mac) => DeviceKey::Mac(mac),
+            None => DeviceKey::Ip(self.ip),
+        }
+    }
+
+    /// Complète ce qui est connu de l'appareil par ce relevé, sans rien oublier.
+    fn merge(&mut self, newer: &Sighting) {
+        self.ip = newer.ip;
+        self.mac = newer.mac.or(self.mac);
+        if newer.name.is_some() {
+            self.name.clone_from(&newer.name);
+        }
+        if newer.vendor.is_some() {
+            self.vendor.clone_from(&newer.vendor);
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ChangeKind {
+    Arrived,
+    /// Absent depuis `absent_for`, au moins le délai de grâce.
+    Left {
+        absent_for: Duration,
+    },
+    /// Même MAC, nouvelle IP.
+    IpChanged {
+        previous: Ipv4Addr,
+    },
+}
+
+/// Un événement, avec ce qui est connu de l'appareil à ce moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Change {
+    pub kind: ChangeKind,
+    pub device: Sighting,
+}
+
+struct Present {
+    device: Sighting,
+    last_seen: Instant,
+}
+
+/// Appareils présents et dernière fois qu'ils ont été vus.
+pub struct Tracker {
+    grace: Duration,
+    present: HashMap<DeviceKey, Present>,
+}
+
+impl Tracker {
+    pub fn new(grace: Duration) -> Self {
+        Self {
+            grace,
+            present: HashMap::new(),
+        }
+    }
+
+    pub fn set_grace(&mut self, grace: Duration) {
+        self.grace = grace;
+    }
+
+    /// Appareils présents, par IP croissante.
+    pub fn present(&self) -> Vec<&Sighting> {
+        let mut devices: Vec<_> = self.present.values().map(|p| &p.device).collect();
+        devices.sort_by_key(|device| device.ip);
+        devices
+    }
+
+    /// Premier relevé : les appareils déjà là deviennent présents, sans événement.
+    /// Renvoie le nombre d'appareils présents.
+    pub fn inventory(&mut self, sightings: &[Sighting], now: Instant) -> usize {
+        for sighting in sightings {
+            let _ = self.see_one(sighting, now);
+        }
+        self.present.len()
+    }
+
+    /// Relevé suivant : arrivées et changements d'IP, dans l'ordre des relevés.
+    pub fn see(&mut self, sightings: &[Sighting], now: Instant) -> Vec<Change> {
+        sightings
+            .iter()
+            .filter_map(|sighting| self.see_one(sighting, now))
+            .collect()
+    }
+
+    /// Départs des appareils absents depuis au moins le délai de grâce, par IP croissante.
+    /// À appeler après un passage complet seulement : après une mise en veille de
+    /// l'ordinateur, ce passage revoit d'abord les appareils toujours là.
+    pub fn expire(&mut self, now: Instant) -> Vec<Change> {
+        let grace = self.grace;
+        let gone: Vec<DeviceKey> = self
+            .present
+            .iter()
+            .filter(|(_, p)| now.saturating_duration_since(p.last_seen) >= grace)
+            .map(|(key, _)| *key)
+            .collect();
+        let mut changes: Vec<Change> = gone
+            .into_iter()
+            .filter_map(|key| self.present.remove(&key))
+            .map(|p| Change {
+                kind: ChangeKind::Left {
+                    absent_for: now.saturating_duration_since(p.last_seen),
+                },
+                device: p.device,
+            })
+            .collect();
+        changes.sort_by_key(|change| change.device.ip);
+        changes
+    }
+
+    fn see_one(&mut self, sighting: &Sighting, now: Instant) -> Option<Change> {
+        let key = match sighting.key() {
+            // Réponse à un ping sans MAC dans la table des voisins : l'appareil qui a cette IP.
+            DeviceKey::Ip(ip) => self.key_at(ip).unwrap_or(DeviceKey::Ip(ip)),
+            key => key,
+        };
+        // MAC apprise pour un appareil connu jusque-là par sa seule IP : le même appareil.
+        if !self.present.contains_key(&key)
+            && let Some(mut known) = self.present.remove(&DeviceKey::Ip(sighting.ip))
+        {
+            known.device.merge(sighting);
+            known.last_seen = now;
+            self.present.insert(key, known);
+            return None;
+        }
+        match self.present.get_mut(&key) {
+            Some(known) => {
+                let previous = known.device.ip;
+                known.device.merge(sighting);
+                known.last_seen = now;
+                (previous != sighting.ip).then(|| Change {
+                    kind: ChangeKind::IpChanged { previous },
+                    device: known.device.clone(),
+                })
+            }
+            None => {
+                self.present.insert(
+                    key,
+                    Present {
+                        device: sighting.clone(),
+                        last_seen: now,
+                    },
+                );
+                Some(Change {
+                    kind: ChangeKind::Arrived,
+                    device: sighting.clone(),
+                })
+            }
+        }
+    }
+
+    /// Appareil présent à cette IP, le plus récemment vu s'il y en a plusieurs.
+    fn key_at(&self, ip: Ipv4Addr) -> Option<DeviceKey> {
+        self.present
+            .iter()
+            .filter(|(_, p)| p.device.ip == ip)
+            .max_by_key(|(_, p)| p.last_seen)
+            .map(|(key, _)| *key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GRACE: Duration = Duration::from_secs(300);
+
+    fn device(last: u8, mac: Option<u8>) -> Sighting {
+        Sighting {
+            ip: Ipv4Addr::new(192, 168, 1, last),
+            mac: mac.map(|m| MacAddr::new([0x02, 0, 0, 0, 0, m])),
+            name: None,
+            vendor: None,
+        }
+    }
+
+    fn kinds(changes: &[Change]) -> Vec<(ChangeKind, Ipv4Addr)> {
+        changes
+            .iter()
+            .map(|change| (change.kind.clone(), change.device.ip))
+            .collect()
+    }
+
+    #[test]
+    fn first_pass_is_a_silent_inventory() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        let all = [device(1, Some(1)), device(20, Some(20))];
+        assert_eq!(tracker.inventory(&all, start), 2);
+        assert!(
+            tracker
+                .see(&all, start + Duration::from_secs(60))
+                .is_empty()
+        );
+        assert!(tracker.expire(start + Duration::from_secs(60)).is_empty());
+        assert_eq!(tracker.present().len(), 2);
+    }
+
+    #[test]
+    fn a_new_device_arrives_once() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        tracker.inventory(&[device(1, Some(1))], start);
+        let phone = device(30, Some(30));
+        let changes = tracker.see(&[device(1, Some(1)), phone.clone()], start);
+        assert_eq!(kinds(&changes), [(ChangeKind::Arrived, phone.ip)]);
+        assert!(tracker.see(&[phone], start).is_empty());
+    }
+
+    #[test]
+    fn sleeping_phone_does_not_leave_within_the_grace_delay() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        let phone = device(30, Some(30));
+        tracker.inventory(std::slice::from_ref(&phone), start);
+        // Veille : plus aucune réponse pendant 4 min 59 s, passage après passage.
+        for minute in 1..5 {
+            let now = start + Duration::from_secs(60 * minute);
+            assert!(tracker.see(&[], now).is_empty());
+            assert!(
+                tracker.expire(now).is_empty(),
+                "départ à tort à {minute} min"
+            );
+        }
+        assert!(
+            tracker
+                .expire(start + GRACE - Duration::from_secs(1))
+                .is_empty()
+        );
+        // Réveil : toujours là, aucune arrivée annoncée.
+        assert!(
+            tracker
+                .see(&[phone], start + Duration::from_secs(299))
+                .is_empty()
+        );
+        assert!(tracker.expire(start + Duration::from_secs(400)).is_empty());
+    }
+
+    #[test]
+    fn device_leaves_after_the_grace_delay_and_can_come_back() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        let laptop = device(40, Some(40));
+        tracker.inventory(std::slice::from_ref(&laptop), start);
+        let changes = tracker.expire(start + GRACE);
+        assert_eq!(
+            kinds(&changes),
+            [(ChangeKind::Left { absent_for: GRACE }, laptop.ip)]
+        );
+        assert!(tracker.present().is_empty());
+        assert!(tracker.expire(start + GRACE * 2).is_empty());
+        let back = tracker.see(std::slice::from_ref(&laptop), start + GRACE * 3);
+        assert_eq!(kinds(&back), [(ChangeKind::Arrived, laptop.ip)]);
+    }
+
+    #[test]
+    fn same_mac_on_a_new_ip_is_an_ip_change() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        tracker.inventory(&[device(50, Some(5))], start);
+        let moved = device(51, Some(5));
+        let changes = tracker.see(std::slice::from_ref(&moved), start);
+        assert_eq!(
+            kinds(&changes),
+            [(
+                ChangeKind::IpChanged {
+                    previous: Ipv4Addr::new(192, 168, 1, 50)
+                },
+                moved.ip
+            )]
+        );
+        assert_eq!(tracker.present()[0].ip, moved.ip);
+    }
+
+    #[test]
+    fn reply_without_mac_refreshes_the_device_at_that_ip() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        tracker.inventory(&[device(60, Some(6))], start);
+        assert!(
+            tracker
+                .see(&[device(60, None)], start + Duration::from_secs(200))
+                .is_empty()
+        );
+        assert!(tracker.expire(start + Duration::from_secs(400)).is_empty());
+        assert_eq!(tracker.present()[0].mac, device(60, Some(6)).mac);
+    }
+
+    #[test]
+    fn mac_learned_later_keeps_the_same_device() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        tracker.inventory(&[device(70, None)], start);
+        let mut named = device(70, Some(7));
+        named.name = Some("imprimante".into());
+        assert!(tracker.see(&[named], start).is_empty());
+        let present = tracker.present();
+        assert_eq!(present.len(), 1);
+        assert_eq!(present[0].name.as_deref(), Some("imprimante"));
+        // Le nom reste connu quand un relevé suivant n'en apporte pas.
+        assert!(tracker.see(&[device(70, Some(7))], start).is_empty());
+        assert_eq!(tracker.present()[0].name.as_deref(), Some("imprimante"));
+    }
+
+    #[test]
+    fn devices_without_mac_are_tracked_by_ip() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        tracker.inventory(&[], start);
+        let routed = device(80, None);
+        assert_eq!(
+            kinds(&tracker.see(std::slice::from_ref(&routed), start)),
+            [(ChangeKind::Arrived, routed.ip)]
+        );
+        assert_eq!(kinds(&tracker.expire(start + GRACE)).len(), 1);
+    }
+}

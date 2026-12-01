@@ -10,6 +10,7 @@ use thiserror::Error;
 use crate::scanner::{self, DEFAULT_TCP_PORTS, ScanConfig};
 use crate::services::{DEFAULT_SERVICE_PORTS, PREVIOUS_DEFAULT_SERVICE_PORTS};
 use crate::store::{self, StoreError};
+use crate::watch::{WatchError, WatchSettings};
 use crate::wol::DEFAULT_WOL_PORT;
 
 pub const TIMEOUT_RANGE_MS: (u64, u64) = (100, 10_000);
@@ -60,6 +61,8 @@ pub struct Settings {
     pub zoom_percent: u16,
     /// Dernière version dont l'utilisateur a vu les nouveautés.
     pub seen_version: Option<String>,
+    /// Surveillance des arrivées et départs.
+    pub watch: WatchSettings,
 }
 
 impl Default for Settings {
@@ -81,6 +84,7 @@ impl Default for Settings {
             recent_ranges: Vec::new(),
             zoom_percent: 100,
             seen_version: None,
+            watch: WatchSettings::default(),
         }
     }
 }
@@ -101,6 +105,8 @@ pub enum SettingsError {
     Broadcast(String),
     #[error("il faut au moins un port pour le repli TCP ou des pings ICMP")]
     NoProbe,
+    #[error(transparent)]
+    Watch(#[from] WatchError),
 }
 
 impl Settings {
@@ -140,6 +146,7 @@ impl Settings {
         if self.icmp_attempts == 0 && self.tcp_ports.is_empty() {
             return Err(SettingsError::NoProbe);
         }
+        self.watch.validate()?;
         Ok(())
     }
 
@@ -266,6 +273,27 @@ mod tests {
         let settings = Settings::load(&path).unwrap();
         assert_eq!(settings.timeout_ms, 300);
         assert_eq!(settings.concurrency, scanner::DEFAULT_CONCURRENCY);
+        assert_eq!(settings.watch, WatchSettings::default());
+    }
+
+    #[test]
+    fn watch_section_round_trips_and_is_validated() {
+        use crate::watch::WatchMode;
+        let dir = TempDir::new("watch");
+        let path = dir.0.join("settings.toml");
+        std::fs::write(&path, "[watch]\nmode = \"discreet\"\nsound = true\n").unwrap();
+        let mut settings = Settings::load(&path).unwrap();
+        assert_eq!(settings.watch.mode, WatchMode::Discreet);
+        assert!(settings.watch.sound && settings.watch.notify);
+        assert_eq!(settings.watch.grace_secs, 300);
+        settings.watch.grace_secs = 5;
+        assert_eq!(
+            settings.validate(),
+            Err(SettingsError::Watch(WatchError::Grace))
+        );
+        settings.watch.grace_secs = 900;
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).unwrap(), settings);
     }
 
     #[test]

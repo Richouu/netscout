@@ -28,4 +28,5 @@ pub mod settings;
 pub mod smb;
 pub mod store;
 pub mod tools;
+pub mod watch;
 pub mod wol;
