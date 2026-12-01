@@ -263,7 +263,7 @@ mod tests {
         let dir = TempDir::new("watch-lock");
         let paths = Paths::under(&dir.0);
         assert!(!is_running(&paths));
-        let first = WatchFiles::open(&paths).unwrap();
+        let first = open_when_free(&paths);
         assert!(is_running(&paths));
         assert!(matches!(
             WatchFiles::open(&paths),
@@ -299,7 +299,7 @@ mod tests {
         // Après le redémarrage qui suit la coupure, l'événement suivant n'est pas collé à la
         // ligne coupée.
         drop(files);
-        let mut files = WatchFiles::open(&paths).unwrap();
+        let mut files = open_when_free(&paths);
         let left = files.record(Event::Left {
             device: sighting(9, Some(9)),
             absent_secs: 300,
