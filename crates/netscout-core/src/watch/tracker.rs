@@ -110,7 +110,7 @@ impl Tracker {
     /// Premier relevé : les appareils déjà là deviennent présents, sans événement.
     /// Renvoie le nombre d'appareils présents.
     pub fn inventory(&mut self, sightings: &[Sighting], now: Instant) -> usize {
-        for sighting in sightings {
+        for sighting in self.settle(sightings) {
             let _ = self.see_one(sighting, now);
         }
         self.present.len()
@@ -118,10 +118,30 @@ impl Tracker {
 
     /// Relevé suivant : arrivées et changements d'IP, dans l'ordre des relevés.
     pub fn see(&mut self, sightings: &[Sighting], now: Instant) -> Vec<Change> {
-        sightings
-            .iter()
+        self.settle(sightings)
+            .into_iter()
             .filter_map(|sighting| self.see_one(sighting, now))
             .collect()
+    }
+
+    /// Une seule IP par MAC dans un relevé. Après un changement d'IP, l'ancienne reste un
+    /// moment confirmée dans la table des voisins : tant que l'IP connue figure parmi celles
+    /// vues, elle est gardée, sinon la première vue. Sans cela l'appareil oscillerait.
+    fn settle<'a>(&self, sightings: &'a [Sighting]) -> Vec<&'a Sighting> {
+        let mut kept: Vec<&Sighting> = Vec::with_capacity(sightings.len());
+        for sighting in sightings {
+            let Some(mac) = sighting.mac else {
+                kept.push(sighting);
+                continue;
+            };
+            let current = self.present.get(&DeviceKey::Mac(mac)).map(|p| p.device.ip);
+            match kept.iter().position(|other| other.mac == Some(mac)) {
+                None => kept.push(sighting),
+                Some(index) if current == Some(sighting.ip) => kept[index] = sighting,
+                Some(_) => {}
+            }
+        }
+        kept
     }
 
     /// Départs des appareils absents depuis au moins le délai de grâce, par IP croissante.
@@ -311,6 +331,26 @@ mod tests {
             )]
         );
         assert_eq!(tracker.present()[0].ip, moved.ip);
+    }
+
+    #[test]
+    fn stale_entry_of_the_old_ip_does_not_flap() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(GRACE);
+        tracker.inventory(&[device(50, Some(5))], start);
+        // L'ancienne IP reste un moment confirmée dans la table des voisins.
+        let both = [device(50, Some(5)), device(51, Some(5))];
+        assert!(tracker.see(&both, start).is_empty());
+        assert_eq!(tracker.present()[0].ip, device(50, None).ip);
+        let changes = tracker.see(&[device(51, Some(5))], start);
+        assert_eq!(changes.len(), 1);
+        assert!(tracker.see(&both, start).is_empty());
+        assert!(
+            tracker
+                .see(&[both[1].clone(), both[0].clone()], start)
+                .is_empty()
+        );
+        assert_eq!(tracker.present()[0].ip, device(51, None).ip);
     }
 
     #[test]

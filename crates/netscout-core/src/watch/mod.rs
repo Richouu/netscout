@@ -3,6 +3,7 @@
 pub mod files;
 pub mod notify;
 mod runner;
+pub mod system;
 mod tracker;
 
 pub use files::{WatchFiles, is_running, journal_file, read_journal};
@@ -16,6 +17,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::range::RangeError;
 use crate::scanner::ScanError;
 use crate::store::StoreError;
 
@@ -118,6 +120,15 @@ pub enum RunError {
     Store(#[from] StoreError),
     #[error(transparent)]
     Scan(#[from] ScanError),
+    #[error(transparent)]
+    Range(#[from] RangeError),
+    #[error("aucune interface active : indiquez la plage à surveiller")]
+    NoNetwork,
+    #[error(
+        "{0} adresses : la surveillance est limitée à {max} adresses (un réseau local en /20)",
+        max = system::MAX_WATCHED_ADDRESSES
+    )]
+    TooLarge(u64),
 }
 
 /// Une ligne du journal.
@@ -184,6 +195,27 @@ impl Event {
             ),
         }
     }
+}
+
+/// Durée saisie : « 30 », « 30s », « 5m », « 5 min », « 1h ». Sans unité : des secondes.
+pub fn parse_duration(text: &str) -> Result<Duration, String> {
+    let text = text.trim().to_lowercase();
+    let split = text
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(text.len());
+    let (number, unit) = text.split_at(split);
+    let invalid = || format!("« {text} » n'est pas une durée (exemples : 30s, 5m, 1h)");
+    let number: u64 = number.parse().map_err(|_| invalid())?;
+    let factor = match unit.trim() {
+        "" | "s" | "sec" => 1,
+        "m" | "min" => 60,
+        "h" => 3600,
+        _ => return Err(invalid()),
+    };
+    number
+        .checked_mul(factor)
+        .map(Duration::from_secs)
+        .ok_or_else(invalid)
 }
 
 /// Durée lisible : « 45 s », « 5 min », « 1 h 05 ».
@@ -353,6 +385,18 @@ mod tests {
         assert_eq!(format_duration(Duration::from_secs(45)), "45 s");
         assert_eq!(format_duration(Duration::from_secs(90)), "1 min 30 s");
         assert_eq!(format_duration(Duration::from_secs(3900)), "1 h 05");
+    }
+
+    #[test]
+    fn durations_parse_with_units() {
+        assert_eq!(parse_duration("30"), Ok(Duration::from_secs(30)));
+        assert_eq!(parse_duration("30s"), Ok(Duration::from_secs(30)));
+        assert_eq!(parse_duration(" 5 min"), Ok(Duration::from_secs(300)));
+        assert_eq!(parse_duration("2M"), Ok(Duration::from_secs(120)));
+        assert_eq!(parse_duration("1h"), Ok(Duration::from_secs(3600)));
+        assert!(parse_duration("5 jours").is_err());
+        assert!(parse_duration("m").is_err());
+        assert!(parse_duration("99999999999999999999h").is_err());
     }
 
     #[test]

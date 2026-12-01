@@ -1,7 +1,7 @@
 //! Boucle de surveillance : un passage complet à chaque intervalle et, entre deux, la table
 //! des voisins relue sans émettre de paquet.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -13,8 +13,9 @@ use super::notify::{self, Notifier};
 use super::{Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles};
 use super::{NEIGHBOR_POLL, WatchSettings};
 use crate::arp::LinkSweeper;
-use crate::host::HostStatus;
+use crate::host::{Detection, HostStatus};
 use crate::inspect::{InspectContext, Inspector};
+use crate::mac::MacAddr;
 use crate::neighbor::{NeighborSource, NeighborState};
 use crate::oui::OuiDb;
 use crate::probe::Prober;
@@ -160,10 +161,22 @@ where
     if summary?.cancelled {
         return Ok(None);
     }
+    // Une MAC qui a répondu aux sondes à une IP n'est plus à l'ancienne, même si la table
+    // des voisins l'y croit encore (« ARP seul »).
+    let answered: HashSet<MacAddr> = hosts
+        .values()
+        .filter(|host| host.status == HostStatus::Online)
+        .filter(|host| host.detection != Some(Detection::Neighbor))
+        .filter_map(|host| host.mac)
+        .collect();
     Ok(Some(
         hosts
             .into_values()
             .filter(|host| host.status == HostStatus::Online)
+            .filter(|host| {
+                host.detection != Some(Detection::Neighbor)
+                    || !host.mac.is_some_and(|mac| answered.contains(&mac))
+            })
             .map(|host| Sighting {
                 ip: host.ip,
                 mac: host.mac,
@@ -337,7 +350,10 @@ mod tests {
     /// Réseau simulé : les appareils branchés répondent au ping et figurent, confirmés, dans
     /// la table des voisins.
     #[derive(Clone, Default)]
-    struct Lan(Arc<Mutex<HashMap<Ipv4Addr, MacAddr>>>);
+    struct Lan(
+        Arc<Mutex<HashMap<Ipv4Addr, MacAddr>>>,
+        Arc<Mutex<HashMap<Ipv4Addr, MacAddr>>>,
+    );
 
     impl Lan {
         fn plug(&self, last: u8, mac_last: u8) {
@@ -346,6 +362,13 @@ mod tests {
 
         fn unplug(&self, last: u8) {
             self.0.lock().unwrap().remove(&ip(last));
+            self.1.lock().unwrap().remove(&ip(last));
+        }
+
+        /// Entrée restée confirmée dans la table des voisins, sans appareil derrière : ce
+        /// que laisse un appareil qui vient de changer d'IP.
+        fn ghost(&self, last: u8, mac_last: u8) {
+            self.1.lock().unwrap().insert(ip(last), mac(mac_last));
         }
     }
 
@@ -360,12 +383,11 @@ mod tests {
 
     impl NeighborSource for Lan {
         async fn snapshot(&self) -> Result<Vec<Neighbor>, NeighborError> {
-            Ok(self
-                .0
-                .lock()
-                .unwrap()
-                .iter()
-                .map(|(&ip, &mac)| Neighbor {
+            let mut table = self.1.lock().unwrap().clone();
+            table.extend(self.0.lock().unwrap().iter());
+            Ok(table
+                .into_iter()
+                .map(|(ip, mac)| Neighbor {
                     ip,
                     mac,
                     state: NeighborState::Reachable,
@@ -493,8 +515,9 @@ mod tests {
             "départ après {waited:?}"
         );
 
-        // Même MAC, autre IP.
+        // Même MAC, autre IP ; l'ancienne reste confirmée un moment dans la table.
         lan.unplug(1);
+        lan.ghost(1, 1);
         lan.plug(4, 1);
         events.push(next_event(&mut updates).await);
         assert_eq!(

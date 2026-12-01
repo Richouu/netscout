@@ -1,5 +1,7 @@
 //! Scanner réseau NetScout en ligne de commande.
 
+mod watch;
+
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Write};
 use std::net::Ipv4Addr;
@@ -8,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 use netscout_core::arp;
 use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::iface::{self, NetInterface};
@@ -28,8 +30,15 @@ use tracing_subscriber::EnvFilter;
 const EXIT_INTERRUPTED: u8 = 130;
 
 #[derive(Parser)]
-#[command(version, about = "Scanne un réseau local sans privilège root")]
+#[command(
+    version,
+    about = "Scanne un réseau local sans privilège root",
+    args_conflicts_with_subcommands = true
+)]
 struct Args {
+    #[command(subcommand)]
+    command: Option<Command>,
+
     /// Plages à scanner : 192.168.1.0/24, 192.168.1.1-254, IP isolées, séparées par des virgules.
     /// Par défaut : le réseau de l'interface active.
     ranges: Vec<String>,
@@ -87,6 +96,12 @@ struct Args {
     interfaces: bool,
 }
 
+#[derive(Subcommand)]
+enum Command {
+    /// Surveille le réseau : arrivées, départs et changements d'IP des appareils
+    Watch(watch::WatchArgs),
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
     match run().await {
@@ -107,6 +122,9 @@ async fn run() -> Result<ExitCode> {
         .init();
 
     let args = Args::parse();
+    if let Some(Command::Watch(watch)) = args.command {
+        return watch::run(watch).await;
+    }
     let interfaces = iface::list_interfaces();
     if args.interfaces {
         print_interfaces(&interfaces, args.json)?;
@@ -358,6 +376,27 @@ fn print_interfaces(interfaces: &[NetInterface], json: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn watch_is_a_subcommand_and_ranges_still_scan() {
+        let args = Args::try_parse_from(["netscout-cli", "watch", "--mode", "rapide"]).unwrap();
+        assert!(matches!(args.command, Some(Command::Watch(_))));
+        let args = Args::try_parse_from(["netscout-cli", "192.168.1.0/24", "--json"]).unwrap();
+        assert!(args.command.is_none());
+        assert_eq!(args.ranges, ["192.168.1.0/24"]);
+        assert!(Args::try_parse_from(["netscout-cli", "watch", "--mode", "turbo"]).is_err());
+        assert!(
+            Args::try_parse_from([
+                "netscout-cli",
+                "watch",
+                "--mode",
+                "rapide",
+                "--interval",
+                "30s"
+            ])
+            .is_err()
+        );
+    }
 
     #[test]
     fn fit_truncates_long_names() {
