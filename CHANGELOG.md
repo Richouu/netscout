@@ -3,6 +3,13 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement.
 
+## 0.5.0 — 1er décembre 2026
+
+- Appareils instables : la surveillance repère les micro-coupures, quand un appareil présent ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes. Au-delà de 3 en 10 minutes (réglable), un événement « instable » est écrit dans le journal et notifié. Un téléphone en veille ou qui ignore des pings n'est pas signalé.
+- Sonde de suivi des appareils présents toutes les 10 secondes (réglable de 5 à 60) ; la fenêtre indique le trafic qu'elle représente. Décocher la détection la coupe.
+- Diagnostic d'un appareil (clic droit, panneau de détails ou Outils › Diagnostic d'un appareil…) : une sonde toutes les 0,5 à 10 secondes, graphique de latence et de pertes, disponibilité, latence minimale, moyenne et maximale, liste des coupures avec leur heure, leur durée et les sondes perdues, export CSV.
+- Ligne de commande : netscout-cli monitor <ip> pour le même diagnostic, avec un bilan des coupures ; netscout-cli watch accepte --unstable, --unstable-window, --followup et --no-instability.
+
 ## 0.4.0 — 1er décembre 2026
 
 - Surveillance du réseau (Scan › Surveillance du réseau…) : NetScout repasse régulièrement sur le réseau et note dans un journal chaque appareil qui arrive, qui part ou qui change d'adresse IP.

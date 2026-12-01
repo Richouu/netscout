@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.5.0" date="2026-12-01">
+      <description>
+        <p>Unstable devices: the network watch reports devices with short outages. Device diagnosis: latency and loss chart, outages, availability, CSV export.</p>
+        <p xml:lang="fr">Appareils instables : la surveillance signale les appareils qui font des micro-coupures. Diagnostic d'un appareil : graphique de latence et de pertes, coupures, disponibilité, export CSV.</p>
+      </description>
+    </release>
     <release version="0.4.0" date="2026-12-01">
       <description>
         <p>Network watch: arrivals, departures and IP changes of devices, desktop notifications, optional background task.</p>

@@ -3,7 +3,7 @@
 # Les crates sont embarquées (archive vendor) : la construction se fait hors ligne.
 
 Name:           netscout
-Version:        0.4.0
+Version:        0.5.0
 Release:        1%{?dist}
 Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
 Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
@@ -100,6 +100,10 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
+* Tue Dec 01 2026 NetScout <netscout@localhost> - 0.5.0-1
+- Appareils instables : micro-coupures repérées par la surveillance
+- Diagnostic d'un appareil (fenêtre et netscout-cli monitor)
+
 * Tue Dec 01 2026 NetScout <netscout@localhost> - 0.4.0-1
 - Surveillance du réseau : arrivées, départs et changements d'IP, notifications
 - netscout-cli watch, tâche de fond (service systemd de l'utilisateur)
