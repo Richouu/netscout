@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::Write;
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
@@ -89,9 +89,22 @@ impl Journal {
         line.push('\n');
         OpenOptions::new()
             .create(true)
+            .read(true)
             .append(true)
             .open(&self.path)
-            .and_then(|mut file| file.write_all(line.as_bytes()))
+            .and_then(|mut file| {
+                // Une écriture coupée a laissé une ligne sans fin : sans ce retour à la ligne,
+                // l'événement suivant lui serait collé et se perdrait avec elle.
+                if file.seek(SeekFrom::End(0))? > 0 {
+                    let mut last = [0u8];
+                    file.seek(SeekFrom::End(-1))?;
+                    file.read_exact(&mut last)?;
+                    if last[0] != b'\n' {
+                        line.insert(0, '\n');
+                    }
+                }
+                file.write_all(line.as_bytes())
+            })
             .map_err(|error| StoreError::io(&self.path, error))?;
         self.lines += 1;
         if self.lines > JOURNAL_MAX_ENTRIES + JOURNAL_SLACK {
@@ -287,6 +300,14 @@ mod tests {
         let entries = read_journal(&journal_file(&paths)).unwrap();
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[1], arrived);
+        // L'événement suivant n'est pas collé à la ligne coupée.
+        let left = files.record(Event::Left {
+            device: sighting(9, Some(9)),
+            absent_secs: 300,
+        });
+        let entries = read_journal(&journal_file(&paths)).unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[2], left);
         assert!(
             read_journal(&dir.0.join("absent.jsonl"))
                 .unwrap()
