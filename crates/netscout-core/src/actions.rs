@@ -647,7 +647,17 @@ mod tests {
 
     #[tokio::test]
     async fn spawn_reports_missing_program() {
-        let launch = Launch::new(Path::new("/bin/true"), vec![]);
+        // Un programme présent sur chaque système : /bin/true n'existe pas sous Windows.
+        let present = if cfg!(windows) {
+            std::path::PathBuf::from(
+                std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()),
+            )
+            .join("System32")
+            .join("whoami.exe")
+        } else {
+            std::path::PathBuf::from("/bin/true")
+        };
+        let launch = Launch::new(&present, vec![]);
         assert!(launch.spawn().is_ok());
         let missing = Launch::new(Path::new("/nonexistent/prog"), vec![]);
         assert!(matches!(missing.spawn(), Err(ActionError::Spawn { .. })));
