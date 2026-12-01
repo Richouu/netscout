@@ -1,5 +1,6 @@
 //! Surveillance du réseau : arrivées, départs et changements d'IP des appareils.
 
+pub mod background;
 pub mod files;
 pub mod notify;
 mod runner;

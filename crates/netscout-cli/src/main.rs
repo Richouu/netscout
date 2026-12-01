@@ -385,6 +385,8 @@ mod tests {
         assert!(args.command.is_none());
         assert_eq!(args.ranges, ["192.168.1.0/24"]);
         assert!(Args::try_parse_from(["netscout-cli", "watch", "--mode", "turbo"]).is_err());
+        assert!(Args::try_parse_from(["netscout-cli", "watch", "--background", "on"]).is_ok());
+        assert!(Args::try_parse_from(["netscout-cli", "watch", "--background", "jamais"]).is_err());
         assert!(
             Args::try_parse_from([
                 "netscout-cli",

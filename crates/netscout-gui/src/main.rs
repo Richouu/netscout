@@ -1,8 +1,15 @@
 // Sous Windows, une application graphique sans fenêtre de console.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-use anyhow::Result;
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use netscout_core::store::Paths;
+use netscout_core::watch::background::{Background, WINDOWS_ARG};
+use netscout_core::watch::system::run_service;
 use netscout_gui::app::App;
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
 fn main() -> Result<()> {
@@ -14,5 +21,34 @@ fn main() -> Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
+    if std::env::args().any(|arg| arg == WINDOWS_ARG) {
+        return watch_in_background();
+    }
     App::new()?.run()
+}
+
+/// Surveillance sans fenêtre, lancée à l'ouverture de session sous Windows. S'arrête dans
+/// les 5 s quand la tâche de fond est désactivée (valeur Run retirée).
+fn watch_in_background() -> Result<()> {
+    let paths = Paths::detect().context("dossier des données de NetScout introuvable")?;
+    tokio::runtime::Runtime::new()?.block_on(async move {
+        let cancel = CancellationToken::new();
+        tokio::spawn({
+            let cancel = cancel.clone();
+            async move {
+                let mut ticks = tokio::time::interval(Duration::from_secs(5));
+                loop {
+                    ticks.tick().await;
+                    if !Background::new().is_ok_and(|tasks| tasks.is_enabled()) {
+                        cancel.cancel();
+                        return;
+                    }
+                }
+            }
+        });
+        let (updates, mut received) = mpsc::channel(64);
+        tokio::spawn(async move { while received.recv().await.is_some() {} });
+        run_service(paths, updates, cancel).await?;
+        Ok(())
+    })
 }

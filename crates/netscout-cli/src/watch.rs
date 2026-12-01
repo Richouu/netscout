@@ -4,12 +4,13 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use clap::Args;
+use clap::{Args, ValueEnum};
 use netscout_core::history;
 use netscout_core::settings::Settings;
 use netscout_core::store::Paths;
+use netscout_core::watch::background::{self, Background};
 use netscout_core::watch::notify::{DesktopNotifier, Notice, Notifier};
-use netscout_core::watch::system::{SystemWatch, run_system};
+use netscout_core::watch::system::{SystemWatch, run_service, run_system};
 use netscout_core::watch::{
     self, JournalEntry, WatchMode, WatchSettings, WatchUpdate, format_duration, parse_duration,
 };
@@ -62,6 +63,23 @@ pub struct WatchArgs {
     /// Envoie une notification d'essai, puis quitte
     #[arg(long, conflicts_with = "journal")]
     test_notification: bool,
+
+    /// Surveillance fenêtre fermée : on (maintenant et à chaque ouverture de session),
+    /// off (l'arrête et la retire) ou status
+    #[arg(long, value_enum, conflicts_with_all = ["journal", "test_notification"])]
+    background: Option<BackgroundAction>,
+
+    /// Surveillance de la tâche de fond : réglages enregistrés, attend son tour si NetScout
+    /// surveille déjà (lancée par l'unité systemd)
+    #[arg(long, hide = true)]
+    service: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum BackgroundAction {
+    On,
+    Off,
+    Status,
 }
 
 impl WatchArgs {
@@ -89,6 +107,17 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
     let paths = Paths::detect().context("dossier des données de NetScout introuvable")?;
     if args.journal {
         print_journal(&paths, args.json)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if let Some(action) = args.background {
+        manage_background(action, &paths)?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    if args.service {
+        let (updates_tx, updates) = mpsc::channel(64);
+        let printer = tokio::spawn(print_updates(updates, args.json));
+        run_service(paths, updates_tx, ctrl_c_token()).await?;
+        printer.await.context("arrêt anormal de l'affichage")??;
         return Ok(ExitCode::SUCCESS);
     }
     let mut settings = Settings::load(&paths.settings_file())?;
@@ -120,16 +149,7 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
             ""
         },
     );
-    let cancel = CancellationToken::new();
-    tokio::spawn({
-        let cancel = cancel.clone();
-        async move {
-            if tokio::signal::ctrl_c().await.is_ok() {
-                cancel.cancel();
-            }
-        }
-    });
-    let (updates_tx, mut updates) = mpsc::channel(64);
+    let (updates_tx, updates) = mpsc::channel(64);
     let watch = tokio::spawn(run_system(
         SystemWatch {
             paths,
@@ -138,13 +158,48 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
             follow_settings: !overridden,
         },
         updates_tx,
-        cancel,
+        ctrl_c_token(),
     ));
+    print_updates(updates, args.json).await?;
+    watch.await.context("arrêt anormal de la surveillance")??;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Annulé au premier Ctrl+C, ou à l'arrêt demandé par systemd (SIGTERM) : la surveillance
+/// note alors son arrêt dans le journal.
+fn ctrl_c_token() -> CancellationToken {
+    let cancel = CancellationToken::new();
+    tokio::spawn({
+        let cancel = cancel.clone();
+        async move {
+            #[cfg(unix)]
+            {
+                use tokio::signal::unix::{SignalKind, signal};
+                if let Ok(mut terminate) = signal(SignalKind::terminate()) {
+                    tokio::select! {
+                        _ = tokio::signal::ctrl_c() => {}
+                        _ = terminate.recv() => {}
+                    }
+                    cancel.cancel();
+                    return;
+                }
+            }
+            if tokio::signal::ctrl_c().await.is_ok() {
+                cancel.cancel();
+            }
+        }
+    });
+    cancel
+}
+
+/// Affiche les événements jusqu'à la fin de la surveillance ; la liste des appareils
+/// présents une seule fois, après l'inventaire.
+async fn print_updates(mut updates: mpsc::Receiver<WatchUpdate>, json: bool) -> Result<()> {
     let mut inventory_shown = false;
     while let Some(update) = updates.recv().await {
         match update {
-            WatchUpdate::Entry(entry) => print_entry(&entry, args.json)?,
-            WatchUpdate::Present(devices) if !args.json && !inventory_shown => {
+            WatchUpdate::Entry(entry) => print_entry(&entry, json)?,
+            WatchUpdate::Present(devices) if !json && !inventory_shown => {
                 for device in devices {
                     println!("    présent : {}", device.label());
                 }
@@ -153,8 +208,42 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
             WatchUpdate::Present(_) => {}
         }
     }
-    watch.await.context("arrêt anormal de la surveillance")??;
-    Ok(ExitCode::SUCCESS)
+    Ok(())
+}
+
+fn manage_background(action: BackgroundAction, paths: &Paths) -> Result<()> {
+    let tasks = Background::new()?;
+    match action {
+        BackgroundAction::On => {
+            let exe = std::env::current_exe().context("chemin de netscout-cli introuvable")?;
+            let program = background::program_beside(&exe)
+                .context("programme de surveillance introuvable à côté de netscout-cli")?;
+            tasks.enable(&program)?;
+            println!(
+                "Surveillance en tâche de fond activée : elle démarre maintenant et à chaque \
+                 ouverture de session ({}).",
+                program.display()
+            );
+        }
+        BackgroundAction::Off => {
+            tasks.disable()?;
+            println!("Surveillance en tâche de fond désactivée et retirée.");
+        }
+        BackgroundAction::Status => {
+            let state = if tasks.is_enabled() {
+                "activée"
+            } else {
+                "désactivée"
+            };
+            let running = if watch::is_running(paths) {
+                "oui"
+            } else {
+                "non"
+            };
+            println!("Tâche de fond : {state}\nSurveillance en cours : {running}");
+        }
+    }
+    Ok(())
 }
 
 fn print_entry(entry: &JournalEntry, json: bool) -> Result<()> {

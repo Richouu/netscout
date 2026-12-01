@@ -56,6 +56,37 @@ foreach ($exe in Get-ChildItem "$Work\bin\tests\*.exe" | Sort-Object Name) {
 $version = & $Cli --version 2>&1
 Check 'netscout-cli --version' ($LASTEXITCODE -eq 0) "$version"
 
+# --- Surveillance -----------------------------------------------------------------------
+$out = & $Cli watch --test-notification 2>&1
+Check 'notification d''essai' ($LASTEXITCODE -eq 0) "$out"
+
+# Tâche de fond : valeur Run de HKCU, netscout.exe lancé sans fenêtre, puis retrait. La VM
+# n'a pas de réseau : la surveillance attend une interface, sans s'arrêter.
+$RunKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+# Garde-fou : si la commande ne rend pas la main (tube hérité par netscout.exe), tout est
+# arrêté au bout de 2 minutes et la vérification échoue, au lieu de bloquer la VM.
+$guard = Start-Job { Start-Sleep -Seconds 120; Stop-Process -Name netscout, netscout-cli -Force -ErrorAction SilentlyContinue }
+$started = Get-Date
+$out = & $Cli watch --background on 2>&1
+Check 'la commande rend la main' (((Get-Date) - $started).TotalSeconds -lt 60) "$([int]((Get-Date) - $started).TotalSeconds) s"
+Stop-Job $guard; Remove-Job $guard
+Check 'tâche de fond activée' ($LASTEXITCODE -eq 0) "$out"
+$value = (Get-ItemProperty -Path $RunKey -Name 'NetScout surveillance' -ErrorAction SilentlyContinue).'NetScout surveillance'
+Check 'valeur Run écrite' ($value -eq ('"' + "$Work\bin\netscout.exe" + '" --watch-background')) "$value"
+Start-Sleep -Seconds 5
+$proc = Get-Process -Name netscout -ErrorAction SilentlyContinue
+Check 'netscout.exe tourne en tâche de fond' ($null -ne $proc) "$(@($proc).Count) processus"
+$out = & $Cli watch --background status 2>&1
+Check 'état de la tâche de fond' (($out -join ' ') -match 'activée') "$($out -join ' / ')"
+$out = & $Cli watch --background off 2>&1
+Check 'tâche de fond désactivée' ($LASTEXITCODE -eq 0) "$out"
+$value = (Get-ItemProperty -Path $RunKey -Name 'NetScout surveillance' -ErrorAction SilentlyContinue).'NetScout surveillance'
+Check 'valeur Run retirée' ($null -eq $value) "$value"
+Start-Sleep -Seconds 12
+$proc = Get-Process -Name netscout -ErrorAction SilentlyContinue
+Check 'netscout.exe arrêté après la désactivation' ($null -eq $proc) "$(@($proc).Count) processus"
+if ($proc) { $proc | Stop-Process -Force }
+
 Log ''
 Log "Échecs : $script:Failures"
 Set-Content (Join-Path $Results 'DONE') $(if ($script:Failures -eq 0) { 'ok' } else { 'echec' })

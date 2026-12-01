@@ -2,6 +2,7 @@
 //! fenêtre et à la tâche de fond.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -18,6 +19,10 @@ use crate::range::TargetSet;
 use crate::scanner::ScanConfig;
 use crate::settings::Settings;
 use crate::store::Paths;
+
+/// Attente de la tâche de fond avant de réessayer, quand la fenêtre surveille déjà ou
+/// qu'aucune interface n'est encore active (Wi-Fi pas connecté à l'ouverture de session).
+pub const SERVICE_RETRY: Duration = Duration::from_secs(30);
 
 /// Adresses surveillées au plus : la surveillance est faite pour le réseau local, et chaque
 /// passage sonde toute la plage.
@@ -85,6 +90,37 @@ pub async fn run_system(
         settings_file: watch.follow_settings.then(|| watch.paths.settings_file()),
     };
     super::run(setup, sources, files, updates, cancel).await
+}
+
+/// Surveillance de la tâche de fond : réglages enregistrés, suivis à chaque passage. Attend
+/// son tour au lieu d'abandonner si une autre surveillance tourne ou si le réseau manque.
+pub async fn run_service(
+    paths: Paths,
+    updates: mpsc::Sender<WatchUpdate>,
+    cancel: CancellationToken,
+) -> Result<(), RunError> {
+    loop {
+        let settings = Settings::load(&paths.settings_file()).unwrap_or_else(|error| {
+            tracing::warn!(%error, "réglages illisibles : valeurs par défaut");
+            Settings::default()
+        });
+        let watch = SystemWatch {
+            paths: paths.clone(),
+            ranges: None,
+            settings,
+            follow_settings: true,
+        };
+        match run_system(watch, updates.clone(), cancel.clone()).await {
+            Err(error @ (RunError::AlreadyRunning | RunError::NoNetwork)) => {
+                tracing::info!(%error, "nouvel essai dans {} s", SERVICE_RETRY.as_secs());
+                tokio::select! {
+                    () = cancel.cancelled() => return Ok(()),
+                    () = tokio::time::sleep(SERVICE_RETRY) => {}
+                }
+            }
+            other => return other,
+        }
+    }
 }
 
 #[cfg(test)]
