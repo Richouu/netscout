@@ -8,8 +8,10 @@ import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
 import { AboutDialog, ChangelogDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
+import { WatchDialog } from "watch.slint";
+import { WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 
-export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn }
+export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
 
 /// Bandeau d'erreur ou de confirmation sous la barre d'en-tête.
 component Banner inherits Rectangle {
@@ -90,6 +92,15 @@ export component AppWindow inherits Window {
     in property <bool> repaint-tick;
     in-out property <bool> changelog-open: false;
     in-out property <bool> about-open: false;
+    in property <bool> watch-open: false;
+    in-out property <WatchForm> watch-form;
+    in property <WatchStatus> watch-status: WatchStatus.stopped;
+    in property <int> watch-present;
+    in property <[WatchEntry]> watch-entries;
+    in property <string> watch-error;
+    in property <string> watch-info;
+    in property <bool> watch-busy;
+    in property <bool> watch-background-active;
     in property <[ReleaseNotes]> releases;
     in property <string> version;
     in property <string> data-location;
@@ -157,6 +168,12 @@ export component AppWindow inherits Window {
     callback show-settings();
     callback close-settings();
     callback save-settings();
+    callback show-watch();
+    callback close-watch();
+    callback start-watch();
+    callback stop-watch();
+    callback save-watch();
+    callback test-notification();
     /// Remplit la plage et lance le scan (scans récents, historique).
     callback rescan(string);
     callback clear-recent();
@@ -275,6 +292,12 @@ export component AppWindow inherits Window {
                 }
             }
             MenuSeparator { }
+            MenuItem {
+                title: @tr("Surveillance du réseau…");
+                activated => {
+                    root.show-watch();
+                }
+            }
             MenuItem {
                 title: @tr("Historique des scans…");
                 shortcut: @keys(Control + H);
@@ -1072,6 +1095,32 @@ export component AppWindow inherits Window {
         }
         save => {
             root.save-settings();
+        }
+    }
+
+    if root.watch-open: WatchDialog {
+        form <=> root.watch-form;
+        status: root.watch-status;
+        present: root.watch-present;
+        entries: root.watch-entries;
+        error: root.watch-error;
+        info: root.watch-info;
+        busy: root.watch-busy;
+        background-active: root.watch-background-active;
+        start => {
+            root.start-watch();
+        }
+        stop => {
+            root.stop-watch();
+        }
+        save => {
+            root.save-watch();
+        }
+        test-notification => {
+            root.test-notification();
+        }
+        close => {
+            root.close-watch();
         }
     }
 

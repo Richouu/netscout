@@ -4,7 +4,7 @@ import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-w
 import { HistoryEntry, ReleaseNotes, SettingsForm, Theme } from "types.slint";
 
 /// Fond assombri et carte centrée ; un clic hors de la carte ferme le dialogue.
-component Overlay inherits Rectangle {
+export component Overlay inherits Rectangle {
     in property <length> card-width: 560px;
     in property <length> card-height: 480px;
     in property <string> title;

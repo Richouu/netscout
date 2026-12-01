@@ -1,0 +1,376 @@
+// Surveillance du réseau : modes expliqués, délai avant « déconnecté », notifications,
+// tâche de fond et journal des arrivées et départs.
+
+import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { Theme, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
+import { Overlay } from "dialogs.slint";
+
+/// Choix exclusif : un rond, un titre et son explication.
+component Choice inherits Rectangle {
+    in property <bool> selected;
+    in property <string> title;
+    in property <string> explanation;
+
+    callback clicked();
+
+    border-radius: 6px;
+    background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 10px;
+
+        VerticalLayout {
+            alignment: start;
+            padding-top: 2px;
+
+            Rectangle {
+                width: 16px;
+                height: 16px;
+                border-radius: 8px;
+                border-width: 2px;
+                border-color: root.selected ? Theme.accent : Theme.muted;
+
+                if root.selected: Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 4px;
+                    background: Theme.accent;
+                }
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+
+            Text {
+                color: Palette.foreground;
+                font-weight: 600;
+                text: root.title;
+            }
+
+            Text {
+                color: Theme.muted;
+                wrap: word-wrap;
+                text: root.explanation;
+            }
+        }
+    }
+}
+
+component Section inherits Text {
+    color: Palette.foreground;
+    font-weight: 600;
+}
+
+component Note inherits Text {
+    color: Theme.muted;
+    wrap: word-wrap;
+}
+
+component NumberField inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <string> value;
+
+    spacing: 12px;
+
+    Text {
+        color: Palette.foreground;
+        vertical-alignment: center;
+        text: root.label;
+    }
+
+    LineEdit {
+        width: 90px;
+        input-type: number;
+        text <=> root.value;
+    }
+
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+}
+
+export component WatchDialog inherits Overlay {
+    in-out property <WatchForm> form;
+    in property <WatchStatus> status;
+    in property <int> present;
+    in property <[WatchEntry]> entries;
+    in property <string> error;
+    in property <string> info;
+    /// Activation ou retrait de la tâche de fond en cours.
+    in property <bool> busy;
+    /// Tâche de fond réellement installée (unité systemd ou valeur Run).
+    in property <bool> background-active;
+
+    callback start();
+    callback stop();
+    callback save();
+    callback test-notification();
+
+    title: @tr("Surveillance du réseau");
+    card-width: min(980px, self.width - 40px);
+    card-height: min(820px, self.height - 40px);
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Rectangle {
+            width: 12px;
+            height: 12px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 6px;
+            background: root.status == WatchStatus.stopped ? Theme.offline : Theme.online;
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            color: Palette.foreground;
+            wrap: word-wrap;
+            text: root.status == WatchStatus.running ? @tr("Surveillance en cours dans cette fenêtre : {0} appareils présents. Elle s'arrête quand NetScout se ferme, sauf si la tâche de fond est activée.", root.present) : root.status == WatchStatus.elsewhere ? @tr("Une surveillance tourne déjà (tâche de fond, commande netscout-cli watch ou autre fenêtre) : son journal s'affiche ici et se met à jour tout seul.") : @tr("Surveillance arrêtée. Elle surveille le réseau de l'interface active.");
+        }
+
+        if root.status != WatchStatus.running: Button {
+            primary: true;
+            text: @tr("Démarrer");
+            enabled: root.status == WatchStatus.stopped;
+            clicked => {
+                root.start();
+            }
+        }
+
+        if root.status == WatchStatus.running: Button {
+            text: @tr("Arrêter");
+            clicked => {
+                root.stop();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        vertical-stretch: 1;
+        spacing: 16px;
+
+        ScrollView {
+            width: 46%;
+
+            VerticalLayout {
+                spacing: 8px;
+                padding-right: 12px;
+
+                Section {
+                    text: @tr("Fréquence des passages");
+                }
+
+                Choice {
+                    selected: root.form.mode == 0;
+                    title: @tr("Rapide : toutes les 10 secondes");
+                    explanation: @tr("Les arrivées apparaissent presque tout de suite. Un peu plus de trafic : 254 petits paquets toutes les 10 secondes sur un réseau domestique.");
+                    clicked => {
+                        root.form.mode = 0;
+                    }
+                }
+
+                Choice {
+                    selected: root.form.mode == 1;
+                    title: @tr("Normal : toutes les minutes (conseillé)");
+                    explanation: @tr("Bon équilibre pour un usage courant.");
+                    clicked => {
+                        root.form.mode = 1;
+                    }
+                }
+
+                Choice {
+                    selected: root.form.mode == 2;
+                    title: @tr("Discret : toutes les 5 minutes");
+                    explanation: @tr("Très peu de trafic. Une arrivée peut mettre jusqu'à 5 minutes à s'afficher.");
+                    clicked => {
+                        root.form.mode = 2;
+                    }
+                }
+
+                Choice {
+                    selected: root.form.mode == 3;
+                    title: @tr("Personnalisé");
+                    explanation: @tr("L'intervalle de votre choix, de 5 secondes à 1 heure.");
+                    clicked => {
+                        root.form.mode = 3;
+                    }
+                }
+
+                if root.form.mode == 3: NumberField {
+                    label: @tr("Un passage toutes les (secondes)");
+                    value <=> root.form.custom-interval;
+                }
+
+                Note {
+                    text: @tr("Entre deux passages, NetScout relit aussi la table des voisins du système toutes les 5 secondes, sans rien envoyer sur le réseau.");
+                }
+
+                Section {
+                    text: @tr("Délai avant « déconnecté »");
+                }
+
+                NumberField {
+                    label: @tr("Absent depuis (minutes)");
+                    value <=> root.form.grace-minutes;
+                }
+
+                Note {
+                    text: @tr("Un téléphone en veille ne répond plus pendant quelques minutes sans avoir quitté le réseau : un délai trop court le ferait apparaître parti puis revenu. 5 minutes par défaut, et jamais moins de deux passages.");
+                }
+
+            }
+        }
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 8px;
+
+            Section {
+                text: @tr("Notifications");
+            }
+
+            Note {
+                text: @tr("Chaque arrivée, départ ou changement d'adresse est toujours noté dans le journal.");
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+                alignment: LayoutAlignment.start;
+
+                CheckBox {
+                    text: @tr("Notification du bureau");
+                    checked <=> root.form.notify;
+                }
+
+                CheckBox {
+                    text: @tr("Son d'alerte");
+                    enabled: root.form.notify;
+                    checked <=> root.form.sound;
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 16px;
+
+                CheckBox {
+                    horizontal-stretch: 1;
+                    text: @tr("Seulement pour les appareils jamais vus");
+                    enabled: root.form.notify;
+                    checked <=> root.form.unknown-only;
+                }
+
+                Button {
+                    text: @tr("Essayer la notification");
+                    clicked => {
+                        root.test-notification();
+                    }
+                }
+            }
+
+            Section {
+                text: @tr("Tâche de fond");
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+
+                CheckBox {
+                    horizontal-stretch: 1;
+                    text: @tr("Continuer en tâche de fond quand NetScout est fermé");
+                    enabled: !root.busy;
+                    checked <=> root.form.background;
+                }
+
+                Rectangle {
+                    width: badge.preferred-width + 16px;
+                    height: badge.preferred-height + 6px;
+                    border-radius: self.height / 2;
+                    background: root.background-active ? Theme.online-soft : Theme.offline-soft;
+
+                    badge := Text {
+                        font-size: 12px;
+                        font-weight: 600;
+                        color: root.background-active ? Theme.online : Theme.offline;
+                        text: root.busy ? @tr("Changement…") : root.background-active ? @tr("Activée") : @tr("Désactivée");
+                    }
+                }
+            }
+
+            Note {
+                text: @tr("Elle démarre aussi à chaque ouverture de session : service de l'utilisateur (systemd) sous Linux, programme de démarrage sous Windows. Décocher puis enregistrer l'arrête et la retire.");
+            }
+
+            Section {
+                text: @tr("Journal des arrivées et départs");
+            }
+
+            if root.entries.length == 0: Note {
+                vertical-stretch: 1;
+                text: @tr("Aucun événement pour l'instant. Le premier passage fait l'inventaire des appareils présents, sans notification.");
+            }
+
+            if root.entries.length > 0: ListView {
+                vertical-stretch: 1;
+
+                for entry in root.entries: VerticalLayout {
+                    padding-top: 4px;
+                    padding-bottom: 4px;
+                    padding-right: 8px;
+
+                    Text {
+                        color: Theme.muted;
+                        font-size: 12px;
+                        text: entry.date;
+                    }
+
+                    Text {
+                        color: entry.kind == WatchEntryKind.arrived ? Theme.online : entry.kind == WatchEntryKind.left ? Theme.danger : Palette.foreground;
+                        wrap: word-wrap;
+                        text: entry.text;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.error != "": Text {
+        color: Theme.danger;
+        wrap: word-wrap;
+        text: root.error;
+    }
+
+    if root.error == "" && root.info != "": Note {
+        text: root.info;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: end;
+
+        Button {
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+
+        Button {
+            primary: true;
+            text: @tr("Enregistrer");
+            enabled: !root.busy;
+            clicked => {
+                root.save();
+            }
+        }
+    }
+}

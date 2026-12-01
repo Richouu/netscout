@@ -8,6 +8,7 @@ mod engine;
 mod help;
 mod library;
 mod table;
+mod watch;
 
 /// Code généré par Slint depuis `ui/app.slint`.
 #[allow(clippy::all, clippy::unwrap_used, clippy::expect_used)]

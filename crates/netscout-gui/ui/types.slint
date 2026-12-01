@@ -88,6 +88,31 @@ export struct ColumnVisibility {
     os: bool,
 }
 
+/// Réglages de la surveillance, tels que saisis.
+export struct WatchForm {
+    /// 0 rapide, 1 normal, 2 discret, 3 personnalisé (ordre de `WatchMode::ALL`).
+    mode: int,
+    /// Intervalle du mode personnalisé, en secondes.
+    custom-interval: string,
+    grace-minutes: string,
+    notify: bool,
+    unknown-only: bool,
+    sound: bool,
+    /// Surveillance fenêtre fermée (service systemd ou lancement à l'ouverture de session).
+    background: bool,
+}
+
+export enum WatchStatus { stopped, running, elsewhere }
+
+export enum WatchEntryKind { info, arrived, left, changed }
+
+/// Ligne du journal de la surveillance.
+export struct WatchEntry {
+    date: string,
+    text: string,
+    kind: WatchEntryKind,
+}
+
 export struct HistoryEntry {
     /// Identifiant du scan (instant de début en millisecondes), en texte.
     id: string,

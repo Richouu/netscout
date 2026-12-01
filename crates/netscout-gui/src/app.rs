@@ -34,6 +34,7 @@ use crate::help;
 use crate::library;
 use crate::table::{HostTable, RowChange, View};
 use crate::ui::{AppWindow, DetectionKind, HostRow, Phase};
+use crate::watch::{self, WatchState};
 
 const APP_ID: &str = "org.netscout.NetScout";
 
@@ -41,6 +42,7 @@ pub struct App {
     window: AppWindow,
     runtime: Runtime,
     cancel: Rc<RefCell<Option<CancellationToken>>>,
+    state: Rc<RefCell<UiState>>,
 }
 
 /// État du thread UI.
@@ -63,6 +65,7 @@ pub(crate) struct UiState {
     pub(crate) history_request: u64,
     pub(crate) arp: ArpStatus,
     zoom: Zoom,
+    pub(crate) watch: WatchState,
 }
 
 /// Ce qu'il faut savoir, en plus de l'hôte, pour construire une ligne.
@@ -156,6 +159,7 @@ impl App {
             history_request: 0,
             arp: ArpStatus::Missing,
             zoom,
+            watch: WatchState::default(),
         }));
         rebuild_rows(&state.borrow());
         if seen_changed {
@@ -163,7 +167,7 @@ impl App {
         }
 
         connect_callbacks(&window, &state);
-        slint::spawn_local(receive_messages(ui_rx, window.as_weak(), state))
+        slint::spawn_local(receive_messages(ui_rx, window.as_weak(), Rc::clone(&state)))
             .context("impossible de démarrer la réception des résultats")?;
         engine::spawn_startup(runtime.handle(), ui_tx);
 
@@ -171,6 +175,7 @@ impl App {
             window,
             runtime,
             cancel,
+            state,
         })
     }
 
@@ -185,6 +190,14 @@ impl App {
             .context("erreur de la boucle d'affichage")?;
         if let Some(cancel) = self.cancel.borrow().as_ref() {
             cancel.cancel();
+        }
+        // La surveillance de la fenêtre note son arrêt dans le journal avant de partir.
+        let watch = self.state.borrow_mut().watch.stop_for_exit();
+        if let Some(watch) = watch {
+            let _ = self.runtime.block_on(tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                watch,
+            ));
         }
         self.runtime.shutdown_background();
         Ok(())
@@ -313,6 +326,30 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
 
     let call = with_state(window, state);
     window.on_save_settings(move || call(&library::save_settings));
+
+    let call = with_state(window, state);
+    window.on_show_watch(move || call(&watch::show));
+
+    let call = with_state(window, state);
+    window.on_close_watch(move || call(&watch::close));
+
+    let call = with_state(window, state);
+    window.on_start_watch(move || call(&watch::start));
+
+    let call = with_state(window, state);
+    window.on_stop_watch(move || call(&|_, state| watch::stop(state)));
+
+    let call = with_state(window, state);
+    window.on_save_watch(move || {
+        call(&|window, state| {
+            watch::save(window, state);
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_test_notification(move || {
+        call(&|window, state| watch::test_notification(window, state))
+    });
 
     let call = with_state(window, state);
     window.on_rescan(move |range| {
@@ -593,6 +630,14 @@ async fn receive_messages(
             UiMessage::IcmpUnavailable => {
                 append_notice(&window, "Ping indisponible : sondes TCP uniquement.");
             }
+            UiMessage::Watch(update) => watch::update(&window, &mut state, update),
+            UiMessage::WatchEnded(result) => watch::ended(&window, &mut state, result),
+            UiMessage::WatchJournal(result) => watch::journal_loaded(&window, &mut state, result),
+            UiMessage::WatchPoll => watch::poll(&window, &mut state),
+            UiMessage::WatchBackground(result) => {
+                watch::background_changed(&window, &mut state, result);
+            }
+            UiMessage::WatchNotified(result) => watch::notified(&window, result),
             UiMessage::Batch(batch) => apply_batch(&window, &mut state, batch),
             UiMessage::Finished(result) => finish_scan(&window, &mut state, result),
         }

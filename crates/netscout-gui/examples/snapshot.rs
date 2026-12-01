@@ -6,7 +6,9 @@
 //! Après trois secondes : `select=IP` ouvre le panneau de détails, `ping=IP`, `trace=IP` et
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
-//! `dialog=history|settings|changelog|about|recent|zoom` ouvre un dialogue, `zoom=N` zoome de N crans
+//! `dialog=history|settings|changelog|about|recent|zoom|watch` ouvre un dialogue,
+//! `background=on|off` coche ou décoche la tâche de fond de la surveillance puis enregistre
+//! (à ne lancer que dans un conteneur ou une VM : l'unité ou la valeur Run est vraiment écrite), `zoom=N` zoome de N crans
 //! (négatif : dézoome), `minimize` réduit la fenêtre puis la rouvre 2 s plus tard (écran noir
 //! sous Windows : capturer alors la vraie fenêtre, la capture de Slint redessine tout),
 //! `rightclick=x,y` fait un clic droit à cette position (pixels logiques). Pour ne pas toucher aux données de l'utilisateur, lancer avec
@@ -158,8 +160,17 @@ fn main() -> Result<()> {
                     "about" => window.set_about_open(true),
                     "recent" => window.invoke_show_recent(),
                     "zoom" => window.invoke_show_zoom_levels(),
+                    "watch" => window.invoke_show_watch(),
                     _ => window.invoke_show_settings(),
                 }
+                return;
+            }
+            "background" => {
+                window.invoke_show_watch();
+                let mut form = window.get_watch_form();
+                form.background = value == "on";
+                window.set_watch_form(form);
+                window.invoke_save_watch();
                 return;
             }
             _ => None,

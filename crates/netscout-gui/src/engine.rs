@@ -23,6 +23,7 @@ use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary
 use netscout_core::settings::Settings;
 use netscout_core::smb::{Credentials, Share, ShareLister, SmbError};
 use netscout_core::tools::Toolbox;
+use netscout_core::watch::{JournalEntry, WatchUpdate};
 use netscout_core::wol;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -76,6 +77,17 @@ pub enum UiMessage {
     Imported(Result<String, String>),
     /// Disponibilité du mode ARP, vérifiée au démarrage.
     Arp(ArpStatus),
+    /// Événement ou appareils présents de la surveillance lancée par la fenêtre.
+    Watch(WatchUpdate),
+    /// Fin de cette surveillance ; l'erreur est vide si une autre a pris le verrou.
+    WatchEnded(Result<(), String>),
+    /// Journal relu depuis le disque.
+    WatchJournal(Result<Vec<JournalEntry>, String>),
+    /// Relecture périodique demandée par le dialogue ouvert.
+    WatchPoll,
+    /// Tâche de fond activée ou retirée : son nouvel état.
+    WatchBackground(Result<bool, String>),
+    WatchNotified(Result<(), String>),
 }
 
 #[derive(Debug)]
