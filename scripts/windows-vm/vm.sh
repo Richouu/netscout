@@ -8,6 +8,9 @@
 #                   au plus SECONDES que la VM se libère au lieu d'abandonner
 #   vm.sh results   réaffiche les derniers résultats
 #
+# Les captures de la fenêtre (exemple snapshot) arrivent dans results/shots/ en RGBA brut :
+# largeur et hauteur (u32 petit-boutiste), puis les pixels.
+#
 # La VM lance à l'ouverture de session le `run-tests.ps1` qu'elle trouve sur une clé
 # USB contenant `autorun.flag`, puis s'éteint. NetScout a sa propre clé virtuelle
 # (netscout-usb.img) : celles de ScanDisk et de SyncData ne sont pas touchées.
@@ -65,6 +68,7 @@ cmd_test() {
     echo ">> Compilation Windows ($TARGET)"
     cd "$PROJECT"
     cargo build --release --target "$TARGET" -p netscout-cli -p netscout-gui --quiet
+    cargo build --release --target "$TARGET" -p netscout-gui --example snapshot --quiet
     rm -rf "$STAGE" && mkdir -p "$STAGE/bin/tests"
     cargo test --target "$TARGET" --workspace --no-run --message-format=json 2>/dev/null |
         python3 -I -c '
@@ -81,7 +85,7 @@ for line in sys.stdin:
         x86_64-w64-mingw32-strip --strip-debug "$STAGE"/bin/tests/*.exe
     fi
     local release=${CARGO_TARGET_DIR:-target}/$TARGET/release
-    cp "$release/netscout-cli.exe" "$release/netscout.exe" "$STAGE/bin/"
+    cp "$release/netscout-cli.exe" "$release/netscout.exe" "$release/examples/snapshot.exe" "$STAGE/bin/"
     # PowerShell 5.1 veut un BOM UTF-8 et des fins de ligne CRLF.
     { printf '\xef\xbb\xbf'; sed 's/\r$//; s/$/\r/' "$SCRIPT_DIR/run-tests.ps1"; } > "$STAGE/run-tests.ps1"
     : > "$STAGE/autorun.flag"

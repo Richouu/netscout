@@ -3,6 +3,7 @@
 #
 # Contenu attendu sur la clé USB :
 #   bin\netscout-cli.exe, bin\netscout.exe   compilés en release
+#   bin\snapshot.exe                         exemple de capture de la fenêtre
 #   bin\tests\*.exe                           binaires de test cargo
 param([Parameter(Mandatory = $true)][string]$Usb)
 
@@ -55,6 +56,35 @@ foreach ($exe in Get-ChildItem "$Work\bin\tests\*.exe" | Sort-Object Name) {
 # --- Binaires --------------------------------------------------------------------------
 $version = & $Cli --version 2>&1
 Check 'netscout-cli --version' ($LASTEXITCODE -eq 0) "$version"
+
+# --- Diagnostic d'un appareil -------------------------------------------------------------
+$csv = "$Work\sondes.csv"
+$out = & $Cli monitor 127.0.0.1 --duration 5s --csv $csv 2>&1
+Check 'monitor : bilan' (($LASTEXITCODE -eq 0) -and (($out -join ' ') -match 'Bilan : \d+ sondes')) "$(($out | Select-Object -Last 3) -join ' / ')"
+$lines = @(Get-Content $csv -ErrorAction SilentlyContinue).Count
+Check 'monitor : CSV des sondes' ($lines -ge 5) "$lines lignes"
+
+# --- Captures de la fenêtre -----------------------------------------------------------------
+# Fenêtre de diagnostic, réglages des appareils instables et menu du clic droit, en
+# rendu logiciel (pas d'OpenGL dans la VM).
+$Snap = "$Work\bin\snapshot.exe"
+$Shots = Join-Path $Results 'shots'
+New-Item -ItemType Directory -Force $Shots | Out-Null
+$env:SNAPSHOT_SIZE = '1360x1180'
+$captures = @(
+    @('diagnose-light', 'light', 'diagnose=127.0.0.1', 14),
+    @('diagnose-dark', 'dark', 'diagnose=127.0.0.1', 14),
+    @('watch-unstable-light', 'light', 'watch-scroll=600', 7),
+    @('watch-unstable-dark', 'dark', 'watch-scroll=600', 7),
+    # Barre de menus native sous Windows : la première ligne du tableau est à y = 174.
+    @('menu-light', 'light', 'rightclick=150,174', 5)
+)
+foreach ($c in $captures) {
+    $file = Join-Path $Shots ($c[0] + '.rgba')
+    $p = Start-Process -FilePath $Snap -ArgumentList @($file, '127.0.0.1/32', $c[3], $c[1], $c[2]) -Wait -PassThru -NoNewWindow -RedirectStandardError (Join-Path $Shots ($c[0] + '.txt'))
+    Check "capture $($c[0])" (($p.ExitCode -eq 0) -and (Test-Path $file)) "code $($p.ExitCode)"
+}
+Remove-Item Env:SNAPSHOT_SIZE
 
 # --- Surveillance -----------------------------------------------------------------------
 $out = & $Cli watch --test-notification 2>&1
