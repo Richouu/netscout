@@ -18,6 +18,7 @@ pub mod names;
 pub mod nas;
 pub mod neighbor;
 pub mod netbios;
+pub mod netinfo;
 pub mod osdetect;
 pub mod oui;
 mod oui_record;

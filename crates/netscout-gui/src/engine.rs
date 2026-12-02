@@ -17,6 +17,7 @@ use netscout_core::inspect::SystemInspector;
 use netscout_core::mac::MacAddr;
 use netscout_core::monitor::{self, MonitorLine};
 use netscout_core::neighbor::SystemNeighbors;
+use netscout_core::netinfo::{self, NetworkSheet};
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{self, LARGE_SCAN_THRESHOLD, TargetSet};
@@ -47,6 +48,12 @@ pub enum UiMessage {
     Environment {
         tools: Toolbox,
         interfaces: Vec<NetInterface>,
+    },
+    /// Fiche du réseau de l'interface active (`None` sans interface active), et l'IP publique
+    /// quand elle est demandée.
+    Network {
+        sheet: Option<NetworkSheet>,
+        public_ip: Option<Result<Ipv4Addr, String>>,
     },
     IcmpUnavailable,
     Batch(Batch),
@@ -125,7 +132,7 @@ pub enum MonitorTool {
 pub type UiSender = mpsc::UnboundedSender<UiMessage>;
 
 /// Détecte le réseau à pré-remplir et les programmes externes, hors du thread UI.
-pub fn spawn_startup(handle: &Handle, ui: UiSender) {
+pub fn spawn_startup(handle: &Handle, public_ip: bool, ui: UiSender) {
     handle.spawn(async move {
         let detected =
             tokio::task::spawn_blocking(|| (iface::list_interfaces(), Toolbox::detect())).await;
@@ -136,7 +143,37 @@ pub fn spawn_startup(handle: &Handle, ui: UiSender) {
         let _ = ui.send(UiMessage::DefaultRange(network));
         let _ = ui.send(UiMessage::Environment { tools, interfaces });
         let _ = ui.send(UiMessage::Arp(arp::detect().await));
+        let _ = ui.send(network_sheet(public_ip).await);
     });
+}
+
+/// Relit la fiche du réseau, par exemple quand l'IP publique vient d'être activée.
+pub fn spawn_network(handle: &Handle, public_ip: bool, ui: UiSender) {
+    handle.spawn(async move {
+        let _ = ui.send(network_sheet(public_ip).await);
+    });
+}
+
+async fn network_sheet(public_ip: bool) -> UiMessage {
+    let interfaces = tokio::task::spawn_blocking(iface::list_interfaces)
+        .await
+        .unwrap_or_default();
+    let Some(interface) = iface::pick_active(&interfaces) else {
+        return UiMessage::Network {
+            sheet: None,
+            public_ip: None,
+        };
+    };
+    let sheet = netinfo::read(interface).await;
+    let public_ip = if public_ip {
+        Some(netinfo::public_ip().await)
+    } else {
+        None
+    };
+    UiMessage::Network {
+        sheet: Some(sheet),
+        public_ip,
+    }
 }
 
 /// Lance un programme externe ; l'échec éventuel revient en `ActionStatus`.

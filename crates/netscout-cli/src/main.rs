@@ -18,6 +18,7 @@ use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
 use netscout_core::neighbor::SystemNeighbors;
+use netscout_core::netinfo::{self, NetworkSheet};
 use netscout_core::osdetect::OsGuess;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
@@ -96,6 +97,14 @@ struct Args {
     /// Liste les interfaces réseau au lieu de scanner
     #[arg(long)]
     interfaces: bool,
+
+    /// Affiche la fiche du réseau (passerelle, DNS, serveur DHCP, débit, Wi-Fi) au lieu de scanner
+    #[arg(long, conflicts_with = "interfaces")]
+    network: bool,
+
+    /// Avec --network : ajoute l'IP publique, demandée par une requête DNS à OpenDNS (internet)
+    #[arg(long, requires = "network")]
+    public_ip: bool,
 }
 
 #[derive(Subcommand)]
@@ -145,6 +154,17 @@ async fn run() -> Result<ExitCode> {
         if !args.json {
             println!("\n{}", arp::detect().await.describe());
         }
+        return Ok(ExitCode::SUCCESS);
+    }
+    if args.network {
+        let interface = iface::pick_active(&interfaces).context("Aucune interface active.")?;
+        let sheet = netinfo::read(interface).await;
+        let public_ip = if args.public_ip {
+            Some(netinfo::public_ip().await)
+        } else {
+            None
+        };
+        print_network(&sheet, public_ip, args.json)?;
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -364,6 +384,41 @@ fn detection_label(detection: Option<Detection>) -> String {
         Some(Detection::Arp) => "ARP".to_owned(),
         None => "-".to_owned(),
     }
+}
+
+fn print_network(
+    sheet: &NetworkSheet,
+    public_ip: Option<Result<Ipv4Addr, String>>,
+    json: bool,
+) -> Result<()> {
+    if json {
+        let (address, error) = match &public_ip {
+            Some(Ok(address)) => (Some(address.to_string()), None),
+            Some(Err(error)) => (None, Some(error.as_str())),
+            None => (None, None),
+        };
+        let document = serde_json::json!({
+            "network": sheet,
+            "public_ip": address,
+            "public_ip_error": error,
+        });
+        println!("{}", serde_json::to_string_pretty(&document)?);
+        return Ok(());
+    }
+    let mut rows = sheet.rows();
+    if let Some(public_ip) = public_ip {
+        rows.push((
+            "IP publique",
+            public_ip.map_or_else(
+                |error| format!("non disponible ({error})"),
+                |address| address.to_string(),
+            ),
+        ));
+    }
+    for (label, value) in rows {
+        println!("{label:<15} {value}");
+    }
+    Ok(())
 }
 
 fn print_interfaces(interfaces: &[NetInterface], json: bool) -> Result<()> {

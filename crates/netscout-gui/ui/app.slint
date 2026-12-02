@@ -56,6 +56,8 @@ export component AppWindow inherits Window {
     in property <string> duration: "";
     /// Erreur à corriger par l'utilisateur (plage invalide, aucune interface).
     in property <string> error;
+    /// Fiche du réseau, en une ligne : passerelle, DNS, serveur DHCP, débit, Wi-Fi.
+    in property <string> network-line;
     /// Dégradation qui n'empêche pas le scan (ping ou table des voisins indisponibles).
     in-out property <string> notice;
     /// Nombre d'adresses du scan en attente de confirmation ; vide s'il n'y en a pas.
@@ -525,6 +527,20 @@ export component AppWindow inherits Window {
 
             if root.phase == Phase.stopping: ProgressIndicator {
                 indeterminate: true;
+            }
+        }
+
+        if root.network-line != "": HorizontalLayout {
+            padding-left: Layout.gutter;
+            padding-right: Layout.gutter;
+            padding-top: 8px;
+
+            Text {
+                horizontal-stretch: 1;
+                text: root.network-line;
+                color: Theme.muted;
+                font-size: 12px;
+                wrap: word-wrap;
             }
         }
 

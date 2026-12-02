@@ -49,6 +49,8 @@ pub struct Settings {
     pub detect_os: bool,
     /// Balayage ARP par le helper privilégié quand il est disponible.
     pub arp: bool,
+    /// IP publique dans la fiche du réseau : une requête DNS à OpenDNS, sur internet.
+    pub public_ip: bool,
     pub wol_port: u16,
     /// Adresse de diffusion du Wake-on-LAN ; absente : celle du réseau de l'hôte.
     pub wol_broadcast: Option<Ipv4Addr>,
@@ -76,6 +78,7 @@ impl Default for Settings {
             resolve_names: true,
             detect_os: true,
             arp: true,
+            public_ip: false,
             wol_port: DEFAULT_WOL_PORT,
             wol_broadcast: None,
             online_only: true,

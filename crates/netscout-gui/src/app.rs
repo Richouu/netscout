@@ -14,6 +14,7 @@ use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, Baseline};
 use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::nas;
+use netscout_core::netinfo::NetworkSheet;
 use netscout_core::osdetect::OsGuess;
 use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::ScanSummary;
@@ -165,7 +166,8 @@ impl App {
         connect_callbacks(&window, &state);
         slint::spawn_local(receive_messages(ui_rx, window.as_weak(), Rc::clone(&state)))
             .context("impossible de démarrer la réception des résultats")?;
-        engine::spawn_startup(runtime.handle(), ui_tx);
+        let public_ip = state.borrow().settings.public_ip;
+        engine::spawn_startup(runtime.handle(), public_ip, ui_tx);
 
         Ok(Self {
             window,
@@ -631,6 +633,9 @@ async fn receive_messages(
             UiMessage::DefaultRange(None) => {
                 window.set_error("Aucune interface active : indiquez une plage à scanner.".into());
             }
+            UiMessage::Network { sheet, public_ip } => {
+                window.set_network_line(network_line(sheet.as_ref(), public_ip.as_ref()).into());
+            }
             UiMessage::Environment { tools, interfaces } => {
                 state.details.tools = tools;
                 state.details.interfaces = interfaces;
@@ -669,7 +674,11 @@ async fn receive_messages(
             UiMessage::DiagnoseEnded { session } => diagnose::ended(&window, &mut state, session),
             UiMessage::DiagnoseExported(text) => window.set_diagnose_info(text.into()),
             UiMessage::Batch(batch) => apply_batch(&window, &mut state, batch),
-            UiMessage::Finished(result) => finish_scan(&window, &mut state, result),
+            UiMessage::Finished(result) => {
+                finish_scan(&window, &mut state, result);
+                // Le scan a rempli la table des voisins : la MAC de la passerelle y est.
+                engine::spawn_network(&state.handle, state.settings.public_ip, state.ui_tx.clone());
+            }
         }
     }
 }
@@ -809,6 +818,31 @@ pub(crate) fn format_decimal(value: f64) -> String {
     format!("{value:.1}").replace('.', ",")
 }
 
+/// Fiche du réseau en une ligne, sous l'en-tête ; l'adresse est déjà dans la plage proposée.
+fn network_line(
+    sheet: Option<&NetworkSheet>,
+    public_ip: Option<&Result<Ipv4Addr, String>>,
+) -> String {
+    let Some(sheet) = sheet else {
+        return String::new();
+    };
+    let mut parts: Vec<String> = sheet
+        .rows()
+        .into_iter()
+        .filter(|(label, _)| *label != "Adresse")
+        .map(|(label, value)| match label {
+            "Interface" => value,
+            _ => format!("{label} : {value}"),
+        })
+        .collect();
+    match public_ip {
+        Some(Ok(address)) => parts.push(format!("IP publique : {address}")),
+        Some(Err(error)) => parts.push(format!("IP publique : non disponible ({error})")),
+        None => {}
+    }
+    parts.join("   ·   ")
+}
+
 /// Les erreurs du core commencent par une minuscule, pour se composer dans une phrase.
 pub(crate) fn capitalize(text: &str) -> String {
     let mut chars = text.chars();
@@ -825,6 +859,38 @@ mod tests {
     use netscout_core::mac::MacAddr;
     use netscout_core::names::{HostName, NameLookup, NameSource};
     use std::time::Duration;
+
+    #[test]
+    fn network_line_joins_the_sheet() {
+        use netscout_core::iface::InterfaceKind;
+        use netscout_core::netinfo::Dhcp;
+        let sheet = NetworkSheet {
+            interface: "enp6s0".to_owned(),
+            kind: InterfaceKind::Ethernet,
+            address: Some("192.168.1.73/24".parse().unwrap()),
+            gateway: Some(Ipv4Addr::new(192, 168, 1, 254)),
+            gateway_mac: None,
+            dns: vec!["1.1.1.1".parse().unwrap()],
+            dhcp: Dhcp::Static,
+            link_bps: Some(1_000_000_000),
+            wifi: None,
+        };
+        assert_eq!(
+            network_line(Some(&sheet), None),
+            "enp6s0 (Ethernet)   ·   Passerelle : 192.168.1.254   ·   DNS : 1.1.1.1   ·   \
+             Serveur DHCP : aucun (adresse fixe)   ·   Débit du lien : 1 Gbit/s"
+        );
+        let public = Ok(Ipv4Addr::new(203, 0, 113, 7));
+        assert!(
+            network_line(Some(&sheet), Some(&public)).ends_with("   ·   IP publique : 203.0.113.7")
+        );
+        let failed = Err("pas de réponse d'internet".to_owned());
+        assert!(
+            network_line(Some(&sheet), Some(&failed))
+                .ends_with("IP publique : non disponible (pas de réponse d'internet)")
+        );
+        assert_eq!(network_line(None, None), "");
+    }
 
     fn row_of(record: &HostRecord) -> HostRow {
         let tools = Toolbox::default();

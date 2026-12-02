@@ -248,6 +248,11 @@ export component SettingsDialog inherits Overlay {
             }
 
             CheckBox {
+                text: @tr("Afficher l'IP publique dans la fiche du réseau (une requête DNS à OpenDNS, sur internet)");
+                checked <=> root.form.public-ip;
+            }
+
+            CheckBox {
                 text: @tr("Balayage ARP quand il est disponible");
                 checked <=> root.form.arp;
             }

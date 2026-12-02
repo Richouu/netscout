@@ -303,6 +303,13 @@ pub fn show_settings(window: &AppWindow, state: &UiState) {
 pub fn save_settings(window: &AppWindow, state: &mut UiState) {
     match read_form(&window.get_settings_form(), &state.settings) {
         Ok(settings) => {
+            if settings.public_ip != state.settings.public_ip {
+                crate::engine::spawn_network(
+                    &state.handle,
+                    settings.public_ip,
+                    state.ui_tx.clone(),
+                );
+            }
             state.settings = settings;
             window.set_columns(column_visibility(&state.settings.hidden_columns));
             save_settings_file(window, state);
@@ -343,6 +350,7 @@ fn settings_form(settings: &Settings) -> SettingsForm {
         resolve_names: settings.resolve_names,
         detect_os: settings.detect_os,
         arp: settings.arp,
+        public_ip: settings.public_ip,
         wol_port: settings.wol_port.to_string().into(),
         wol_broadcast: settings
             .wol_broadcast
@@ -383,6 +391,7 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
         resolve_names: form.resolve_names,
         detect_os: form.detect_os,
         arp: form.arp,
+        public_ip: form.public_ip,
         wol_port: number(&form.wol_port, "Port Wake-on-LAN")?,
         wol_broadcast: settings::parse_broadcast(&form.wol_broadcast).map_err(|e| e.to_string())?,
         hidden_columns: hidden,
