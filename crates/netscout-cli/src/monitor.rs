@@ -9,7 +9,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::Args;
 use netscout_core::diagnose::{
-    self, DiagnoseConfig, Method, OutageChange, Sample, Summary, SystemPinger, format_clock,
+    self, DiagnoseConfig, Method, OutageChange, Sample, Summary, SystemPinger, count, format_clock,
     format_length, format_ms, format_seconds,
 };
 use netscout_core::scanner::DEFAULT_TCP_PORTS;
@@ -118,7 +118,11 @@ pub async fn run(args: MonitorArgs) -> Result<ExitCode> {
         let csv = diagnose::samples_csv(&kept).context("CSV des sondes")?;
         std::fs::write(path, csv)
             .with_context(|| format!("impossible d'écrire {}", path.display()))?;
-        eprintln!("{} sondes enregistrées dans {}", kept.len(), path.display());
+        eprintln!(
+            "{} dans {}",
+            count(kept.len() as u64, "sonde enregistrée"),
+            path.display()
+        );
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -155,9 +159,9 @@ fn status(summary: &Summary, sample: &Sample) -> String {
         |rtt| format!("{} ms", format_ms(rtt)),
     );
     format!(
-        "{} sondes, {} perdues, dernière : {last}",
-        summary.sent,
-        summary.sent - summary.answered
+        "{}, {}, dernière : {last}",
+        count(summary.sent, "sonde"),
+        count(summary.sent - summary.answered, "perdue")
     )
 }
 

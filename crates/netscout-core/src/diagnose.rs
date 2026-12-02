@@ -154,15 +154,23 @@ impl Summary {
             _ => String::new(),
         };
         format!(
-            "{} sondes, {} réponses : disponibilité {}, {} coupure{}{latency}.",
-            self.sent,
-            self.answered,
+            "{}, {} : disponibilité {}, {}{latency}.",
+            count(self.sent, "sonde"),
+            count(self.answered, "réponse"),
             self.availability()
                 .map_or_else(|| "inconnue".to_owned(), format_percent),
-            self.outages.len(),
-            if self.outages.len() > 1 { "s" } else { "" },
+            count(self.outages.len() as u64, "coupure"),
         )
     }
+}
+
+/// « 1 sonde », « 0 réponse », « 3 sondes perdues » : au-delà de 1, chaque mot prend un s.
+pub fn count(n: u64, words: &str) -> String {
+    if n <= 1 {
+        return format!("{n} {words}");
+    }
+    let plural: Vec<String> = words.split(' ').map(|word| format!("{word}s")).collect();
+    format!("{n} {}", plural.join(" "))
 }
 
 /// « 1,2 » : millisecondes avec une décimale et une virgule.
@@ -523,8 +531,17 @@ mod tests {
         );
         assert_eq!(
             Summary::default().describe(),
-            "0 sondes, 0 réponses : disponibilité inconnue, 0 coupure."
+            "0 sonde, 0 réponse : disponibilité inconnue, 0 coupure."
         );
+        let mut one = Summary::default();
+        one.record(&sample(0, Some(2)));
+        assert_eq!(
+            one.describe(),
+            "1 sonde, 1 réponse : disponibilité 100,0 %, 0 coupure, latence 2,0 / 2,0 / 2,0 ms \
+             (min / moyenne / max)."
+        );
+        assert_eq!(count(2, "sonde perdue"), "2 sondes perdues");
+        assert_eq!(count(1, "sonde perdue"), "1 sonde perdue");
     }
 
     #[test]

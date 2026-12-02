@@ -142,7 +142,7 @@ export component WatchDialog inherits Overlay {
             vertical-alignment: center;
             color: Palette.foreground;
             wrap: word-wrap;
-            text: root.status == WatchStatus.running ? @tr("Surveillance en cours dans cette fenêtre : {0} appareils présents. Elle s'arrête quand NetScout se ferme, sauf si la tâche de fond est activée.", root.present) : root.status == WatchStatus.elsewhere ? @tr("Une surveillance tourne déjà (tâche de fond, commande netscout-cli watch ou autre fenêtre) : son journal s'affiche ici et se met à jour tout seul.") : @tr("Surveillance arrêtée. Elle surveille le réseau de l'interface active.");
+            text: root.status == WatchStatus.running ? @tr("Surveillance en cours dans cette fenêtre : {0} {1}. Elle s'arrête quand NetScout se ferme, sauf si la tâche de fond est activée.", root.present, root.present > 1 ? @tr("appareils présents") : @tr("appareil présent")) : root.status == WatchStatus.elsewhere ? @tr("Une surveillance tourne déjà (tâche de fond, commande netscout-cli watch ou autre fenêtre) : son journal s'affiche ici et se met à jour tout seul.") : @tr("Surveillance arrêtée. Elle surveille le réseau de l'interface active.");
         }
 
         if root.status != WatchStatus.running: Button {

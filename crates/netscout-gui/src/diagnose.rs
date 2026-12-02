@@ -5,8 +5,8 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use netscout_core::diagnose::{
-    self, DEFAULT_INTERVAL, DiagnoseConfig, Outage, Sample, Summary, format_clock, format_length,
-    format_ms, format_percent,
+    self, DEFAULT_INTERVAL, DiagnoseConfig, Outage, Sample, Summary, count, format_clock,
+    format_length, format_ms, format_percent,
 };
 use netscout_core::history;
 use netscout_core::scanner::DEFAULT_TCP_PORTS;
@@ -297,13 +297,7 @@ fn outage_row(outage: &Outage, now_ms: u64) -> DiagnoseOutage {
         } else {
             length.into()
         },
-        lost: format!(
-            "{} sonde{} perdue{}",
-            outage.lost,
-            if outage.lost > 1 { "s" } else { "" },
-            if outage.lost > 1 { "s" } else { "" }
-        )
-        .into(),
+        lost: count(outage.lost.into(), "sonde perdue").into(),
         ongoing,
     }
 }

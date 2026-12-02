@@ -814,10 +814,11 @@ export component AppWindow inherits Window {
                 }
 
                 if root.history-date == "": Text {
+                    property <string> probed: root.total > 1 ? @tr("adresses sondées") : @tr("adresse sondée");
                     vertical-alignment: center;
                     color: Palette.foreground;
                     overflow: elide;
-                    text: root.interrupted ? @tr("Scan interrompu : {0} en ligne, {1}/{2} adresses sondées", root.online, root.done, root.total) : root.finished ? @tr("{0} en ligne, {1} adresses sondées en {2} s", root.online, root.done, root.duration) : root.phase != Phase.idle ? @tr("{0} en ligne, {1}/{2} adresses sondées", root.online, root.done, root.total) : @tr("Prêt");
+                    text: root.interrupted ? @tr("Scan interrompu : {0} en ligne, {1}/{2} {3}", root.online, root.done, root.total, self.probed) : root.finished ? @tr("{0} en ligne, {1} {2} en {3} s", root.online, root.done, self.probed, root.duration) : root.phase != Phase.idle ? @tr("{0} en ligne, {1}/{2} {3}", root.online, root.done, root.total, self.probed) : @tr("Prêt");
                 }
 
                 if root.has-baseline && root.history-date == "": Text {

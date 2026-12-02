@@ -257,7 +257,9 @@ async fn collect_hosts(
                 }
             }
             ScanEvent::Progress { done, total } if show_progress => {
-                eprint!("\r{done}/{total} adresses, {} hôtes affichés", hosts.len());
+                let shown = hosts.len();
+                let s = if shown > 1 { "s" } else { "" };
+                eprint!("\r{done}/{total} adresses, {shown} hôte{s} affiché{s}");
                 let _ = std::io::stderr().flush();
             }
             ScanEvent::Progress { .. } => {}
