@@ -2,7 +2,7 @@
 
 Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP Scanner. Il trouve les appareils d'un réseau local avec leur nom, leur adresse MAC, leur fabricant, leur système et leurs services ouverts, sans droits administrateur.
 
-Version actuelle : **0.5.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
+Version actuelle : **0.5.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
 
 ## Fonctions
 
@@ -24,7 +24,7 @@ Le paquet se construit depuis l'archive des sources, qu'il faut d'abord fabrique
 
 ```bash
 sh packaging/source-tarball.sh
-cp dist/netscout-0.5.0.tar.gz packaging/arch/
+cp dist/netscout-0.5.1.tar.gz packaging/arch/
 cd packaging/arch && makepkg -si
 ```
 
@@ -32,13 +32,13 @@ Le script `netscout.install` du paquet accorde `cap_net_raw` à `netscout-arp-he
 
 ### Fedora
 
-Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.5.0-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
+Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.5.1-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
 
 ### Windows 10 et 11 (64 bits)
 
 Les livrables viennent de `sh packaging/windows/build-windows.sh` (voir plus bas) :
 
-- **Installateur** `netscout-0.5.0-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`.
+- **Installateur** `netscout-0.5.1-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`.
 - **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
 - NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
 
@@ -56,6 +56,7 @@ cargo build --release -p netscout-gui -p netscout-cli -p netscout-arp-helper
 |---|---|---|
 | Réglages, favoris | `$XDG_CONFIG_HOME/netscout`, sinon `~/.config/netscout` | `%APPDATA%\netscout` |
 | Historique, données | `$XDG_DATA_HOME/netscout`, sinon `~/.local/share/netscout` | `%APPDATA%\netscout` |
+| Rapport de plantage `crash.log` | dossier des données | dossier des données |
 | Table des fabricants complémentaire | `oui.csv` dans le dossier de données | — |
 
 **Mode portable** : un fichier `portable.txt` à côté de l'exécutable suffit ; réglages, favoris et historique vont alors dans le sous-dossier `donnees/` à côté de lui. L'archive `.zip` et l'option « Version portable » de l'installateur posent ce fichier. Aide › À propos indique l'emplacement utilisé.

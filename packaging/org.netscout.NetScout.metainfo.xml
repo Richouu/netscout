@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.5.1" date="2026-12-02">
+      <description>
+        <p>Durations typed in plain words in the network watch (2 min 30, 1 h), dialogs take the keyboard focus, the window fits small screens, crash reports in crash.log.</p>
+        <p xml:lang="fr">Durées saisies en clair dans la surveillance (2 min 30, 1 h), focus clavier des boîtes de dialogue, fenêtre adaptée aux petits écrans, rapport de plantage dans crash.log.</p>
+      </description>
+    </release>
     <release version="0.5.0" date="2026-12-01">
       <description>
         <p>Unstable devices: the network watch reports devices with short outages. Device diagnosis: latency and loss chart, outages, availability, CSV export.</p>

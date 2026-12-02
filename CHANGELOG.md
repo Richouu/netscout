@@ -3,6 +3,18 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement.
 
+## 0.5.1 — 2 décembre 2026
+
+- Surveillance : les durées se saisissent en clair, en secondes, minutes ou heures (« 90 », « 2 min 30 », « 1 h »), pour l'intervalle personnalisé, le délai avant « déconnecté », la fenêtre des micro-coupures et la sonde de suivi. La valeur comprise s'affiche à côté (« soit 2 min 30 s »).
+- Sonde de suivi : le trafic annoncé compte aussi la requête ARP envoyée à chaque appareil qui ignore le ping, et cet ordinateur n'est plus sondé.
+- Diagnostic d'un appareil : un premier ping perdu ne fait plus passer en TCP pour de bon. NetScout bascule après 3 pings perdus d'affilée, et revient au ping dès que l'appareil y répond.
+- Les boîtes de dialogue prennent le clavier à l'ouverture : l'adresse du diagnostic se tape directement, et les touches ne vont plus à la barre de saisie de la fenêtre principale.
+- Sur un petit écran (1024 × 768), la fenêtre s'ouvre à sa taille, au lieu de dépasser à droite et en bas.
+- Après une mise à jour, ce message liste toutes les nouveautés depuis la version utilisée jusque-là, et non plus seulement la dernière.
+- En cas de plantage, un rapport est écrit dans crash.log, dans le dossier des données.
+- Paquets Linux : la fenêtre ne s'ouvrait pas sous X11 sans libxkbcommon-x11, libxcursor et libxi, désormais installées avec NetScout.
+- Accords corrigés : « 1 sonde, 1 réponse », « 1 appareil présent ».
+
 ## 0.5.0 — 1er décembre 2026
 
 - Appareils instables : la surveillance repère les micro-coupures, quand un appareil présent ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes. Au-delà de 3 en 10 minutes (réglable), un événement « instable » est écrit dans le journal et notifié. Un téléphone en veille ou qui ignore des pings n'est pas signalé.
