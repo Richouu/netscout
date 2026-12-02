@@ -13,9 +13,10 @@ use tokio_util::sync::CancellationToken;
 
 use super::notify::{self, Notifier};
 use super::{Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles};
-use super::{Instability, NEIGHBOR_POLL, WatchSettings, format_duration};
+use super::{FollowupLoad, Instability, NEIGHBOR_POLL, WatchSettings, format_duration};
 use crate::arp::{self, LinkSweeper};
 use crate::host::{Detection, HostRecord, HostStatus};
+use crate::iface::{NetInterface, is_local_address};
 use crate::inspect::{InspectContext, Inspector};
 use crate::mac::MacAddr;
 use crate::neighbor::{NeighborSource, NeighborState};
@@ -61,6 +62,8 @@ pub enum WatchUpdate {
         interval: Duration,
         pause: Duration,
     },
+    /// Après chaque sonde de suivi : les paquets réellement émis.
+    Followup(FollowupLoad),
 }
 
 /// « Passage plus long que l'intervalle (1 min 04 s pour 30 s) : pause de 15 s avant le suivant. »
@@ -173,8 +176,10 @@ where
                 && Instant::now() >= next_followup
             {
                 next_followup = Instant::now() + every;
-                let present: Vec<Sighting> = tracker.present().into_iter().cloned().collect();
-                let answered = followup_round(&present, &setup.scan, &sources, &cancel).await;
+                let present = followup_targets(&tracker, &setup.scan.interfaces);
+                let (answered, load) =
+                    followup_round(&present, &setup.scan, &sources, &cancel).await;
+                let _ = updates.send(WatchUpdate::Followup(load)).await;
                 let changes = instability.observe(&present, &answered, Instant::now().into_std());
                 report(changes, &setup.settings, &sources, &mut files, &updates).await;
             }
@@ -254,17 +259,28 @@ where
     Ok(Some((seen, answered_ips)))
 }
 
+/// Appareils visés par la sonde de suivi : les présents, sauf cet ordinateur, dont le ping ne
+/// passe pas par le réseau.
+fn followup_targets(tracker: &Tracker, interfaces: &[NetInterface]) -> Vec<Sighting> {
+    tracker
+        .present()
+        .into_iter()
+        .filter(|device| !is_local_address(interfaces, device.ip))
+        .cloned()
+        .collect()
+}
+
 /// Sonde de suivi des appareils présents : un ping chacun, puis une requête ARP pour ceux qui
 /// n'y ont pas répondu, car en économie d'énergie beaucoup de téléphones ignorent des pings
 /// mais répondent à l'ARP. Sans mode ARP (helper absent), la table des voisins est relue juste
 /// après le ping, qui a fait vérifier l'adresse MAC par le système. Renvoie les IP qui ont
-/// répondu.
+/// répondu, et les paquets émis.
 async fn followup_round<P, I, N, A>(
     devices: &[Sighting],
     config: &ScanConfig,
     sources: &Sources<P, I, N, A>,
     cancel: &CancellationToken,
-) -> HashSet<Ipv4Addr>
+) -> (HashSet<Ipv4Addr>, FollowupLoad)
 where
     P: Prober,
     N: NeighborSource,
@@ -291,15 +307,21 @@ where
         .filter(|device| !answered.contains(&device.ip))
         .map(|device| device.ip.to_string())
         .collect();
+    let mut load = FollowupLoad {
+        devices: devices.len(),
+        ping_silent: silent.len(),
+        arp: false,
+    };
     let Ok(targets) = TargetSet::parse(&silent.join(",")) else {
-        return answered;
+        return (answered, load);
     };
     match &sources.arp {
         Some(sweeper) => {
             let jobs = arp::plan(&targets, &config.interfaces);
             if jobs.is_empty() {
-                return answered;
+                return (answered, load);
             }
+            load.arp = true;
             let (replies_tx, mut replies) = mpsc::channel(64);
             let sweep = sweeper.sweep(jobs, FOLLOWUP_TIMEOUT, replies_tx, cancel.child_token());
             let collect = async {
@@ -322,7 +344,7 @@ where
         },
     }
     tracing::debug!(?silent, ?answered, "sonde de suivi");
-    answered
+    (answered, load)
 }
 
 /// Entrées confirmées de la table des voisins, dans la plage surveillée.
@@ -570,7 +592,11 @@ mod tests {
         loop {
             match updates.recv().await {
                 Some(WatchUpdate::Entry(entry)) => return entry.event,
-                Some(WatchUpdate::Present(_) | WatchUpdate::SlowPass { .. }) => {}
+                Some(
+                    WatchUpdate::Present(_)
+                    | WatchUpdate::SlowPass { .. }
+                    | WatchUpdate::Followup(_),
+                ) => {}
                 None => panic!("surveillance arrêtée sans événement"),
             }
         }
@@ -821,13 +847,14 @@ mod tests {
 
     /// .7 coupe 10 s toutes les 30 s ; .8 ignore le ping mais répond à l'ARP (Wi-Fi en économie
     /// d'énergie) ; .9 dort 3 min puis se réveille. Seul .7 est signalé instable, une fois.
+    /// .20, cet ordinateur, reste hors de la sonde de suivi et de son trafic.
     #[tokio::test(start_paused = true)]
     async fn short_outages_make_a_device_unstable_but_not_sleep_or_ignored_pings() {
         let dir = TempDir::new("watch-unstable");
         let paths = Paths::under(&dir.0);
         let recorder = Arc::new(Recorder::default());
         let radio = Radio::default();
-        for last in [7, 8, 9] {
+        for last in [7, 8, 9, 20] {
             radio.set(last, true, true);
         }
         radio.set(8, false, true);
@@ -837,8 +864,8 @@ mod tests {
             name: "eth0".into(),
             index: 1,
             kind: crate::iface::InterfaceKind::Ethernet,
-            mac: Some(mac(50)),
-            networks: vec!["10.0.0.50/24".parse().unwrap()],
+            mac: Some(mac(20)),
+            networks: vec!["10.0.0.20/24".parse().unwrap()],
             gateway: None,
             is_up: true,
             is_default: true,
@@ -863,7 +890,7 @@ mod tests {
         let task = tokio::spawn(run(setup, sources, files, updates_tx, cancel.clone()));
         assert!(matches!(
             next_event(&mut updates).await,
-            Event::Started { present: 3, .. }
+            Event::Started { present: 4, .. }
         ));
         let started = Instant::now();
 
@@ -885,19 +912,31 @@ mod tests {
 
         let collect = async {
             let mut events = Vec::new();
+            let mut loads = Vec::new();
             while let Some(update) = updates.recv().await {
-                if let WatchUpdate::Entry(entry) = update {
-                    events.push((started.elapsed(), entry.event));
+                match update {
+                    WatchUpdate::Entry(entry) => events.push((started.elapsed(), entry.event)),
+                    WatchUpdate::Followup(load) => loads.push(load),
+                    _ => {}
                 }
             }
-            events
+            (events, loads)
         };
         let stop = async {
             tokio::time::sleep(Duration::from_secs(12 * 60)).await;
             cancel.cancel();
         };
-        let (events, ()) = tokio::join!(collect, stop);
+        let ((events, loads), ()) = tokio::join!(collect, stop);
         task.await.unwrap().unwrap();
+
+        assert_eq!(
+            loads[0],
+            FollowupLoad {
+                devices: 3,
+                ping_silent: 1,
+                arp: true,
+            }
+        );
 
         let (at, unstable) = &events[0];
         assert_eq!(

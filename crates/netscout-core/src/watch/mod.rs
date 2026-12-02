@@ -20,6 +20,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::host::{Detection, HostRecord, HostStatus};
+use crate::iface::{NetInterface, is_local_address};
 use crate::range::RangeError;
 use crate::scanner::ScanError;
 use crate::store::StoreError;
@@ -260,20 +262,70 @@ pub fn parse_duration(text: &str) -> Result<Duration, String> {
         .ok_or_else(invalid)
 }
 
-/// Trafic de la sonde de suivi : « environ 2 paquets par seconde pour 20 appareils ». Une
-/// requête par appareil et par sonde : le ping, ou l'ARP s'il reste sans réponse.
-pub fn describe_followup_traffic(devices: usize, every: Duration) -> String {
-    let rate = devices as f64 / every.as_secs_f64().max(1.0);
+/// Ce que coûte une sonde de suivi : un ping par appareil (cet ordinateur exclu), puis une
+/// requête ARP pour chacun de ceux qui ignorent le ping, en mode ARP seulement ; sans lui, la
+/// table des voisins est relue sans émettre de paquet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FollowupLoad {
+    pub devices: usize,
+    pub ping_silent: usize,
+    pub arp: bool,
+}
+
+impl FollowupLoad {
+    /// D'après un scan : les appareils en ligne sauf cet ordinateur ; ceux que le ping n'a pas
+    /// trouvés l'ignorent.
+    pub fn from_scan<'a>(
+        hosts: impl IntoIterator<Item = &'a HostRecord>,
+        interfaces: &[NetInterface],
+        arp: bool,
+    ) -> Self {
+        let mut load = Self {
+            arp,
+            ..Self::default()
+        };
+        for host in hosts {
+            if host.status != HostStatus::Online || is_local_address(interfaces, host.ip) {
+                continue;
+            }
+            load.devices += 1;
+            if host.detection != Some(Detection::Icmp) {
+                load.ping_silent += 1;
+            }
+        }
+        load
+    }
+
+    /// Paquets émis à chaque sonde.
+    pub fn packets(&self) -> usize {
+        let arp = if self.arp { self.ping_silent } else { 0 };
+        self.devices + arp.min(self.devices)
+    }
+}
+
+/// Trafic de la sonde de suivi : « environ 2 paquets par seconde pour 20 appareils », suivi de
+/// « , dont 4 qui ignorent le ping (ping puis ARP) » quand des requêtes ARP s'y ajoutent.
+pub fn describe_followup_traffic(load: FollowupLoad, every: Duration) -> String {
+    let rate = load.packets() as f64 / every.as_secs_f64().max(1.0);
     let shown = if rate >= 1.0 || rate == 0.0 {
         format!("{rate:.0}")
     } else {
         format!("{rate:.1}").replace('.', ",")
     };
-    format!(
+    let devices = load.devices;
+    let mut text = format!(
         "environ {shown} paquet{} par seconde pour {devices} appareil{}",
         if rate >= 1.5 { "s" } else { "" },
         if devices > 1 { "s" } else { "" }
-    )
+    );
+    let silent = load.ping_silent.min(devices);
+    if load.arp && silent > 0 {
+        text.push_str(&format!(
+            ", dont {silent} qui ignore{} le ping (ping puis ARP)",
+            if silent > 1 { "nt" } else { "" }
+        ));
+    }
+    text
 }
 
 /// Durée lisible, arrondie : « 5,1 s » (une décimale sous 10 s), « 45 s », « 5 min », « 1 h 05 ».
@@ -555,25 +607,100 @@ mod tests {
     #[test]
     fn followup_traffic_reads_as_packets_per_second() {
         let every = Duration::from_secs(10);
+        let pings = |devices| FollowupLoad {
+            devices,
+            ..FollowupLoad::default()
+        };
         assert_eq!(
-            describe_followup_traffic(20, every),
+            describe_followup_traffic(pings(20), every),
             "environ 2 paquets par seconde pour 20 appareils"
         );
         assert_eq!(
-            describe_followup_traffic(3, every),
+            describe_followup_traffic(pings(3), every),
             "environ 0,3 paquet par seconde pour 3 appareils"
         );
         assert_eq!(
-            describe_followup_traffic(1, Duration::from_secs(5)),
+            describe_followup_traffic(pings(1), Duration::from_secs(5)),
             "environ 0,2 paquet par seconde pour 1 appareil"
         );
         assert_eq!(
-            describe_followup_traffic(254, Duration::from_secs(5)),
+            describe_followup_traffic(pings(254), Duration::from_secs(5)),
             "environ 51 paquets par seconde pour 254 appareils"
         );
         assert_eq!(
-            describe_followup_traffic(0, every),
+            describe_followup_traffic(pings(0), every),
             "environ 0 paquet par seconde pour 0 appareil"
+        );
+    }
+
+    #[test]
+    fn followup_traffic_counts_arp_for_devices_that_ignore_ping() {
+        let every = Duration::from_secs(10);
+        let load = FollowupLoad {
+            devices: 20,
+            ping_silent: 20,
+            arp: true,
+        };
+        assert_eq!(load.packets(), 40);
+        assert_eq!(
+            describe_followup_traffic(load, every),
+            "environ 4 paquets par seconde pour 20 appareils, dont 20 qui ignorent le ping \
+             (ping puis ARP)"
+        );
+        let one = FollowupLoad {
+            ping_silent: 1,
+            ..load
+        };
+        assert_eq!(
+            describe_followup_traffic(one, every),
+            "environ 2 paquets par seconde pour 20 appareils, dont 1 qui ignore le ping (ping \
+             puis ARP)"
+        );
+        let without_arp = FollowupLoad { arp: false, ..load };
+        assert_eq!(without_arp.packets(), 20);
+        assert_eq!(
+            describe_followup_traffic(without_arp, every),
+            "environ 2 paquets par seconde pour 20 appareils"
+        );
+    }
+
+    #[test]
+    fn followup_load_from_a_scan_skips_this_computer() {
+        let interfaces = [crate::iface::NetInterface {
+            name: "eth0".into(),
+            index: 1,
+            kind: crate::iface::InterfaceKind::Ethernet,
+            mac: None,
+            networks: vec!["192.168.1.73/24".parse().unwrap()],
+            gateway: None,
+            is_up: true,
+            is_default: true,
+        }];
+        let host = |last: u8, detection| HostRecord {
+            status: HostStatus::Online,
+            detection: Some(detection),
+            ..HostRecord::offline(Ipv4Addr::new(192, 168, 1, last))
+        };
+        let hosts = [
+            host(1, Detection::Icmp),
+            host(30, Detection::Arp),
+            host(
+                31,
+                Detection::Tcp {
+                    port: 80,
+                    open: true,
+                },
+            ),
+            host(73, Detection::Icmp),
+            HostRecord::offline(Ipv4Addr::new(192, 168, 1, 40)),
+        ];
+        assert_eq!(
+            FollowupLoad::from_scan(&hosts, &interfaces, true),
+            FollowupLoad {
+                devices: 3,
+                ping_silent: 2,
+                arp: true,
+            }
         );
     }
 

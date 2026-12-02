@@ -2,15 +2,16 @@
 
 use std::time::Duration;
 
+use netscout_core::arp;
 use netscout_core::history;
 use netscout_core::store::Paths;
 use netscout_core::watch::background::{self, Background};
 use netscout_core::watch::notify::{DesktopNotifier, Notice, Notifier};
 use netscout_core::watch::system::{SystemWatch, run_system};
 use netscout_core::watch::{
-    self, CUSTOM_INTERVAL_RANGE_SECS, Event, FOLLOWUP_RANGE_SECS, GRACE_RANGE_SECS, JournalEntry,
-    RunError, UNSTABLE_OUTAGES_RANGE, UNSTABLE_WINDOW_RANGE_MINS, WatchMode, WatchSettings,
-    WatchUpdate,
+    self, CUSTOM_INTERVAL_RANGE_SECS, Event, FOLLOWUP_RANGE_SECS, FollowupLoad, GRACE_RANGE_SECS,
+    JournalEntry, RunError, UNSTABLE_OUTAGES_RANGE, UNSTABLE_WINDOW_RANGE_MINS, WatchMode,
+    WatchSettings, WatchUpdate,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use tokio::sync::mpsc;
@@ -73,9 +74,10 @@ pub(crate) fn form(settings: &WatchSettings, background: bool) -> WatchForm {
     }
 }
 
-/// Trafic de la sonde de suivi pour l'intervalle saisi : sur les appareils suivis, ou sur 20
-/// appareils pour l'exemple tant qu'aucun n'est connu.
-pub(crate) fn followup_traffic(devices: i32, followup: &str) -> String {
+/// Trafic de la sonde de suivi pour l'intervalle saisi : sur les appareils suivis, dont
+/// `ping_silent` reçoivent aussi une requête ARP, ou sur 20 appareils pour l'exemple tant
+/// qu'aucun n'est connu.
+pub(crate) fn followup_traffic(devices: i32, ping_silent: i32, followup: &str) -> String {
     let (low, high) = FOLLOWUP_RANGE_SECS;
     let Some(every) = followup
         .trim()
@@ -86,11 +88,23 @@ pub(crate) fn followup_traffic(devices: i32, followup: &str) -> String {
     else {
         return format!("indiquez un nombre de secondes, de {low} à {high}");
     };
+    let example = FollowupLoad {
+        devices: 20,
+        ..FollowupLoad::default()
+    };
     match usize::try_from(devices).ok().filter(|&devices| devices > 0) {
-        Some(devices) => watch::describe_followup_traffic(devices, every),
+        Some(devices) => {
+            let ping_silent = usize::try_from(ping_silent).unwrap_or(0);
+            let load = FollowupLoad {
+                devices,
+                ping_silent,
+                arp: ping_silent > 0,
+            };
+            watch::describe_followup_traffic(load, every)
+        }
         None => format!(
             "{} (exemple : le nombre réel s'affiche après un scan)",
-            watch::describe_followup_traffic(20, every)
+            watch::describe_followup_traffic(example, every)
         ),
     }
 }
@@ -201,11 +215,11 @@ pub fn show(window: &AppWindow, state: &mut UiState) {
     state.watch.background = Background::new().is_ok_and(|tasks| tasks.is_enabled());
     window.set_watch_background_active(state.watch.background);
     window.set_watch_form(form(&state.settings.watch, state.watch.background));
-    window.set_watch_devices(if state.watch.running() {
-        window.get_watch_present()
-    } else {
-        i32::try_from(state.table.online_count()).unwrap_or(i32::MAX)
-    });
+    if !state.watch.running() {
+        let arp = state.settings.arp && arp::system_sweeper(&state.arp).is_some();
+        let load = state.table.followup_load(&state.details.interfaces, arp);
+        show_followup_load(window, load);
+    }
     window.set_watch_error(SharedString::new());
     window.set_watch_info(SharedString::new());
     refresh_status(window, state);
@@ -384,6 +398,13 @@ pub fn stop(state: &mut UiState) {
     }
 }
 
+/// Appareils visés par la sonde de suivi, et requêtes ARP en plus des pings.
+fn show_followup_load(window: &AppWindow, load: FollowupLoad) {
+    let arp = if load.arp { load.ping_silent } else { 0 };
+    window.set_watch_devices(i32::try_from(load.devices).unwrap_or(i32::MAX));
+    window.set_watch_ping_silent(i32::try_from(arp).unwrap_or(i32::MAX));
+}
+
 pub fn update(window: &AppWindow, state: &mut UiState, update: WatchUpdate) {
     match update {
         WatchUpdate::Entry(entry) => {
@@ -393,10 +414,9 @@ pub fn update(window: &AppWindow, state: &mut UiState, update: WatchUpdate) {
             }
         }
         WatchUpdate::Present(devices) => {
-            let count = i32::try_from(devices.len()).unwrap_or(i32::MAX);
-            window.set_watch_present(count);
-            window.set_watch_devices(count);
+            window.set_watch_present(i32::try_from(devices.len()).unwrap_or(i32::MAX));
         }
+        WatchUpdate::Followup(load) => show_followup_load(window, load),
         WatchUpdate::SlowPass {
             took,
             interval,
@@ -548,16 +568,21 @@ mod tests {
     #[test]
     fn followup_traffic_follows_the_typed_interval() {
         assert_eq!(
-            followup_traffic(20, "10"),
+            followup_traffic(20, 0, "10"),
             "environ 2 paquets par seconde pour 20 appareils"
         );
         assert_eq!(
-            followup_traffic(0, "10"),
+            followup_traffic(20, 10, "10"),
+            "environ 3 paquets par seconde pour 20 appareils, dont 10 qui ignorent le ping \
+             (ping puis ARP)"
+        );
+        assert_eq!(
+            followup_traffic(0, 0, "10"),
             "environ 2 paquets par seconde pour 20 appareils (exemple : le nombre réel \
              s'affiche après un scan)"
         );
         assert_eq!(
-            followup_traffic(20, "3"),
+            followup_traffic(20, 0, "3"),
             "indiquez un nombre de secondes, de 5 à 60"
         );
     }

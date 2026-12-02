@@ -11,7 +11,9 @@ use netscout_core::export::detection_label;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, Snapshot};
 use netscout_core::host::{HostRecord, HostStatus};
+use netscout_core::iface::NetInterface;
 use netscout_core::services;
+use netscout_core::watch::FollowupLoad;
 
 /// Changement à reporter sur le modèle affiché.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -203,6 +205,11 @@ impl HostTable {
 
     pub fn visible_record(&self, index: usize) -> Option<&HostRecord> {
         self.hosts.get(self.visible.get(index)?)
+    }
+
+    /// Charge de la sonde de suivi d'après le dernier scan.
+    pub fn followup_load(&self, interfaces: &[NetInterface], arp: bool) -> FollowupLoad {
+        FollowupLoad::from_scan(self.hosts.values(), interfaces, arp)
     }
 
     pub fn online_count(&self) -> usize {

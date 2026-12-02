@@ -233,13 +233,14 @@ pub(crate) fn ctrl_c_token() -> CancellationToken {
 }
 
 /// Affiche les événements jusqu'à la fin de la surveillance ; la liste des appareils
-/// présents une seule fois, après l'inventaire, avec le trafic de la sonde de suivi.
+/// présents une seule fois, après l'inventaire, puis le trafic mesuré à la première sonde de suivi.
 async fn print_updates(
     mut updates: mpsc::Receiver<WatchUpdate>,
     json: bool,
     followup: Option<Duration>,
 ) -> Result<()> {
     let mut inventory_shown = false;
+    let mut traffic_shown = false;
     while let Some(update) = updates.recv().await {
         match update {
             WatchUpdate::Entry(entry) => print_entry(&entry, json)?,
@@ -247,15 +248,19 @@ async fn print_updates(
                 for device in &devices {
                     println!("    présent : {}", device.label());
                 }
-                if let Some(every) = followup {
-                    println!(
-                        "    sonde de suivi : {}",
-                        watch::describe_followup_traffic(devices.len(), every)
-                    );
-                }
                 inventory_shown = true;
             }
             WatchUpdate::Present(_) => {}
+            WatchUpdate::Followup(load) if !json && !traffic_shown => {
+                if let Some(every) = followup {
+                    println!(
+                        "    sonde de suivi : {}",
+                        watch::describe_followup_traffic(load, every)
+                    );
+                }
+                traffic_shown = true;
+            }
+            WatchUpdate::Followup(_) => {}
             WatchUpdate::SlowPass {
                 took,
                 interval,

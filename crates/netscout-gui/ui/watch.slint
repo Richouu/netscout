@@ -111,9 +111,11 @@ export component WatchDialog inherits Overlay {
     in property <bool> background-active;
     /// Appareils suivis, pour estimer le trafic de la sonde de suivi.
     in property <int> devices;
+    /// Ceux qui ignorent le ping et reçoivent en plus une requête ARP (0 sans mode ARP).
+    in property <int> ping-silent;
 
     /// « environ 2 paquets par seconde pour 20 appareils », ou l'erreur de saisie.
-    pure callback traffic(int, string) -> string;
+    pure callback traffic(int, int, string) -> string;
 
     callback start();
     callback stop();
@@ -274,7 +276,7 @@ export component WatchDialog inherits Overlay {
                 }
 
                 if root.form.instability: Note {
-                    text: @tr("La sonde de suivi envoie un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas : {0}.", root.traffic(root.devices, root.form.followup));
+                    text: @tr("La sonde de suivi envoie un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas : {0}.", root.traffic(root.devices, root.ping-silent, root.form.followup));
                 }
 
             }

@@ -349,8 +349,8 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
         });
     });
 
-    window.on_followup_traffic(|devices, followup| {
-        watch::followup_traffic(devices, &followup).into()
+    window.on_followup_traffic(|devices, silent, followup| {
+        watch::followup_traffic(devices, silent, &followup).into()
     });
 
     let call = with_state(window, state);

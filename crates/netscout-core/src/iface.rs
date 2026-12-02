@@ -37,6 +37,14 @@ impl NetInterface {
     }
 }
 
+/// Adresse de cet ordinateur sur l'une de ses interfaces.
+pub fn is_local_address(interfaces: &[NetInterface], ip: Ipv4Addr) -> bool {
+    interfaces
+        .iter()
+        .flat_map(|interface| &interface.networks)
+        .any(|network| network.addr() == ip)
+}
+
 /// Liste les interfaces du système.
 pub fn list_interfaces() -> Vec<NetInterface> {
     netdev::get_interfaces()
