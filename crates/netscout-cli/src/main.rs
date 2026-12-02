@@ -13,6 +13,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use netscout_core::arp;
+use netscout_core::diagnose::count;
 use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
@@ -259,7 +260,10 @@ async fn collect_hosts(
             ScanEvent::Progress { done, total } if show_progress => {
                 let shown = hosts.len();
                 let s = if shown > 1 { "s" } else { "" };
-                eprint!("\r{done}/{total} adresses, {shown} hôte{s} affiché{s}");
+                eprint!(
+                    "\r{}, {shown} hôte{s} affiché{s}",
+                    addresses(done, total, "adresse")
+                );
                 let _ = std::io::stderr().flush();
             }
             ScanEvent::Progress { .. } => {}
@@ -323,10 +327,9 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
     }
     writeln!(
         out,
-        "\n{} en ligne, {}/{} adresses sondées en {:.1} s{}",
+        "\n{} en ligne, {} en {:.1} s{}",
         summary.online,
-        summary.probed,
-        summary.total,
+        addresses(summary.probed, summary.total, "adresse sondée"),
         summary.duration_ms as f64 / 1000.0,
         if summary.cancelled {
             " (interrompu)"
@@ -335,6 +338,11 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
         },
     )?;
     Ok(())
+}
+
+/// « 0/1 adresse », « 3/254 adresses sondées » : l'accord suit le total.
+fn addresses(done: u64, total: u64, words: &str) -> String {
+    format!("{done}/{}", count(total, words))
 }
 
 /// Coupe un texte trop long pour sa colonne, en le signalant par « … ».
@@ -435,6 +443,17 @@ mod tests {
                 "30s"
             ])
             .is_err()
+        );
+    }
+
+    #[test]
+    fn addresses_agree_with_the_total() {
+        assert_eq!(addresses(0, 1, "adresse"), "0/1 adresse");
+        assert_eq!(addresses(1, 1, "adresse sondée"), "1/1 adresse sondée");
+        assert_eq!(addresses(1, 254, "adresse"), "1/254 adresses");
+        assert_eq!(
+            addresses(254, 254, "adresse sondée"),
+            "254/254 adresses sondées"
         );
     }
 

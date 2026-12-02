@@ -246,7 +246,8 @@ pub const DURATION_EXAMPLES: &str = "90, 90 s, 2 min, 2 min 30, 1 h";
 
 /// Durée saisie, partout la même règle : « 90 », « 90 s », « 2 min », « 2 min 30 », « 2m30s »,
 /// « 1 h », « 1 h 05 ». Un nombre seul compte en secondes ; après une unité, il compte dans
-/// l'unité suivante (« 2 min 30 » : 30 s ; « 1 h 05 » : 5 min). Relit aussi ce qu'affiche
+/// l'unité suivante (« 2 min 30 » : 30 s ; « 1 h 05 » : 5 min). Après une unité plus grande,
+/// un nombre dépasse au plus 59 (« 2 min 90 » est refusé). Relit aussi ce qu'affiche
 /// [`format_duration`] pour une durée entière.
 pub fn parse_duration(text: &str) -> Result<Duration, String> {
     let text = text.trim();
@@ -276,7 +277,7 @@ pub fn parse_duration(text: &str) -> Result<Duration, String> {
             ("h" | "heure" | "heures", _) => 3600,
             _ => return Err(invalid()),
         };
-        if previous.is_some_and(|previous| factor >= previous) {
+        if previous.is_some_and(|previous| factor >= previous || number > 59) {
             return Err(invalid());
         }
         total = number
@@ -758,6 +759,9 @@ mod tests {
         assert_eq!(parse_duration("1h30"), secs(5400));
         assert_eq!(parse_duration("10 secondes"), secs(10));
         assert_eq!(parse_duration("5 minutes"), secs(300));
+        assert_eq!(parse_duration("2 min 59"), secs(179));
+        assert_eq!(parse_duration("1 h 59 min 59 s"), secs(7199));
+        assert_eq!(parse_duration("90 min"), secs(5400));
         for wrong in [
             "",
             "min",
@@ -766,6 +770,10 @@ mod tests {
             "30 20",
             "2 min 30 s 4",
             "1,5 min",
+            "2 min 90",
+            "2 min 60 s",
+            "1 h 75",
+            "1 h 90 s",
         ] {
             let error = parse_duration(wrong).unwrap_err();
             assert!(

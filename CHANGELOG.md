@@ -12,8 +12,8 @@ puis une ligne « - » par changement.
 - Sur un petit écran (1024 × 768), la fenêtre s'ouvre à sa taille, au lieu de dépasser à droite et en bas.
 - Après une mise à jour, ce message liste toutes les nouveautés depuis la version utilisée jusque-là, et non plus seulement la dernière.
 - En cas de plantage, un rapport est écrit dans crash.log, dans le dossier des données.
-- Paquets Linux : la fenêtre ne s'ouvrait pas sous X11 sans libxkbcommon-x11, libxcursor et libxi, désormais installées avec NetScout.
-- Accords corrigés : « 1 sonde, 1 réponse », « 1 appareil présent ».
+- Paquets Linux : la fenêtre ne s'ouvrait pas sous X11 sans libxkbcommon-x11, libx11, libxcursor, libxi et libxrandr, désormais installées avec NetScout.
+- Accords corrigés : « 1 sonde, 1 réponse », « 1 appareil présent », « 1/1 adresse sondée ».
 
 ## 0.5.0 — 1er décembre 2026
 
