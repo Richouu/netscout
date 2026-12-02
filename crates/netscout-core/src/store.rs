@@ -96,6 +96,10 @@ impl Paths {
         self.data.join("favorites.json")
     }
 
+    pub fn networks_file(&self) -> PathBuf {
+        self.data.join("networks.json")
+    }
+
     pub fn history_dir(&self) -> PathBuf {
         self.data.join("history")
     }

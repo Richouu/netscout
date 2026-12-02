@@ -7,7 +7,7 @@ import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
-import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
+import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetworkDialog, SettingsDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
 import { DiagnoseDialog } from "diagnose.slint";
 import { PortsDialog } from "ports.slint";
@@ -103,6 +103,12 @@ export component AppWindow inherits Window {
     in property <string> free-summary;
     in property <string> free-ranges;
     in property <string> free-note;
+    in-out property <bool> network-open: false;
+    in-out property <string> network-name;
+    in-out property <string> network-note;
+    in property <string> network-gateway;
+    in property <string> network-known;
+    in property <bool> network-can-name;
     in-out property <bool> dhcp-open: false;
     in property <string> dhcp-explanation;
     in property <string> dhcp-result;
@@ -203,6 +209,9 @@ export component AppWindow inherits Window {
     callback import-list();
     callback show-history();
     callback show-free();
+    callback show-network();
+    callback save-network();
+    callback forget-network();
     callback show-dhcp();
     callback search-dhcp();
     callback close-history();
@@ -353,6 +362,12 @@ export component AppWindow inherits Window {
                 enabled: root.phase == Phase.idle && root.finished;
                 activated => {
                     root.show-free();
+                }
+            }
+            MenuItem {
+                title: @tr("Réseau du client…");
+                activated => {
+                    root.show-network();
                 }
             }
             MenuItem {
@@ -1299,6 +1314,23 @@ export component AppWindow inherits Window {
         }
         close => {
             root.free-open = false;
+        }
+    }
+
+    if root.network-open: NetworkDialog {
+        name <=> root.network-name;
+        note <=> root.network-note;
+        gateway: root.network-gateway;
+        known: root.network-known;
+        can-name: root.network-can-name;
+        save => {
+            root.save-network();
+        }
+        forget => {
+            root.forget-network();
+        }
+        close => {
+            root.network-open = false;
         }
     }
 

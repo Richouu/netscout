@@ -9,6 +9,7 @@ use netscout_core::diagnose::count;
 use netscout_core::history::{self, Baseline, History, Snapshot};
 use netscout_core::host::{HostRecord, HostStatus};
 use netscout_core::iface;
+use netscout_core::networks::Networks;
 use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX};
 use netscout_core::scanner::ScanSummary;
 use netscout_core::settings::{self, Column, Settings};
@@ -346,6 +347,120 @@ pub fn show_free(window: &AppWindow, state: &UiState) {
         .into(),
     );
     window.set_free_open(true);
+}
+
+/// Fiche du réseau reçue : reconnaît le réseau du carnet par la MAC de sa passerelle, note la
+/// visite, montre ses favoris et refait la ligne sous l'en-tête.
+pub fn network_seen(window: &AppWindow, state: &mut UiState) {
+    let sheet = state.sheet.as_ref();
+    let gateway_mac = sheet.and_then(|sheet| sheet.gateway_mac);
+    let known = state
+        .networks
+        .as_ref()
+        .zip(gateway_mac)
+        .and_then(|(networks, mac)| networks.get(mac))
+        .map(|network| (network.gateway_mac, network.name.clone()));
+    if let (Some((mac, _)), Some(networks)) = (&known, state.networks.as_mut()) {
+        let range = sheet
+            .and_then(|sheet| sheet.address)
+            .map(|address| address.trunc().to_string());
+        networks.visit(
+            *mac,
+            sheet.and_then(|sheet| sheet.gateway),
+            range.as_deref(),
+            history::now_millis(),
+        );
+        save_networks(window, state);
+    }
+    state
+        .favorites
+        .set_network(known.as_ref().map(|(mac, _)| *mac));
+    state.table.set_favorites(&state.favorites);
+    rebuild_rows(state);
+    let line = crate::app::network_line(state.sheet.as_ref(), state.public_ip.as_ref());
+    window.set_network_line(
+        match known {
+            Some((_, name)) if !line.is_empty() => format!("Réseau « {name} »   ·   {line}"),
+            _ => line,
+        }
+        .into(),
+    );
+}
+
+fn save_networks(window: &AppWindow, state: &UiState) {
+    if let (Some(paths), Some(networks)) = (&state.paths, &state.networks)
+        && let Err(error) = networks.save(&paths.networks_file())
+    {
+        window.set_notice(format!("Carnet des réseaux non enregistré : {error}").into());
+    }
+}
+
+/// Scan › Réseau du client… : nom et note du réseau de cette passerelle, et le carnet.
+pub fn show_network(window: &AppWindow, state: &UiState) {
+    let sheet = state.sheet.as_ref();
+    let gateway_mac = sheet.and_then(|sheet| sheet.gateway_mac);
+    let current = state
+        .networks
+        .as_ref()
+        .zip(gateway_mac)
+        .and_then(|(networks, mac)| networks.get(mac));
+    let gateway = match (sheet.and_then(|sheet| sheet.gateway), gateway_mac) {
+        _ if state.networks.is_none() => {
+            "Carnet des réseaux illisible : rien ne sera enregistré.".to_owned()
+        }
+        (Some(ip), Some(mac)) => {
+            format!("Passerelle {ip}, MAC {mac} : c'est elle qui reconnaît ce réseau.")
+        }
+        _ => "Passerelle ou sa MAC inconnue : ce réseau ne peut pas être reconnu.".to_owned(),
+    };
+    window.set_network_gateway(gateway.into());
+    window.set_network_can_name(state.networks.is_some() && gateway_mac.is_some());
+    window.set_network_name(current.map(|n| n.name.clone()).unwrap_or_default().into());
+    window.set_network_note(current.map(|n| n.note.clone()).unwrap_or_default().into());
+    let known: Vec<String> = state
+        .networks
+        .iter()
+        .flat_map(Networks::iter)
+        .map(|network| {
+            let gateway = network
+                .gateway
+                .map(|ip| format!(", passerelle {ip}"))
+                .unwrap_or_default();
+            format!(
+                "{}{gateway}, dernière visite le {}",
+                network.name,
+                history::format_timestamp(network.last_seen)
+            )
+        })
+        .collect();
+    window.set_network_known(
+        if known.is_empty() {
+            "Aucun réseau dans le carnet.".to_owned()
+        } else {
+            known.join("\n")
+        }
+        .into(),
+    );
+    window.set_network_open(true);
+}
+
+/// Enregistre (`keep`) ou oublie le réseau de la passerelle actuelle. Ses favoris restent
+/// dans favorites.json et réapparaissent si le réseau est de nouveau nommé.
+pub fn save_network(window: &AppWindow, state: &mut UiState, keep: bool) {
+    let Some(sheet) = &state.sheet else { return };
+    let (Some(mac), Some(networks)) = (sheet.gateway_mac, state.networks.as_mut()) else {
+        return;
+    };
+    let (name, note) = if keep {
+        (window.get_network_name(), window.get_network_note())
+    } else {
+        (SharedString::new(), SharedString::new())
+    };
+    if networks.name(mac, &name, &note, sheet.gateway, history::now_millis()) {
+        save_networks(window, state);
+    }
+    window.set_network_open(false);
+    network_seen(window, state);
 }
 
 pub fn show_dhcp(window: &AppWindow) {

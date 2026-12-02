@@ -15,6 +15,7 @@ use netscout_core::history::{self, Baseline};
 use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::nas;
 use netscout_core::netinfo::NetworkSheet;
+use netscout_core::networks::Networks;
 use netscout_core::osdetect::OsGuess;
 use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::ScanSummary;
@@ -62,6 +63,11 @@ pub(crate) struct UiState {
     pub(crate) paths: Option<Paths>,
     pub(crate) settings: Settings,
     pub(crate) favorites: Favorites,
+    /// Carnet des réseaux ; `None` s'il est illisible (il n'est alors jamais réécrit).
+    pub(crate) networks: Option<Networks>,
+    /// Dernière fiche du réseau et IP publique, pour refaire la ligne sous l'en-tête.
+    pub(crate) sheet: Option<NetworkSheet>,
+    pub(crate) public_ip: Option<Result<Ipv4Addr, String>>,
     /// Appareils du scan précédent de la même plage.
     pub(crate) baseline: Option<Baseline>,
     pub(crate) previous_hosts: Vec<HostRecord>,
@@ -108,7 +114,8 @@ impl App {
         let (ui_tx, ui_rx) = mpsc::unbounded_channel();
         let cancel = Rc::new(RefCell::new(None));
 
-        let (paths, mut settings, favorites, problems) = load_library();
+        let (paths, mut settings, favorites, mut problems) = load_library();
+        let networks = load_networks(paths.as_ref(), &mut problems);
         // Avant tout enregistrement : distingue un premier lancement d'une mise à jour.
         let existing_user = paths
             .as_ref()
@@ -154,6 +161,9 @@ impl App {
             paths,
             settings,
             favorites,
+            networks,
+            sheet: None,
+            public_ip: None,
             baseline: None,
             previous_hosts: Vec::new(),
             scanned: None,
@@ -327,6 +337,18 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
 
     let call = with_state(window, state);
     window.on_show_free(move || call(&|window, state| library::show_free(window, state)));
+
+    let call = with_state(window, state);
+    window.on_show_network(move || call(&|window, state| library::show_network(window, state)));
+
+    let call = with_state(window, state);
+    window
+        .on_save_network(move || call(&|window, state| library::save_network(window, state, true)));
+
+    let call = with_state(window, state);
+    window.on_forget_network(move || {
+        call(&|window, state| library::save_network(window, state, false))
+    });
 
     let call = with_state(window, state);
     window.on_show_dhcp(move || call(&|window, _| library::show_dhcp(window)));
@@ -505,6 +527,20 @@ fn load_library() -> (Option<Paths>, Settings, Favorites, Vec<String>) {
     (Some(paths), settings, favorites, problems)
 }
 
+/// Carnet des réseaux ; `None` s'il est illisible, pour ne pas l'écraser.
+fn load_networks(paths: Option<&Paths>, problems: &mut Vec<String>) -> Option<Networks> {
+    let Some(paths) = paths else {
+        return Some(Networks::default());
+    };
+    match Networks::load(&paths.networks_file()) {
+        Ok(networks) => Some(networks),
+        Err(error) => {
+            problems.push(format!("Carnet des réseaux illisible : {error}."));
+            None
+        }
+    }
+}
+
 /// Traitement d'un rappel sur le thread UI.
 type UiHandler<'a> = &'a dyn Fn(&AppWindow, &mut UiState);
 
@@ -662,7 +698,9 @@ async fn receive_messages(
                 window.set_error("Aucune interface active : indiquez une plage à scanner.".into());
             }
             UiMessage::Network { sheet, public_ip } => {
-                window.set_network_line(network_line(sheet.as_ref(), public_ip.as_ref()).into());
+                state.sheet = sheet;
+                state.public_ip = public_ip;
+                library::network_seen(&window, &mut state);
             }
             UiMessage::Environment { tools, interfaces } => {
                 state.details.tools = tools;
@@ -859,7 +897,7 @@ pub(crate) fn format_decimal(value: f64) -> String {
 }
 
 /// Fiche du réseau en une ligne, sous l'en-tête ; l'adresse est déjà dans la plage proposée.
-fn network_line(
+pub(crate) fn network_line(
     sheet: Option<&NetworkSheet>,
     public_ip: Option<&Result<Ipv4Addr, String>>,
 ) -> String {

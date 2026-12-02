@@ -24,6 +24,10 @@ pub struct Favorite {
     pub hostname: Option<String>,
     #[serde(default)]
     pub vendor: Option<String>,
+    /// Réseau du carnet (MAC de sa passerelle) auquel le favori appartient ; aucun : visible
+    /// sur tous les réseaux.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<MacAddr>,
 }
 
 impl Favorite {
@@ -35,6 +39,7 @@ impl Favorite {
             note: String::new(),
             hostname: record.hostname.clone(),
             vendor: record.vendor.clone(),
+            network: None,
         }
     }
 
@@ -51,6 +56,16 @@ impl Favorite {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Favorites {
     items: Vec<Favorite>,
+    /// Réseau nommé du carnet où l'on se trouve : ses favoris s'ajoutent aux favoris globaux.
+    #[serde(skip)]
+    current: Option<MacAddr>,
+}
+
+impl Favorite {
+    /// Favori global, ou du réseau `current`.
+    fn visible_on(&self, current: Option<MacAddr>) -> bool {
+        self.network.is_none() || self.network == current
+    }
 }
 
 impl Favorites {
@@ -69,12 +84,31 @@ impl Favorites {
         store::write_atomic(path, &text)
     }
 
+    /// Se place sur un réseau nommé du carnet (MAC de sa passerelle), ou sur aucun.
+    pub fn set_network(&mut self, network: Option<MacAddr>) {
+        self.current = network;
+    }
+
+    /// Favoris visibles ici : les globaux et ceux du réseau courant.
     pub fn iter(&self) -> impl Iterator<Item = &Favorite> {
+        let current = self.current;
+        self.items.iter().filter(move |f| f.visible_on(current))
+    }
+
+    /// Tous les favoris, de tous les réseaux.
+    pub fn all(&self) -> impl Iterator<Item = &Favorite> {
         self.items.iter()
     }
 
+    fn position(&self, matches: impl Fn(&Favorite) -> bool) -> Option<usize> {
+        let current = self.current;
+        self.items
+            .iter()
+            .position(|favorite| favorite.visible_on(current) && matches(favorite))
+    }
+
     pub fn get(&self, ip: Ipv4Addr) -> Option<&Favorite> {
-        self.items.iter().find(|favorite| favorite.ip == ip)
+        self.iter().find(|favorite| favorite.ip == ip)
     }
 
     pub fn contains(&self, ip: Ipv4Addr) -> bool {
@@ -83,11 +117,14 @@ impl Favorites {
 
     /// Ajoute l'hôte s'il n'est pas favori, le retire sinon. Renvoie `true` s'il l'est devenu.
     pub fn toggle(&mut self, record: &HostRecord) -> bool {
-        if let Some(index) = self.items.iter().position(|f| f.ip == record.ip) {
+        if let Some(index) = self.position(|f| f.ip == record.ip) {
             self.items.remove(index);
             false
         } else {
-            self.items.push(Favorite::from_record(record));
+            self.items.push(Favorite {
+                network: self.current,
+                ..Favorite::from_record(record)
+            });
             self.items.sort_by_key(|favorite| favorite.ip);
             true
         }
@@ -95,8 +132,9 @@ impl Favorites {
 
     /// Modifie le nom et la note ; `false` si l'IP n'est pas un favori.
     pub fn edit(&mut self, ip: Ipv4Addr, label: &str, note: &str) -> bool {
-        match self.items.iter_mut().find(|favorite| favorite.ip == ip) {
-            Some(favorite) => {
+        match self.position(|favorite| favorite.ip == ip) {
+            Some(index) => {
+                let favorite = &mut self.items[index];
                 label.trim().clone_into(&mut favorite.label);
                 note.trim().clone_into(&mut favorite.note);
                 true
@@ -108,13 +146,10 @@ impl Favorites {
     /// Met à jour un favori avec un hôte vu en ligne : derniers nom, fabricant et MAC, et
     /// nouvelle IP si sa MAC est apparue ailleurs. Renvoie `true` si quelque chose a changé.
     pub fn observe(&mut self, record: &HostRecord) -> bool {
-        let by_mac = record.mac.and_then(|mac| {
-            self.items
-                .iter()
-                .position(|favorite| favorite.mac == Some(mac))
-        });
-        let Some(index) = by_mac.or_else(|| self.items.iter().position(|f| f.ip == record.ip))
-        else {
+        let by_mac = record
+            .mac
+            .and_then(|mac| self.position(|favorite| favorite.mac == Some(mac)));
+        let Some(index) = by_mac.or_else(|| self.position(|f| f.ip == record.ip)) else {
             return false;
         };
         // L'IP a été reprise par un autre favori : on ne déplace pas celui-ci dessus.
@@ -154,6 +189,39 @@ mod tests {
         record.mac = mac;
         record.hostname = Some(format!("hote{last}"));
         record
+    }
+
+    #[test]
+    fn network_favorites_stay_on_their_network() {
+        const BOX: MacAddr = MacAddr::new([0x10, 0, 0, 0, 0, 1]);
+        const OTHER: MacAddr = MacAddr::new([0x10, 0, 0, 0, 0, 2]);
+        let mut favorites = Favorites::default();
+        favorites.toggle(&record(5, Some(MAC)));
+        favorites.set_network(Some(BOX));
+        favorites.toggle(&record(6, None));
+        favorites.edit(Ipv4Addr::new(10, 0, 0, 6), "Serveur du cabinet", "");
+        assert_eq!(favorites.iter().count(), 2);
+        favorites.set_network(Some(OTHER));
+        assert_eq!(
+            favorites.iter().map(|f| f.ip).collect::<Vec<_>>(),
+            [Ipv4Addr::new(10, 0, 0, 5)]
+        );
+        // Le 10.0.0.6 d'un autre client n'est ni retiré, ni renommé, ni déplacé ici.
+        assert!(!favorites.edit(Ipv4Addr::new(10, 0, 0, 6), "x", ""));
+        assert!(!favorites.observe(&record(6, None)));
+        assert!(favorites.toggle(&record(6, None)));
+        assert_eq!(favorites.all().count(), 3);
+        favorites.set_network(None);
+        assert_eq!(favorites.iter().count(), 1);
+        let dir = TempDir::new("favorites-networks");
+        let path = dir.0.join("favorites.json");
+        favorites.save(&path).unwrap();
+        let mut loaded = Favorites::load(&path).unwrap();
+        loaded.set_network(Some(BOX));
+        assert_eq!(
+            loaded.get(Ipv4Addr::new(10, 0, 0, 6)).unwrap().label,
+            "Serveur du cabinet"
+        );
     }
 
     #[test]

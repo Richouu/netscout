@@ -507,6 +507,90 @@ export component FreeDialog inherits Overlay {
     }
 }
 
+/// Scan › Réseau du client… : nom et note du réseau reconnu par sa passerelle, et le carnet.
+export component NetworkDialog inherits Overlay {
+    in-out property <string> name;
+    in-out property <string> note;
+    /// « Passerelle 192.168.1.1, MAC … » ou la raison pour laquelle on ne peut pas nommer.
+    in property <string> gateway;
+    /// Réseaux du carnet, un par ligne.
+    in property <string> known;
+    in property <bool> can-name;
+
+    callback save();
+    callback forget();
+
+    title: @tr("Réseau du client");
+    card-width: 600px;
+    card-height: 520px;
+
+    Text {
+        color: Theme.muted;
+        wrap: word-wrap;
+        text: root.gateway;
+    }
+
+    if root.can-name: Field {
+        label: @tr("Nom du client ou du lieu");
+        hint: @tr("Cabinet Dupont");
+        value <=> root.name;
+        first: true;
+    }
+
+    if root.can-name: Field {
+        label: @tr("Note");
+        value <=> root.note;
+    }
+
+    Text {
+        color: Theme.muted;
+        wrap: word-wrap;
+        text: @tr("Les favoris épinglés sur un réseau nommé n'apparaissent que sur lui ; les autres restent visibles partout.");
+    }
+
+    Text {
+        color: Palette.foreground;
+        font-weight: 600;
+        text: @tr("Carnet des réseaux");
+    }
+
+    TextEdit {
+        vertical-stretch: 1;
+        read-only: true;
+        wrap: word-wrap;
+        text: root.known;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+
+        Button {
+            text: @tr("Oublier ce réseau");
+            enabled: root.can-name;
+            clicked => {
+                root.forget();
+            }
+        }
+
+        Button {
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+
+        Button {
+            primary: true;
+            text: @tr("Enregistrer");
+            enabled: root.can-name;
+            clicked => {
+                root.save();
+            }
+        }
+    }
+}
+
 /// Scan › Serveurs DHCP… : ce qui sera envoyé, puis le bilan de la recherche.
 export component DhcpDialog inherits Overlay {
     in property <string> explanation;

@@ -169,7 +169,7 @@ impl WatchFiles {
         };
         match Favorites::load(&paths.favorites_file()) {
             Ok(favorites) => {
-                for favorite in favorites.iter() {
+                for favorite in favorites.all() {
                     known.insert(favorite.mac, favorite.ip);
                 }
             }

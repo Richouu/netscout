@@ -22,12 +22,14 @@ use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
 use netscout_core::neighbor::SystemNeighbors;
 use netscout_core::netinfo::{self, Dhcp, NetworkSheet};
+use netscout_core::networks::Networks;
 use netscout_core::osdetect::OsGuess;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX, LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
 use netscout_core::services;
+use netscout_core::store::Paths;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
@@ -109,7 +111,8 @@ struct Args {
     #[arg(long)]
     free: bool,
 
-    /// Affiche la fiche du réseau (passerelle, DNS, serveur DHCP, débit, Wi-Fi) au lieu de scanner
+    /// Affiche la fiche du réseau (passerelle, DNS, serveur DHCP, débit, Wi-Fi, et le nom du
+    /// réseau s'il est dans le carnet) au lieu de scanner
     #[arg(long, conflicts_with = "interfaces")]
     network: bool,
 
@@ -186,7 +189,12 @@ async fn run() -> Result<ExitCode> {
         } else {
             None
         };
-        print_network(&sheet, public_ip, args.json)?;
+        let client = sheet.gateway_mac.and_then(|mac| {
+            let paths = Paths::detect()?;
+            let networks = Networks::load(&paths.networks_file()).ok()?;
+            networks.get(mac).map(|network| network.name.clone())
+        });
+        print_network(&sheet, client.as_deref(), public_ip, args.json)?;
         return Ok(ExitCode::SUCCESS);
     }
     if args.dhcp {
@@ -480,6 +488,7 @@ fn detection_label(detection: Option<Detection>) -> String {
 
 fn print_network(
     sheet: &NetworkSheet,
+    client: Option<&str>,
     public_ip: Option<Result<Ipv4Addr, String>>,
     json: bool,
 ) -> Result<()> {
@@ -491,6 +500,7 @@ fn print_network(
         };
         let document = serde_json::json!({
             "network": sheet,
+            "client": client,
             "public_ip": address,
             "public_ip_error": error,
         });
@@ -498,6 +508,9 @@ fn print_network(
         return Ok(());
     }
     let mut rows = sheet.rows();
+    if let Some(client) = client {
+        rows.insert(0, ("Réseau", client.to_owned()));
+    }
     if let Some(public_ip) = public_ip {
         rows.push((
             "IP publique",
