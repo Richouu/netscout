@@ -189,6 +189,7 @@ export component AppWindow inherits Window {
     callback stop-watch();
     callback save-watch();
     pure callback followup-traffic(int, int, string) -> string;
+    pure callback read-watch-duration(int, string) -> string;
     /// Ouvre le diagnostic sur l'appareil sélectionné, sans le démarrer.
     callback show-diagnose();
     callback close-diagnose();
@@ -1141,6 +1142,9 @@ export component AppWindow inherits Window {
         ping-silent: root.watch-ping-silent;
         traffic(devices, silent, followup) => {
             return root.followup-traffic(devices, silent, followup);
+        }
+        read-duration(field, text) => {
+            return root.read-watch-duration(field, text);
         }
         start => {
             root.start-watch();

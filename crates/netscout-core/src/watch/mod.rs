@@ -241,25 +241,52 @@ impl Event {
     }
 }
 
-/// Durée saisie : « 30 », « 30s », « 5m », « 5 min », « 1h ». Sans unité : des secondes.
+/// Exemples de durées donnés dans les messages d'erreur.
+pub const DURATION_EXAMPLES: &str = "90, 90 s, 2 min, 2 min 30, 1 h";
+
+/// Durée saisie, partout la même règle : « 90 », « 90 s », « 2 min », « 2 min 30 », « 2m30s »,
+/// « 1 h », « 1 h 05 ». Un nombre seul compte en secondes ; après une unité, il compte dans
+/// l'unité suivante (« 2 min 30 » : 30 s ; « 1 h 05 » : 5 min). Relit aussi ce qu'affiche
+/// [`format_duration`] pour une durée entière.
 pub fn parse_duration(text: &str) -> Result<Duration, String> {
-    let text = text.trim().to_lowercase();
-    let split = text
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(text.len());
-    let (number, unit) = text.split_at(split);
-    let invalid = || format!("« {text} » n'est pas une durée (exemples : 30s, 5m, 1h)");
-    let number: u64 = number.parse().map_err(|_| invalid())?;
-    let factor = match unit.trim() {
-        "" | "s" | "sec" => 1,
-        "m" | "min" => 60,
-        "h" => 3600,
-        _ => return Err(invalid()),
-    };
-    number
-        .checked_mul(factor)
-        .map(Duration::from_secs)
-        .ok_or_else(invalid)
+    let text = text.trim();
+    let invalid = || format!("« {text} » n'est pas une durée (exemples : {DURATION_EXAMPLES})");
+    let lower = text.to_lowercase();
+    let mut rest = lower.as_str();
+    if rest.is_empty() {
+        return Err(invalid());
+    }
+    let mut total: u64 = 0;
+    let mut previous: Option<u64> = None;
+    while !rest.is_empty() {
+        let digits = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        let number: u64 = rest[..digits].parse().map_err(|_| invalid())?;
+        rest = rest[digits..].trim_start();
+        let letters = rest
+            .find(|c: char| !c.is_alphabetic())
+            .unwrap_or(rest.len());
+        let factor = match (&rest[..letters], previous) {
+            ("", None) => 1,
+            ("", Some(3600)) => 60,
+            ("", Some(60)) => 1,
+            ("s" | "sec" | "secs" | "seconde" | "secondes", _) => 1,
+            ("m" | "mn" | "min" | "mins" | "minute" | "minutes", _) => 60,
+            ("h" | "heure" | "heures", _) => 3600,
+            _ => return Err(invalid()),
+        };
+        if previous.is_some_and(|previous| factor >= previous) {
+            return Err(invalid());
+        }
+        total = number
+            .checked_mul(factor)
+            .and_then(|part| total.checked_add(part))
+            .ok_or_else(invalid)?;
+        previous = Some(factor);
+        rest = rest[letters..].trim_start();
+    }
+    Ok(Duration::from_secs(total))
 }
 
 /// Ce que coûte une sonde de suivi : un ping par appareil (cet ordinateur exclu), puis une
@@ -328,7 +355,8 @@ pub fn describe_followup_traffic(load: FollowupLoad, every: Duration) -> String 
     text
 }
 
-/// Durée lisible, arrondie : « 5,1 s » (une décimale sous 10 s), « 45 s », « 5 min », « 1 h 05 ».
+/// Durée lisible, arrondie : « 5,1 s » (une décimale sous 10 s), « 45 s », « 5 min », « 1 h »,
+/// « 1 h 05 ».
 pub fn format_duration(duration: Duration) -> String {
     let millis = u64::try_from(duration.as_millis()).unwrap_or(u64::MAX);
     let tenths = millis.saturating_add(50) / 100;
@@ -343,10 +371,10 @@ pub fn format_duration(duration: Duration) -> String {
         0..60 => format!("{secs} s"),
         60..3600 if secs.is_multiple_of(60) => format!("{} min", secs / 60),
         60..3600 => format!("{} min {:02} s", secs / 60, secs % 60),
-        _ => {
-            let mins = (secs + 30) / 60;
-            format!("{} h {:02}", mins / 60, mins % 60)
-        }
+        _ => match (secs + 30) / 60 {
+            mins if mins.is_multiple_of(60) => format!("{} h", mins / 60),
+            mins => format!("{} h {:02}", mins / 60, mins % 60),
+        },
     }
 }
 
@@ -601,7 +629,7 @@ mod tests {
         assert_eq!(format_duration(Duration::from_millis(64_500)), "1 min 05 s");
         assert_eq!(format_duration(Duration::from_secs(3929)), "1 h 05");
         assert_eq!(format_duration(Duration::from_secs(3930)), "1 h 06");
-        assert_eq!(format_duration(Duration::from_millis(3_599_600)), "1 h 00");
+        assert_eq!(format_duration(Duration::from_millis(3_599_600)), "1 h");
     }
 
     #[test]
@@ -714,6 +742,45 @@ mod tests {
         assert!(parse_duration("5 jours").is_err());
         assert!(parse_duration("m").is_err());
         assert!(parse_duration("99999999999999999999h").is_err());
+    }
+
+    #[test]
+    fn durations_accept_minutes_and_seconds_together() {
+        let secs = |secs| Ok(Duration::from_secs(secs));
+        assert_eq!(parse_duration("90"), secs(90));
+        assert_eq!(parse_duration("90 s"), secs(90));
+        assert_eq!(parse_duration("2 min"), secs(120));
+        assert_eq!(parse_duration("2 min 30"), secs(150));
+        assert_eq!(parse_duration("2 min 30 s"), secs(150));
+        assert_eq!(parse_duration("2m30s"), secs(150));
+        assert_eq!(parse_duration("1 h"), secs(3600));
+        assert_eq!(parse_duration("1 h 05"), secs(3900));
+        assert_eq!(parse_duration("1h30"), secs(5400));
+        assert_eq!(parse_duration("10 secondes"), secs(10));
+        assert_eq!(parse_duration("5 minutes"), secs(300));
+        for wrong in [
+            "",
+            "min",
+            "30 s 2 min",
+            "2 min 3 min",
+            "30 20",
+            "2 min 30 s 4",
+            "1,5 min",
+        ] {
+            let error = parse_duration(wrong).unwrap_err();
+            assert!(
+                error.contains("exemples : 90, 90 s, 2 min"),
+                "{wrong} : {error}"
+            );
+        }
+        for secs in [5, 45, 90, 300, 330, 3600, 3900] {
+            let shown = format_duration(Duration::from_secs(secs));
+            assert_eq!(
+                parse_duration(&shown),
+                Ok(Duration::from_secs(secs)),
+                "{shown}"
+            );
+        }
     }
 
     #[test]

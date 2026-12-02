@@ -98,6 +98,42 @@ component NumberField inherits HorizontalLayout {
     }
 }
 
+/// Durée saisie en clair, relue à côté : « soit 2 min 30 s », ou l'erreur avec des exemples.
+component DurationField inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> value;
+    in property <string> reading;
+
+    spacing: 4px;
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            color: Palette.foreground;
+            vertical-alignment: center;
+            text: root.label;
+        }
+
+        LineEdit {
+            width: 120px;
+            placeholder-text: "2 min 30";
+            text <=> root.value;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+
+    Text {
+        color: Palette.foreground;
+        opacity: 0.75;
+        wrap: word-wrap;
+        text: root.reading;
+    }
+}
+
 export component WatchDialog inherits Overlay {
     in-out property <WatchForm> form;
     in property <WatchStatus> status;
@@ -116,6 +152,8 @@ export component WatchDialog inherits Overlay {
 
     /// « environ 2 paquets par seconde pour 20 appareils », ou l'erreur de saisie.
     pure callback traffic(int, int, string) -> string;
+    /// Durée relue : 0 intervalle, 1 délai, 2 sonde de suivi, 3 fenêtre des micro-coupures.
+    pure callback read-duration(int, string) -> string;
 
     callback start();
     callback stop();
@@ -213,9 +251,10 @@ export component WatchDialog inherits Overlay {
                     }
                 }
 
-                if root.form.mode == 3: NumberField {
-                    label: @tr("Un passage toutes les (secondes)");
+                if root.form.mode == 3: DurationField {
+                    label: @tr("Un passage toutes les");
                     value <=> root.form.custom-interval;
+                    reading: root.read-duration(0, root.form.custom-interval);
                 }
 
                 Note {
@@ -226,9 +265,10 @@ export component WatchDialog inherits Overlay {
                     text: @tr("Délai avant « déconnecté »");
                 }
 
-                NumberField {
-                    label: @tr("Absent depuis (minutes)");
-                    value <=> root.form.grace-minutes;
+                DurationField {
+                    label: @tr("Absent depuis");
+                    value <=> root.form.grace;
+                    reading: root.read-duration(1, root.form.grace);
                 }
 
                 Note {
@@ -265,14 +305,16 @@ export component WatchDialog inherits Overlay {
                     value <=> root.form.unstable-outages;
                 }
 
-                if root.form.instability: NumberField {
-                    label: @tr("Dans une fenêtre de (minutes)");
+                if root.form.instability: DurationField {
+                    label: @tr("Dans une fenêtre de");
                     value <=> root.form.unstable-window;
+                    reading: root.read-duration(3, root.form.unstable-window);
                 }
 
-                if root.form.instability: NumberField {
-                    label: @tr("Sonde de suivi toutes les (secondes)");
+                if root.form.instability: DurationField {
+                    label: @tr("Sonde de suivi toutes les");
                     value <=> root.form.followup;
+                    reading: root.read-duration(2, root.form.followup);
                 }
 
                 if root.form.instability: Note {

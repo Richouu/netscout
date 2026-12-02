@@ -9,9 +9,9 @@ use netscout_core::watch::background::{self, Background};
 use netscout_core::watch::notify::{DesktopNotifier, Notice, Notifier};
 use netscout_core::watch::system::{SystemWatch, run_system};
 use netscout_core::watch::{
-    self, CUSTOM_INTERVAL_RANGE_SECS, Event, FOLLOWUP_RANGE_SECS, FollowupLoad, GRACE_RANGE_SECS,
-    JournalEntry, RunError, UNSTABLE_OUTAGES_RANGE, UNSTABLE_WINDOW_RANGE_MINS, WatchMode,
-    WatchSettings, WatchUpdate,
+    self, CUSTOM_INTERVAL_RANGE_SECS, DURATION_EXAMPLES, Event, FOLLOWUP_RANGE_SECS, FollowupLoad,
+    GRACE_RANGE_SECS, JournalEntry, RunError, UNSTABLE_OUTAGES_RANGE, UNSTABLE_WINDOW_RANGE_MINS,
+    WatchMode, WatchSettings, WatchUpdate, format_duration,
 };
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use tokio::sync::mpsc;
@@ -61,16 +61,17 @@ pub(crate) fn form(settings: &WatchSettings, background: bool) -> WatchForm {
             .position(|mode| *mode == settings.mode)
             .and_then(|index| i32::try_from(index).ok())
             .unwrap_or(1),
-        custom_interval: settings.custom_interval_secs.to_string().into(),
-        grace_minutes: (settings.grace_secs / 60).to_string().into(),
+        custom_interval: format_duration(Duration::from_secs(settings.custom_interval_secs)).into(),
+        grace: format_duration(Duration::from_secs(settings.grace_secs)).into(),
         notify: settings.notify,
         unknown_only: settings.unknown_only,
         sound: settings.sound,
         background,
         instability: settings.instability,
-        followup: settings.followup_secs.to_string().into(),
+        followup: format_duration(Duration::from_secs(settings.followup_secs)).into(),
         unstable_outages: settings.unstable_outages.to_string().into(),
-        unstable_window: settings.unstable_window_mins.to_string().into(),
+        unstable_window: format_duration(Duration::from_secs(settings.unstable_window_mins * 60))
+            .into(),
     }
 }
 
@@ -78,15 +79,8 @@ pub(crate) fn form(settings: &WatchSettings, background: bool) -> WatchForm {
 /// `ping_silent` reçoivent aussi une requête ARP, ou sur 20 appareils pour l'exemple tant
 /// qu'aucun n'est connu.
 pub(crate) fn followup_traffic(devices: i32, ping_silent: i32, followup: &str) -> String {
-    let (low, high) = FOLLOWUP_RANGE_SECS;
-    let Some(every) = followup
-        .trim()
-        .parse()
-        .ok()
-        .filter(|secs| (low..=high).contains(secs))
-        .map(Duration::from_secs)
-    else {
-        return format!("indiquez un nombre de secondes, de {low} à {high}");
+    let Ok(every) = read_duration(FOLLOWUP, followup) else {
+        return "durée de la sonde à corriger".to_owned();
     };
     let example = FollowupLoad {
         devices: 20,
@@ -109,6 +103,63 @@ pub(crate) fn followup_traffic(devices: i32, ping_silent: i32, followup: &str) -
     }
 }
 
+/// Champs de durée du formulaire, dans l'ordre de `read-duration` : libellé et bornes en
+/// secondes. La fenêtre des micro-coupures s'enregistre en minutes entières.
+const DURATION_FIELDS: [(&str, (u64, u64)); 4] = [
+    ("Intervalle", CUSTOM_INTERVAL_RANGE_SECS),
+    ("Délai", GRACE_RANGE_SECS),
+    ("Sonde de suivi", FOLLOWUP_RANGE_SECS),
+    (
+        "Fenêtre",
+        (
+            UNSTABLE_WINDOW_RANGE_MINS.0 * 60,
+            UNSTABLE_WINDOW_RANGE_MINS.1 * 60,
+        ),
+    ),
+];
+const INTERVAL: usize = 0;
+const GRACE: usize = 1;
+const FOLLOWUP: usize = 2;
+const WINDOW: usize = 3;
+
+/// Durée d'un champ, dans ses bornes ; sinon le message d'erreur, avec des exemples.
+fn read_duration(field: usize, text: &str) -> Result<Duration, String> {
+    let (label, (low, high)) = DURATION_FIELDS[field];
+    let range = format!(
+        "de {} à {}",
+        format_duration(Duration::from_secs(low)),
+        format_duration(Duration::from_secs(high))
+    );
+    let duration =
+        watch::parse_duration(text).map_err(|error| format!("{label} : {error}, {range}."))?;
+    if !(low..=high).contains(&duration.as_secs()) {
+        return Err(format!(
+            "{label} : {} hors limites, {range} (exemples : {DURATION_EXAMPLES}).",
+            format_duration(duration)
+        ));
+    }
+    if field == WINDOW && !duration.as_secs().is_multiple_of(60) {
+        return Err(format!(
+            "{label} : un nombre entier de minutes, {range} (exemple : 10 min)."
+        ));
+    }
+    Ok(duration)
+}
+
+/// Durée saisie relue en clair, à côté du champ : « soit 2 min 30 s », ou l'erreur.
+pub(crate) fn duration_reading(field: i32, text: &str) -> String {
+    let Some(field) = usize::try_from(field)
+        .ok()
+        .filter(|&field| field < DURATION_FIELDS.len())
+    else {
+        return String::new();
+    };
+    match read_duration(field, text) {
+        Ok(duration) => format!("soit {}", format_duration(duration)),
+        Err(error) => error,
+    }
+}
+
 /// Réglages saisis, vérifiés ; le message d'erreur sinon.
 pub(crate) fn read_form(
     form: &WatchForm,
@@ -119,44 +170,23 @@ pub(crate) fn read_form(
         .and_then(|index| WatchMode::ALL.get(index).copied())
         .unwrap_or_default();
     let custom_interval_secs = if mode == WatchMode::Custom {
-        form.custom_interval.trim().parse().map_err(|_| {
-            format!(
-                "Intervalle : un nombre de secondes, de {} à {}.",
-                CUSTOM_INTERVAL_RANGE_SECS.0, CUSTOM_INTERVAL_RANGE_SECS.1
-            )
-        })?
+        read_duration(INTERVAL, &form.custom_interval)?.as_secs()
     } else {
         current.custom_interval_secs
     };
-    let minutes: u64 = form.grace_minutes.trim().parse().map_err(|_| {
-        format!(
-            "Délai : un nombre de minutes, de {} à {}.",
-            GRACE_RANGE_SECS.0 / 60,
-            GRACE_RANGE_SECS.1 / 60
-        )
-    })?;
-    let followup_secs: u64 = form.followup.trim().parse().map_err(|_| {
-        format!(
-            "Sonde de suivi : un nombre de secondes, de {} à {}.",
-            FOLLOWUP_RANGE_SECS.0, FOLLOWUP_RANGE_SECS.1
-        )
-    })?;
+    let grace_secs = read_duration(GRACE, &form.grace)?.as_secs();
+    let followup_secs = read_duration(FOLLOWUP, &form.followup)?.as_secs();
     let unstable_outages: u32 = form.unstable_outages.trim().parse().map_err(|_| {
         format!(
             "Seuil : un nombre de micro-coupures, de {} à {}.",
             UNSTABLE_OUTAGES_RANGE.0, UNSTABLE_OUTAGES_RANGE.1
         )
     })?;
-    let unstable_window_mins: u64 = form.unstable_window.trim().parse().map_err(|_| {
-        format!(
-            "Fenêtre : un nombre de minutes, de {} à {}.",
-            UNSTABLE_WINDOW_RANGE_MINS.0, UNSTABLE_WINDOW_RANGE_MINS.1
-        )
-    })?;
+    let unstable_window_mins = read_duration(WINDOW, &form.unstable_window)?.as_secs() / 60;
     let settings = WatchSettings {
         mode,
         custom_interval_secs,
-        grace_secs: minutes.saturating_mul(60),
+        grace_secs,
         notify: form.notify,
         unknown_only: form.unknown_only,
         sound: form.sound,
@@ -474,7 +504,7 @@ mod tests {
         };
         let shown = form(&settings, true);
         assert_eq!(shown.mode, 2);
-        assert_eq!(shown.grace_minutes, "10");
+        assert_eq!(shown.grace, "10 min");
         assert!(shown.background);
         assert_eq!(read_form(&shown, &settings), Ok(settings));
     }
@@ -492,10 +522,10 @@ mod tests {
                 .starts_with("Intervalle")
         );
         shown.custom_interval = "2".into();
-        assert!(
-            read_form(&shown, &current)
-                .unwrap_err()
-                .contains("entre 5 s et 3600 s")
+        assert_eq!(
+            read_form(&shown, &current).unwrap_err(),
+            "Intervalle : 2 s hors limites, de 5 s à 1 h (exemples : 90, 90 s, 2 min, 2 min 30, \
+             1 h)."
         );
         shown.custom_interval = " 45 ".into();
         let read = read_form(&shown, &current).unwrap();
@@ -505,20 +535,64 @@ mod tests {
         );
     }
 
+    /// L'auteur cherchait comment saisir des minutes : le champ n'acceptait qu'un nombre de
+    /// secondes.
     #[test]
-    fn grace_is_in_whole_minutes() {
+    fn duration_fields_accept_minutes_and_read_them_back() {
         let current = WatchSettings::default();
         let mut shown = form(&current, false);
-        shown.grace_minutes = "0".into();
-        assert!(read_form(&shown, &current).unwrap_err().contains("délai"));
-        shown.grace_minutes = "cinq".into();
+        shown.mode = 3;
+        for (typed, secs) in [
+            ("90", 90),
+            ("90 s", 90),
+            ("2 min", 120),
+            ("2 min 30", 150),
+            ("1 h", 3600),
+        ] {
+            shown.custom_interval = typed.into();
+            assert_eq!(
+                read_form(&shown, &current).unwrap().custom_interval_secs,
+                secs,
+                "{typed}"
+            );
+        }
+        assert_eq!(duration_reading(0, "2 min 30"), "soit 2 min 30 s");
+        assert_eq!(duration_reading(0, "90"), "soit 1 min 30 s");
+        assert_eq!(duration_reading(1, "15 min"), "soit 15 min");
+        assert_eq!(duration_reading(2, "20"), "soit 20 s");
+        assert_eq!(duration_reading(3, "10 min"), "soit 10 min");
+        assert_eq!(
+            duration_reading(0, "deux minutes"),
+            "Intervalle : « deux minutes » n'est pas une durée (exemples : 90, 90 s, 2 min, 2 min \
+             30, 1 h), de 5 s à 1 h."
+        );
+        assert_eq!(
+            duration_reading(3, "7 min 30"),
+            "Fenêtre : un nombre entier de minutes, de 5 min à 1 h (exemple : 10 min)."
+        );
+        assert_eq!(duration_reading(9, "10"), "");
+    }
+
+    #[test]
+    fn grace_is_a_duration() {
+        let current = WatchSettings::default();
+        let mut shown = form(&current, false);
+        shown.grace = "0".into();
+        assert!(
+            read_form(&shown, &current)
+                .unwrap_err()
+                .starts_with("Délai : 0 s hors limites")
+        );
+        shown.grace = "cinq".into();
         assert!(
             read_form(&shown, &current)
                 .unwrap_err()
                 .starts_with("Délai")
         );
-        shown.grace_minutes = "15".into();
+        shown.grace = "15 min".into();
         assert_eq!(read_form(&shown, &current).unwrap().grace_secs, 900);
+        shown.grace = "1 h 30".into();
+        assert_eq!(read_form(&shown, &current).unwrap().grace_secs, 5400);
     }
 
     #[test]
@@ -532,12 +606,12 @@ mod tests {
                 shown.unstable_outages.as_str(),
                 shown.unstable_window.as_str()
             ),
-            ("10", "3", "10")
+            ("10 s", "3", "10 min")
         );
         shown.instability = false;
         shown.followup = " 20 ".into();
         shown.unstable_outages = "4".into();
-        shown.unstable_window = "15".into();
+        shown.unstable_window = "15 min".into();
         let read = read_form(&shown, &current).unwrap();
         assert!(!read.instability);
         assert_eq!(
@@ -558,7 +632,7 @@ mod tests {
         assert!(
             read_form(&shown, &current)
                 .unwrap_err()
-                .contains("5 à 60 s")
+                .contains("2 s hors limites, de 5 s à 1 min")
         );
         shown.followup = "10".into();
         shown.unstable_outages = "1".into();
@@ -581,10 +655,7 @@ mod tests {
             "environ 2 paquets par seconde pour 20 appareils (exemple : le nombre réel \
              s'affiche après un scan)"
         );
-        assert_eq!(
-            followup_traffic(20, 0, "3"),
-            "indiquez un nombre de secondes, de 5 à 60"
-        );
+        assert_eq!(followup_traffic(20, 0, "3"), "durée de la sonde à corriger");
     }
 
     #[test]

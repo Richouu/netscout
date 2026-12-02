@@ -93,9 +93,10 @@ export struct ColumnVisibility {
 export struct WatchForm {
     /// 0 rapide, 1 normal, 2 discret, 3 personnalisé (ordre de `WatchMode::ALL`).
     mode: int,
-    /// Intervalle du mode personnalisé, en secondes.
+    /// Intervalle du mode personnalisé, délai, fenêtre et sonde de suivi : des durées saisies
+    /// en clair (« 90 », « 2 min 30 », « 1 h »), un nombre seul comptant en secondes.
     custom-interval: string,
-    grace-minutes: string,
+    grace: string,
     notify: bool,
     unknown-only: bool,
     sound: bool,
@@ -107,7 +108,7 @@ export struct WatchForm {
     followup: string,
     /// Micro-coupures qui rendent un appareil instable…
     unstable-outages: string,
-    /// … dans cette fenêtre, en minutes.
+    /// … dans cette fenêtre.
     unstable-window: string,
 }
 

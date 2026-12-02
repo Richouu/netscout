@@ -8,6 +8,7 @@
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
 //! `dialog=history|settings|changelog|about|recent|zoom|watch` ouvre un dialogue,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
+//! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
 //! `diagnose=IP` ouvre le diagnostic de cet appareil et le démarre,
 //! `background=on|off` coche ou décoche la tâche de fond de la surveillance puis enregistre
 //! (à ne lancer que dans un conteneur ou une VM : l'unité ou la valeur Run est vraiment écrite), `zoom=N` zoome de N crans
@@ -199,6 +200,14 @@ fn main() -> Result<()> {
                             delta_y: -delta,
                         });
                 });
+                return;
+            }
+            "watch-interval" => {
+                window.invoke_show_watch();
+                let mut form = window.get_watch_form();
+                form.mode = 3;
+                form.custom_interval = value.into();
+                window.set_watch_form(form);
                 return;
             }
             "diagnose" => {

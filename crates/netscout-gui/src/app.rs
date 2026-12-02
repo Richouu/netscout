@@ -352,6 +352,7 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     window.on_followup_traffic(|devices, silent, followup| {
         watch::followup_traffic(devices, silent, &followup).into()
     });
+    window.on_read_watch_duration(|field, text| watch::duration_reading(field, &text).into());
 
     let call = with_state(window, state);
     window.on_show_diagnose(move || call(&diagnose::show));
