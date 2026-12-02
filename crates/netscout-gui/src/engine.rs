@@ -26,6 +26,7 @@ use netscout_core::range::{self, LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
 use netscout_core::settings::Settings;
 use netscout_core::smb::{Credentials, Share, ShareLister, SmbError};
+use netscout_core::snmp::{self, PrinterReport};
 use netscout_core::tools::Toolbox;
 use netscout_core::watch::{JournalEntry, WatchUpdate};
 use netscout_core::wol;
@@ -56,6 +57,11 @@ pub enum UiMessage {
     Network {
         sheet: Option<NetworkSheet>,
         public_ip: Option<Result<Ipv4Addr, String>>,
+    },
+    /// Encre et compteur d'une imprimante, lus par SNMP.
+    Printer {
+        ip: Ipv4Addr,
+        result: Result<PrinterReport, String>,
     },
     /// Bilan de la recherche des serveurs DHCP ; `alert` : plus d'un serveur a répondu.
     Dhcp {
@@ -197,6 +203,13 @@ pub fn spawn_port_scan(
 }
 
 /// Relit la fiche du réseau, par exemple quand l'IP publique vient d'être activée.
+pub fn spawn_printer(handle: &Handle, ip: Ipv4Addr, community: String, ui: UiSender) {
+    handle.spawn(async move {
+        let result = snmp::read(ip, &community).await;
+        let _ = ui.send(UiMessage::Printer { ip, result });
+    });
+}
+
 /// Recherche des serveurs DHCP (un DHCPDISCOVER, aucun bail pris).
 pub fn spawn_dhcp(handle: &Handle, interface: NetInterface, helper: Option<PathBuf>, ui: UiSender) {
     handle.spawn(async move {

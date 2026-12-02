@@ -13,6 +13,9 @@ use crate::store::{self, StoreError};
 use crate::watch::{WatchError, WatchSettings};
 use crate::wol::DEFAULT_WOL_PORT;
 
+/// Communauté SNMP en lecture des imprimantes, sauf réglage contraire.
+pub const DEFAULT_SNMP_COMMUNITY: &str = "public";
+
 pub const TIMEOUT_RANGE_MS: (u64, u64) = (100, 10_000);
 pub const CONCURRENCY_RANGE: (usize, usize) = (1, 4096);
 pub const MAX_ICMP_ATTEMPTS: u8 = 5;
@@ -53,6 +56,8 @@ pub struct Settings {
     pub public_ip: bool,
     /// Titre de la page des appareils web : une requête GET, sans identifiant.
     pub web_titles: bool,
+    /// Communauté SNMP pour lire l'encre et le compteur des imprimantes, en lecture seule.
+    pub snmp_community: String,
     pub wol_port: u16,
     /// Adresse de diffusion du Wake-on-LAN ; absente : celle du réseau de l'hôte.
     pub wol_broadcast: Option<Ipv4Addr>,
@@ -82,6 +87,7 @@ impl Default for Settings {
             arp: true,
             public_ip: false,
             web_titles: true,
+            snmp_community: DEFAULT_SNMP_COMMUNITY.to_owned(),
             wol_port: DEFAULT_WOL_PORT,
             wol_broadcast: None,
             online_only: true,
@@ -109,6 +115,8 @@ pub enum SettingsError {
     WolPort,
     #[error("« {0} » n'est pas une adresse IPv4")]
     Broadcast(String),
+    #[error("la communauté SNMP doit faire 1 à 64 caractères ASCII visibles")]
+    Community,
     #[error("il faut au moins un port pour le repli TCP ou des pings ICMP")]
     NoProbe,
     #[error(transparent)]
@@ -250,11 +258,32 @@ pub fn parse_broadcast(text: &str) -> Result<Option<Ipv4Addr>, SettingsError> {
         .map_err(|_| SettingsError::Broadcast(text.to_owned()))
 }
 
+/// Communauté SNMP saisie ; vide pour `public`.
+pub fn parse_community(text: &str) -> Result<String, SettingsError> {
+    let text = text.trim();
+    if text.is_empty() {
+        return Ok(DEFAULT_SNMP_COMMUNITY.to_owned());
+    }
+    if text.len() > 64 || !text.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(SettingsError::Community);
+    }
+    Ok(text.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::range::TargetSet;
     use crate::store::testing::TempDir;
+
+    #[test]
+    fn community_is_checked() {
+        assert_eq!(parse_community("  ").unwrap(), "public");
+        assert_eq!(parse_community(" atelier ").unwrap(), "atelier");
+        assert!(parse_community("avec espace").is_err());
+        assert!(parse_community(&"x".repeat(65)).is_err());
+        assert!(parse_community("é").is_err());
+    }
 
     #[test]
     fn defaults_are_valid_and_round_trip() {

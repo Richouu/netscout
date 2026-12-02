@@ -15,6 +15,7 @@ use thiserror::Error;
 use crate::host::HostRecord;
 use crate::nas;
 use crate::services::ServiceKind;
+use crate::snmp;
 use crate::tools::Toolbox;
 
 #[cfg(not(windows))]
@@ -51,6 +52,8 @@ pub enum Action {
     Diagnose,
     /// Scan de ports TCP de l'appareil, dans sa propre fenêtre.
     PortScan,
+    /// Encre ou toner et compteur de pages d'une imprimante, par SNMP.
+    PrinterSupplies,
     Traceroute,
     Shutdown,
     Reboot,
@@ -276,6 +279,9 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
     if has(ServiceKind::Ftp) {
         offer(Action::Ftp, xdg());
     }
+    if snmp::is_printer(record) {
+        offer(Action::PrinterSupplies, None);
+    }
     if record.mac.is_some() {
         offer(Action::WakeOnLan, None);
     }
@@ -346,6 +352,7 @@ pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<La
         | Action::Ping
         | Action::Diagnose
         | Action::PortScan
+        | Action::PrinterSupplies
         | Action::Traceroute => Err(ActionError::NotApplicable),
     }
 }
@@ -557,6 +564,15 @@ mod tests {
         );
         record.mac = Some(MacAddr::new([0, 1, 2, 3, 4, 5]));
         assert!(actions(&offers(&record, &full_tools())).contains(&Action::WakeOnLan));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn printers_offer_their_supplies() {
+        assert!(!actions(&offers(&host(&[80]), &full_tools())).contains(&Action::PrinterSupplies));
+        assert!(
+            actions(&offers(&host(&[80, 9100]), &full_tools())).contains(&Action::PrinterSupplies)
+        );
     }
 
     #[cfg(not(windows))]

@@ -2,6 +2,7 @@
 
 mod monitor;
 mod ports;
+mod printer;
 mod watch;
 
 use std::collections::BTreeMap;
@@ -130,6 +131,8 @@ enum Command {
     Monitor(monitor::MonitorArgs),
     /// Scan de ports TCP d'un seul appareil (1-1024 par défaut), à faire sur votre réseau
     Ports(ports::PortsArgs),
+    /// Encre ou toner et compteur de pages d'une imprimante, par SNMP en lecture seule
+    Printer(printer::PrinterArgs),
 }
 
 fn main() -> ExitCode {
@@ -164,6 +167,7 @@ async fn run() -> Result<ExitCode> {
         Some(Command::Watch(watch)) => return watch::run(watch).await,
         Some(Command::Monitor(monitor)) => return monitor::run(monitor).await,
         Some(Command::Ports(ports)) => return ports::run(ports).await,
+        Some(Command::Printer(printer)) => return printer::run(printer).await,
         None => {}
     }
     let interfaces = iface::list_interfaces();

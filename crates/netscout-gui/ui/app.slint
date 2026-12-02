@@ -253,6 +253,8 @@ export component AppWindow inherits Window {
     in property <SharesState> shares-state: SharesState.idle;
     in property <string> shares-error;
     in property <[ShareRow]> shares;
+    in property <string> printer-lines;
+    in property <bool> printer-loading;
 
     /// Copie via le presse-papiers de Slint, qui gère Wayland et X11.
     public function copy-text(text: string) {
@@ -817,6 +819,8 @@ export component AppWindow inherits Window {
                 shares-state: root.shares-state;
                 shares-error: root.shares-error;
                 shares: root.shares;
+                printer-lines: root.printer-lines;
+                printer-loading: root.printer-loading;
                 close => {
                     root.close-details();
                 }

@@ -299,6 +299,12 @@ export component SettingsDialog inherits Overlay {
                 value <=> root.form.wol-broadcast;
             }
 
+            Field {
+                label: @tr("Communauté SNMP (encre des imprimantes, lecture seule)");
+                hint: @tr("public");
+                value <=> root.form.snmp-community;
+            }
+
             Text {
                 color: Palette.foreground;
                 font-weight: 600;

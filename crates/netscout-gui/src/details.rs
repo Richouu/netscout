@@ -15,12 +15,13 @@ use netscout_core::nas;
 use netscout_core::osdetect::OsGuess;
 use netscout_core::services::{self, Service};
 use netscout_core::smb::{Credentials, Share, ShareKind, ShareLister, SmbError};
+use netscout_core::snmp::{self, PrinterReport};
 use netscout_core::tools::Toolbox;
 use netscout_core::wol;
 use slint::{Model, ModelRc, SharedString, VecModel};
 use tokio_util::sync::CancellationToken;
 
-use crate::app::{UiState, format_decimal, host_row};
+use crate::app::{UiState, capitalize, format_decimal, host_row};
 use crate::engine::{self, MonitorTool};
 use crate::ui::{
     ActionKind, ActionOffer, AppWindow, HostDetails, MonitorKind, NameRow, NameSourceKind,
@@ -84,11 +85,44 @@ pub fn select(window: &AppWindow, state: &mut UiState, ip: Ipv4Addr) {
         state.details.shares.set_vec(Vec::<ShareRow>::new());
         window.set_action_status(SharedString::new());
         window.set_confirming(false);
+        window.set_printer_loading(false);
+        window.set_printer_lines(SharedString::new());
         state.details.selected = Some(ip);
         load_favorite_fields(window, state);
+        if state.table.record(ip).is_some_and(snmp::is_printer) {
+            read_printer(window, state, ip);
+        }
     }
     window.set_details_open(true);
     refresh(window, state);
+}
+
+/// Lit l'encre et le compteur par SNMP ; le résultat arrive par `UiMessage::Printer`.
+fn read_printer(window: &AppWindow, state: &UiState, ip: Ipv4Addr) {
+    window.set_printer_loading(true);
+    engine::spawn_printer(
+        &state.handle,
+        ip,
+        state.settings.snmp_community.clone(),
+        state.ui_tx.clone(),
+    );
+}
+
+pub fn printer_read(
+    window: &AppWindow,
+    state: &UiState,
+    ip: Ipv4Addr,
+    result: Result<PrinterReport, String>,
+) {
+    if state.details.selected != Some(ip) {
+        return;
+    }
+    window.set_printer_loading(false);
+    let text = match result {
+        Ok(report) => report.lines().join("\n"),
+        Err(error) => capitalize(&error),
+    };
+    window.set_printer_lines(text.into());
 }
 
 /// Recharge les champs nom et note du favori sélectionné.
@@ -141,6 +175,7 @@ pub fn run(window: &AppWindow, state: &mut UiState, kind: ActionKind) {
         Action::Ping => start_monitor(window, state, record.ip, MonitorTool::Ping),
         Action::Diagnose => crate::diagnose::open_on(window, state, record.ip),
         Action::PortScan => crate::ports::open_on(window, state, record.ip),
+        Action::PrinterSupplies => read_printer(window, state, record.ip),
         Action::Traceroute => start_monitor(window, state, record.ip, MonitorTool::Traceroute),
         Action::WakeOnLan => {
             let Some(mac) = record.mac else { return };
@@ -443,6 +478,7 @@ pub fn action_kind(action: Action) -> ActionKind {
         Action::Ping => ActionKind::Ping,
         Action::Diagnose => ActionKind::Diagnose,
         Action::PortScan => ActionKind::PortScan,
+        Action::PrinterSupplies => ActionKind::PrinterSupplies,
         Action::Traceroute => ActionKind::Traceroute,
         Action::Reboot => ActionKind::Reboot,
         Action::Shutdown => ActionKind::Shutdown,
@@ -463,6 +499,7 @@ fn action_from(kind: ActionKind) -> Action {
         ActionKind::Ping => Action::Ping,
         ActionKind::Diagnose => Action::Diagnose,
         ActionKind::PortScan => Action::PortScan,
+        ActionKind::PrinterSupplies => Action::PrinterSupplies,
         ActionKind::Traceroute => Action::Traceroute,
         ActionKind::Reboot => Action::Reboot,
         ActionKind::Shutdown => Action::Shutdown,

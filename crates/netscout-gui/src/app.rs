@@ -683,6 +683,7 @@ async fn receive_messages(
                 library::history_loaded(&window, &mut state, request, result);
             }
             UiMessage::Notice(text) => append_notice(&window, &text),
+            UiMessage::Printer { ip, result } => details::printer_read(&window, &state, ip, result),
             UiMessage::Dhcp { report, alert } => {
                 window.set_dhcp_searching(false);
                 window.set_dhcp_alert(alert);

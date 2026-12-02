@@ -19,6 +19,7 @@ export enum ActionKind {
     ping,
     diagnose,
     port-scan,
+    printer-supplies,
     traceroute,
     reboot,
     shutdown,
@@ -174,6 +175,7 @@ export struct SettingsForm {
     arp: bool,
     public-ip: bool,
     web-titles: bool,
+    snmp-community: string,
     wol-port: string,
     wol-broadcast: string,
     columns: ColumnVisibility,
@@ -226,6 +228,9 @@ export global Labels {
         }
         if kind == ActionKind.port-scan {
             return @tr("Scanner les ports…");
+        }
+        if kind == ActionKind.printer-supplies {
+            return @tr("Lire l'encre et le compteur (SNMP)");
         }
         if kind == ActionKind.traceroute {
             return @tr("Traceroute");
@@ -363,6 +368,9 @@ export global Icons {
         }
         if kind == ActionKind.port-scan {
             return @image-url("icons/search.svg");
+        }
+        if kind == ActionKind.printer-supplies {
+            return @image-url("icons/refresh.svg");
         }
         if kind == ActionKind.traceroute {
             return @image-url("icons/route.svg");

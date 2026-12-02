@@ -47,6 +47,9 @@ export component DetailsPanel inherits Rectangle {
     in property <SharesState> shares-state;
     in property <string> shares-error;
     in property <[ShareRow]> shares;
+    /// Encre et compteur de l'imprimante, une ligne par consommable ; vide sans lecture.
+    in property <string> printer-lines;
+    in property <bool> printer-loading;
     /// Champs du favori, liés à la fenêtre pour que Rust les recharge à chaque sélection.
     in-out property <string> favorite-label;
     in-out property <string> favorite-note;
@@ -263,6 +266,16 @@ export component DetailsPanel inherits Rectangle {
                                 root.copy-all();
                             }
                         }
+                    }
+                }
+
+                if root.printer-loading || root.printer-lines != "": Card {
+                    title: @tr("ENCRE ET COMPTEUR");
+
+                    Text {
+                        color: root.printer-loading ? Theme.muted : Palette.foreground;
+                        wrap: word-wrap;
+                        text: root.printer-loading ? @tr("Lecture SNMP…") : root.printer-lines;
                     }
                 }
 

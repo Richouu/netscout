@@ -423,6 +423,7 @@ fn settings_form(settings: &Settings) -> SettingsForm {
         arp: settings.arp,
         public_ip: settings.public_ip,
         web_titles: settings.web_titles,
+        snmp_community: settings.snmp_community.as_str().into(),
         wol_port: settings.wol_port.to_string().into(),
         wol_broadcast: settings
             .wol_broadcast
@@ -465,6 +466,8 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
         arp: form.arp,
         public_ip: form.public_ip,
         web_titles: form.web_titles,
+        snmp_community: settings::parse_community(&form.snmp_community)
+            .map_err(|e| e.to_string())?,
         wol_port: number(&form.wol_port, "Port Wake-on-LAN")?,
         wol_broadcast: settings::parse_broadcast(&form.wol_broadcast).map_err(|e| e.to_string())?,
         hidden_columns: hidden,
