@@ -84,7 +84,38 @@ foreach ($c in $captures) {
     $p = Start-Process -FilePath $Snap -ArgumentList @($file, '127.0.0.1/32', $c[3], $c[1], $c[2]) -Wait -PassThru -NoNewWindow -RedirectStandardError (Join-Path $Shots ($c[0] + '.txt'))
     Check "capture $($c[0])" (($p.ExitCode -eq 0) -and (Test-Path $file)) "code $($p.ExitCode)"
 }
+# Focus clavier : la boîte de diagnostic ouverte comme par le menu reçoit les touches.
+$file = Join-Path $Shots 'keys-diagnose-light.rgba'
+$p = Start-Process -FilePath $Snap -ArgumentList @($file, '127.0.0.1/32', 5, 'light', 'keys=diagnose:127.0.0.9') -Wait -PassThru -NoNewWindow -RedirectStandardError (Join-Path $Shots 'keys-diagnose-light.txt')
+Check 'capture keys-diagnose-light' (($p.ExitCode -eq 0) -and (Test-Path $file)) "code $($p.ExitCode)"
 Remove-Item Env:SNAPSHOT_SIZE
+
+# Taille de départ : sans SNAPSHOT_SIZE, la fenêtre (1560 × 780) ne dépasse pas 90 % de l'écran.
+Add-Type -AssemblyName System.Windows.Forms
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$file = Join-Path $Shots 'startup-size-light.rgba'
+$err = Join-Path $Shots 'startup-size-light.txt'
+$p = Start-Process -FilePath $Snap -ArgumentList @($file, '127.0.0.1/32', 4, 'light', 'stop') -Wait -PassThru -NoNewWindow -RedirectStandardError $err
+$size = Select-String -Path $err -Pattern 'fenêtre (\d+)x(\d+) px' -Encoding UTF8 | Select-Object -First 1
+$fits = $size -and ([int]$size.Matches[0].Groups[1].Value -le $screen.Width * 0.9 + 1) -and ([int]$size.Matches[0].Groups[2].Value -le $screen.Height * 0.9 + 1)
+Check 'taille de départ dans l''écran' ($fits -and $p.ExitCode -eq 0) "écran $($screen.Width)x$($screen.Height), $($size.Line)"
+
+# Nouveautés après une mise à jour depuis la 0.3.0 : le dialogue s'ouvre, et seen_version
+# n'est pas écrit tant qu'il n'a pas été fermé. NetScout trouve le dossier par l'API des
+# dossiers connus de Windows, sans lire la variable APPDATA détournée plus haut.
+$config = Join-Path ([Environment]::GetFolderPath('ApplicationData')) 'netscout\config'
+New-Item -ItemType Directory -Force $config | Out-Null
+$settings = Join-Path $config 'settings.toml'
+$saved = if (Test-Path $settings) { Get-Content -Raw $settings } else { $null }
+[IO.File]::WriteAllText($settings, "seen_version = `"0.3.0`"`n")
+$env:SNAPSHOT_SIZE = '1100x800'
+$file = Join-Path $Shots 'changelog-0.3.0-light.rgba'
+$p = Start-Process -FilePath $Snap -ArgumentList @($file, '127.0.0.1/32', 4, 'light', 'stop') -Wait -PassThru -NoNewWindow -RedirectStandardError (Join-Path $Shots 'changelog-0.3.0-light.txt')
+Remove-Item Env:SNAPSHOT_SIZE
+Check 'capture changelog-0.3.0-light' (($p.ExitCode -eq 0) -and (Test-Path $file)) "code $($p.ExitCode)"
+$after = Get-Content -Raw $settings
+Check 'nouveautés : seen_version gardé tant que le dialogue est ouvert' ($after -match 'seen_version = "0.3.0"') (($after -split "`n" | Select-String 'seen_version') -join ' ')
+if ($null -ne $saved) { [IO.File]::WriteAllText($settings, $saved) } else { Remove-Item $settings }
 
 # --- Surveillance -----------------------------------------------------------------------
 $out = & $Cli watch --test-notification 2>&1
