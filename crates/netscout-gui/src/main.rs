@@ -21,6 +21,9 @@ fn main() -> Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
+    if let Some(paths) = Paths::detect() {
+        netscout_gui::crash::install(paths.data.join("crash.log"));
+    }
     if std::env::args().any(|arg| arg == WINDOWS_ARG) {
         return watch_in_background();
     }

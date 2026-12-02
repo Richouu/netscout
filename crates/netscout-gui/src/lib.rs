@@ -2,6 +2,7 @@
 
 pub mod app;
 mod batch;
+pub mod crash;
 mod details;
 mod diagnose;
 mod display;
