@@ -92,6 +92,9 @@ export component AppWindow inherits Window {
     /// Basculée par Rust pour forcer un redessin complet (fenêtre rouverte sous Windows).
     in property <bool> repaint-tick;
     in-out property <bool> changelog-open: false;
+    /// Annonce après une mise à jour : « Ce qui a changé depuis la version 0.3.0 : ».
+    in property <string> changelog-intro;
+    callback close-changelog();
     in-out property <bool> about-open: false;
     in property <bool> watch-open: false;
     in-out property <WatchForm> watch-form;
@@ -1191,8 +1194,9 @@ export component AppWindow inherits Window {
 
     if root.changelog-open: ChangelogDialog {
         releases: root.releases;
+        intro: root.changelog-intro;
         close => {
-            root.changelog-open = false;
+            root.close-changelog();
         }
     }
 

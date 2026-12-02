@@ -121,14 +121,7 @@ impl App {
         }
         window.set_portable(Paths::portable().is_some());
         window.set_recent_ranges(recent_model(&settings));
-        let seen_changed = settings.seen_version.as_deref() != Some(help::VERSION);
-        if seen_changed {
-            window.set_changelog_open(help::should_announce(
-                settings.seen_version.as_deref(),
-                existing_user,
-            ));
-            settings.seen_version = Some(help::VERSION.to_owned());
-        }
+        let seen_changed = help::announce(&window, &mut settings, existing_user);
         window.set_online_only(settings.online_only);
         window.set_columns(library::column_visibility(&settings.hidden_columns));
         if let Some(range) = &settings.last_range {
@@ -326,6 +319,15 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
 
     let call = with_state(window, state);
     window.on_close_settings(move || call(&|window, _| window.set_settings_open(false)));
+
+    let call = with_state(window, state);
+    window.on_close_changelog(move || {
+        call(&|window, state| {
+            if help::changelog_closed(window, &mut state.settings) {
+                library::save_settings_file(window, state);
+            }
+        });
+    });
 
     let call = with_state(window, state);
     window.on_save_settings(move || call(&library::save_settings));

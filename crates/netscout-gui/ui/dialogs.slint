@@ -346,6 +346,7 @@ export component SettingsDialog inherits Overlay {
 /// Aide › Nouveautés : le journal des versions, la plus récente en haut.
 export component ChangelogDialog inherits Overlay {
     in property <[ReleaseNotes]> releases;
+    in property <string> intro;
 
     title: @tr("Nouveautés de NetScout");
     card-width: 680px;
@@ -358,6 +359,12 @@ export component ChangelogDialog inherits Overlay {
             padding-right: 12px;
             spacing: 6px;
             alignment: start;
+
+            if root.intro != "": Text {
+                color: Palette.foreground;
+                wrap: word-wrap;
+                text: root.intro;
+            }
 
             for release[index] in root.releases: VerticalLayout {
                 padding-top: index == 0 ? 0 : 12px;
