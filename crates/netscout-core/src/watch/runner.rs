@@ -224,7 +224,7 @@ where
         let mut hosts = BTreeMap::new();
         while let Some(event) = events.recv().await {
             if let ScanEvent::Host(record) = event {
-                hosts.insert(record.ip, record);
+                hosts.insert(record.ip, *record);
             }
         }
         hosts

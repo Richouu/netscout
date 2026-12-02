@@ -2,6 +2,7 @@
 
 pub mod actions;
 pub mod arp;
+pub mod dhcp;
 pub mod diagnose;
 pub mod export;
 pub mod favorites;

@@ -6,7 +6,7 @@ use std::net::Ipv4Addr;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::time::Duration;
 
-use super::frame::{ETH_P_ARP, Mac};
+use super::frame::Mac;
 use super::targets::LocalNet;
 
 /// Ce que l'helper doit savoir de l'interface.
@@ -87,7 +87,7 @@ pub fn interface(name: &str) -> Result<Interface, String> {
     })
 }
 
-/// Socket brute ARP liée à l'interface, non bloquante.
+/// Socket brute AF_PACKET (ARP, ou IPv4 pour DHCP) liée à l'interface, non bloquante.
 pub struct ArpSocket {
     fd: OwnedFd,
 }
@@ -98,8 +98,8 @@ pub fn is_permission_error(error: &io::Error) -> bool {
 }
 
 impl ArpSocket {
-    pub fn open(index: Option<u32>) -> io::Result<Self> {
-        let protocol = i32::from(ETH_P_ARP.to_be());
+    pub fn open(index: Option<u32>, ethertype: u16) -> io::Result<Self> {
+        let protocol = i32::from(ethertype.to_be());
         // SAFETY: appel système sans pointeur ; le descripteur est aussitôt confié à `OwnedFd`.
         let raw = unsafe {
             libc::socket(
@@ -117,7 +117,7 @@ impl ArpSocket {
             // SAFETY: `sockaddr_ll` est une structure C pour laquelle des zéros sont valides.
             let mut address: libc::sockaddr_ll = unsafe { std::mem::zeroed() };
             address.sll_family = libc::AF_PACKET as u16;
-            address.sll_protocol = ETH_P_ARP.to_be();
+            address.sll_protocol = ethertype.to_be();
             address.sll_ifindex =
                 i32::try_from(index).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
             // SAFETY: `address` vit pendant l'appel et la taille passée est la sienne.

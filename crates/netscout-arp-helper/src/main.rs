@@ -5,9 +5,16 @@
 //! réseaux de l'interface indiquée. Chaque réponse sort sur stdout, une ligne JSON par hôte :
 //! `{"ip":"192.168.1.10","mac":"aa:bb:cc:dd:ee:ff","rtt_us":412}`.
 //!
+//! Une adresse qui répond avec deux MAC sort deux fois : c'est un conflit d'adresses.
+//!
+//! Avec `--dhcp`, il diffuse le DHCPDISCOVER préparé par NetScout (vérifié : un DISCOVER au
+//! nom de l'interface, rien d'autre) et publie chaque réponse de serveur en hexadécimal :
+//! `{"dhcp":"0201060…"}`. Il n'envoie jamais de DHCPREQUEST : aucun bail n'est pris.
+//!
 //! Usage :
 //!   netscout-arp-helper --check
 //!   netscout-arp-helper --interface enp6s0 [--timeout-ms 1000] 192.168.1.1-192.168.1.254 …
+//!   netscout-arp-helper --interface enp6s0 [--timeout-ms 3000] --dhcp <hexadécimal>
 //!
 //! Codes de sortie : 0 réussite, 1 erreur d'usage ou réseau, 2 privilège `CAP_NET_RAW` absent.
 

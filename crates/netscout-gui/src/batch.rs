@@ -34,7 +34,7 @@ impl Batcher {
         match event {
             ScanEvent::Host(record) => {
                 if self.keep_offline || record.status == HostStatus::Online {
-                    self.hosts.insert(record.ip, record);
+                    self.hosts.insert(record.ip, *record);
                 }
             }
             ScanEvent::Progress { done, total } => self.progress = Some((done, total)),
@@ -68,9 +68,9 @@ mod tests {
     #[test]
     fn last_host_value_and_progress_win() {
         let mut batcher = Batcher::new(true);
-        batcher.push(ScanEvent::Host(HostRecord::offline(IP)));
+        batcher.push(ScanEvent::Host(Box::new(HostRecord::offline(IP))));
         let online = HostRecord::online(IP, Detection::Icmp, None);
-        batcher.push(ScanEvent::Host(online.clone()));
+        batcher.push(ScanEvent::Host(Box::new(online.clone())));
         batcher.push(ScanEvent::Progress { done: 1, total: 9 });
         batcher.push(ScanEvent::Progress { done: 2, total: 9 });
         let batch = batcher.take().unwrap();
@@ -82,7 +82,7 @@ mod tests {
     #[test]
     fn offline_hosts_can_be_dropped() {
         let mut batcher = Batcher::new(false);
-        batcher.push(ScanEvent::Host(HostRecord::offline(IP)));
+        batcher.push(ScanEvent::Host(Box::new(HostRecord::offline(IP))));
         assert_eq!(batcher.take(), None);
     }
 }

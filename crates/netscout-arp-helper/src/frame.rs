@@ -3,7 +3,7 @@
 use std::net::Ipv4Addr;
 
 pub const ETH_P_ARP: u16 = 0x0806;
-const ETH_P_IP: u16 = 0x0800;
+pub const ETH_P_IP: u16 = 0x0800;
 const HTYPE_ETHERNET: u16 = 1;
 const OPER_REQUEST: u16 = 1;
 const OPER_REPLY: u16 = 2;

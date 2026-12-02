@@ -501,6 +501,57 @@ export component FreeDialog inherits Overlay {
     }
 }
 
+/// Scan › Serveurs DHCP… : ce qui sera envoyé, puis le bilan de la recherche.
+export component DhcpDialog inherits Overlay {
+    in property <string> explanation;
+    /// Bilan (« Un seul serveur DHCP… », « Attention : 2 serveurs… ») ; vide avant la recherche.
+    in property <string> result;
+    /// Plus d'un serveur a répondu.
+    in property <bool> alert;
+    in property <bool> searching;
+
+    callback search();
+
+    title: @tr("Serveurs DHCP");
+    card-width: 560px;
+    card-height: 340px;
+
+    Text {
+        color: Theme.muted;
+        wrap: word-wrap;
+        text: root.explanation;
+    }
+
+    Text {
+        vertical-stretch: 1;
+        color: root.alert && !root.searching ? Theme.danger : Palette.foreground;
+        font-weight: 600;
+        wrap: word-wrap;
+        text: root.searching ? @tr("Recherche en cours (3 secondes)…") : root.result;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+
+        Button {
+            text: @tr("Chercher");
+            enabled: !root.searching;
+            clicked => {
+                root.search();
+            }
+        }
+
+        Button {
+            primary: true;
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}
+
 export component AboutDialog inherits Overlay {
     in property <string> version;
     /// Dossier des réglages et de l'historique ; `portable` : copie portable.

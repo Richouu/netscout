@@ -65,6 +65,10 @@ pub struct HostRecord {
     pub os: Option<OsGuess>,
     /// Titre de la page web de l'appareil (« TP-Link Archer C6 »).
     pub web_title: Option<String>,
+    /// Autres MAC qui ont répondu pour cette adresse pendant le balayage ARP : deux appareils
+    /// se disputent l'adresse (conflit d'adresses IP).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub conflict_macs: Vec<MacAddr>,
     /// Noms et services ont été cherchés : sans eux, une colonne vide veut dire « en cours ».
     #[serde(skip)]
     pub inspected: bool,
@@ -100,6 +104,7 @@ impl HostRecord {
             services: Vec::new(),
             os: None,
             web_title: None,
+            conflict_macs: Vec::new(),
             inspected: false,
         }
     }
@@ -114,6 +119,23 @@ impl HostRecord {
     }
 
     /// Enregistre la MAC et en déduit le fabricant. Renvoie `true` si elle a changé.
+    /// Alerte de conflit d'adresses, si une autre carte a répondu pour cette IP.
+    pub fn conflict_note(&self) -> Option<String> {
+        if self.conflict_macs.is_empty() {
+            return None;
+        }
+        let mut macs: Vec<String> = self.mac.iter().map(ToString::to_string).collect();
+        macs.extend(self.conflict_macs.iter().map(ToString::to_string));
+        Some(format!(
+            "Conflit d'adresses : {} cartes répondent pour {} ({}). Deux appareils ont la même \
+             adresse IP et se coupent l'un l'autre : vérifiez les adresses fixes, ou cherchez un \
+             second serveur DHCP.",
+            macs.len(),
+            self.ip,
+            macs.join(", ")
+        ))
+    }
+
     pub fn set_mac(&mut self, mac: MacAddr, oui: &OuiDb) -> bool {
         if self.mac == Some(mac) {
             return false;

@@ -1,5 +1,7 @@
 //! Balayage ARP sous Linux (voir `main.rs`).
 
+#[path = "dhcp.rs"]
+mod dhcp;
 #[path = "frame.rs"]
 mod frame;
 #[path = "sys.rs"]
@@ -30,9 +32,17 @@ struct Request {
     ranges: Vec<(Ipv4Addr, Ipv4Addr)>,
 }
 
+/// Recherche des serveurs DHCP : un DHCPDISCOVER préparé par NetScout, jamais de DHCPREQUEST.
+struct DhcpRequest {
+    interface: String,
+    timeout: Duration,
+    message: Vec<u8>,
+}
+
 enum Command {
     Check,
     Sweep(Request),
+    Dhcp(DhcpRequest),
 }
 
 pub fn main() -> ExitCode {
@@ -46,17 +56,22 @@ pub fn main() -> ExitCode {
     };
     match command {
         Command::Check => check(),
-        Command::Sweep(request) => match sweep(&request) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(Failure::NoPermission) => {
-                eprintln!("netscout-arp-helper : privilège CAP_NET_RAW absent");
-                ExitCode::from(EXIT_NO_PERMISSION)
-            }
-            Err(Failure::Other(error)) => {
-                eprintln!("netscout-arp-helper : {error}");
-                ExitCode::from(EXIT_ERROR)
-            }
-        },
+        Command::Sweep(request) => finish(sweep(&request)),
+        Command::Dhcp(request) => finish(dhcp_discover(&request)),
+    }
+}
+
+fn finish(result: Result<(), Failure>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(Failure::NoPermission) => {
+            eprintln!("netscout-arp-helper : privilège CAP_NET_RAW absent");
+            ExitCode::from(EXIT_NO_PERMISSION)
+        }
+        Err(Failure::Other(error)) => {
+            eprintln!("netscout-arp-helper : {error}");
+            ExitCode::from(EXIT_ERROR)
+        }
     }
 }
 
@@ -67,11 +82,19 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
     let mut interface = None;
     let mut timeout = DEFAULT_TIMEOUT;
     let mut ranges = Vec::new();
+    let mut dhcp = None;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--interface" => {
                 interface = Some(args.next().ok_or("--interface attend un nom")?.clone());
+            }
+            "--dhcp" => {
+                let message = args
+                    .next()
+                    .and_then(|hex| dhcp::from_hex(hex))
+                    .ok_or("--dhcp attend un message en hexadécimal")?;
+                dhcp = Some(message);
             }
             "--timeout-ms" => {
                 let millis: u64 = args
@@ -88,6 +111,16 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
         }
     }
     let interface = interface.ok_or("--interface est obligatoire")?;
+    if let Some(message) = dhcp {
+        if !ranges.is_empty() {
+            return Err("--dhcp ne prend pas d'adresses".into());
+        }
+        return Ok(Command::Dhcp(DhcpRequest {
+            interface,
+            timeout,
+            message,
+        }));
+    }
     if ranges.is_empty() {
         return Err("aucune adresse à interroger".into());
     }
@@ -100,7 +133,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
 
 /// Indique si l'helper peut ouvrir une socket brute, sans rien envoyer.
 fn check() -> ExitCode {
-    match ArpSocket::open(None) {
+    match ArpSocket::open(None, frame::ETH_P_ARP) {
         Ok(_) => {
             println!("ok");
             ExitCode::SUCCESS
@@ -129,7 +162,7 @@ impl From<String> for Failure {
 
 fn sweep(request: &Request) -> Result<(), Failure> {
     let interface = sys::interface(&request.interface)?;
-    let socket = ArpSocket::open(Some(interface.index)).map_err(|error| {
+    let socket = ArpSocket::open(Some(interface.index), frame::ETH_P_ARP).map_err(|error| {
         if sys::is_permission_error(&error) {
             Failure::NoPermission
         } else {
@@ -146,6 +179,7 @@ fn sweep(request: &Request) -> Result<(), Failure> {
 
     let mut sent: HashMap<Ipv4Addr, Instant> = HashMap::new();
     let mut answered: HashSet<Ipv4Addr> = HashSet::new();
+    let mut published: HashSet<(Ipv4Addr, frame::Mac)> = HashSet::new();
     let mut out = io::stdout().lock();
     let mut buffer = [0u8; 1514];
     for _ in 0..PASSES {
@@ -164,6 +198,7 @@ fn sweep(request: &Request) -> Result<(), Failure> {
                 &sources,
                 &sent,
                 &mut answered,
+                &mut published,
                 &mut out,
             )?;
             std::thread::sleep(SEND_INTERVAL);
@@ -182,6 +217,7 @@ fn sweep(request: &Request) -> Result<(), Failure> {
                 &sources,
                 &sent,
                 &mut answered,
+                &mut published,
                 &mut out,
             )?;
         }
@@ -189,13 +225,69 @@ fn sweep(request: &Request) -> Result<(), Failure> {
     Ok(())
 }
 
+/// Diffuse le DHCPDISCOVER (deux fois, à une seconde d'écart, contre une perte) et publie
+/// chaque réponse : `{"dhcp":"<message en hexadécimal>"}`. Aucun bail n'est pris : l'helper
+/// n'envoie jamais de DHCPREQUEST.
+fn dhcp_discover(request: &DhcpRequest) -> Result<(), Failure> {
+    let interface = sys::interface(&request.interface)?;
+    let socket = ArpSocket::open(Some(interface.index), frame::ETH_P_IP).map_err(|error| {
+        if sys::is_permission_error(&error) {
+            Failure::NoPermission
+        } else {
+            Failure::Other(format!("socket DHCP : {error}"))
+        }
+    })?;
+    sys::drop_privileges().map_err(|error| format!("abandon des privilèges : {error}"))?;
+    let xid = dhcp::check_request(&request.message, interface.mac)?;
+    let frame = dhcp::request_frame(interface.mac, &request.message);
+    let mut out = io::stdout().lock();
+    let mut buffer = [0u8; 2048];
+    let started = Instant::now();
+    let deadline = started + request.timeout;
+    let mut resend = Some(started + Duration::from_secs(1));
+    socket
+        .send(&frame)
+        .map_err(|error| format!("envoi DHCP : {error}"))?;
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        if resend.is_some_and(|at| Instant::now() >= at) {
+            resend = None;
+            socket
+                .send(&frame)
+                .map_err(|error| format!("envoi DHCP : {error}"))?;
+        }
+        socket
+            .wait(left.min(Duration::from_millis(200)))
+            .map_err(|error| format!("attente DHCP : {error}"))?;
+        while let Some(len) = socket
+            .receive(&mut buffer)
+            .map_err(|error| format!("réception DHCP : {error}"))?
+        {
+            let Some(message) = dhcp::parse_reply(&buffer[..len.min(buffer.len())], xid) else {
+                continue;
+            };
+            // De l'hexadécimal seulement : rien du réseau n'est recopié tel quel.
+            let line = format!("{{\"dhcp\":\"{}\"}}\n", dhcp::to_hex(message));
+            if out
+                .write_all(line.as_bytes())
+                .and_then(|()| out.flush())
+                .is_err()
+            {
+                return Err(Failure::Other("sortie fermée".into()));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Lit toutes les trames en attente et publie les réponses nouvelles aux requêtes envoyées.
+/// Une adresse qui répond avec deux MAC est publiée deux fois : c'est un conflit d'adresses.
 fn drain(
     socket: &ArpSocket,
     buffer: &mut [u8],
     sources: &[Ipv4Addr],
     sent: &HashMap<Ipv4Addr, Instant>,
     answered: &mut HashSet<Ipv4Addr>,
+    published: &mut HashSet<(Ipv4Addr, frame::Mac)>,
     out: &mut impl Write,
 ) -> Result<(), Failure> {
     while let Some(len) = socket
@@ -210,7 +302,8 @@ fn drain(
         else {
             continue;
         };
-        if !answered.insert(ip) {
+        answered.insert(ip);
+        if !published.insert((ip, mac)) {
             continue;
         }
         let rtt = sent_at.elapsed().as_micros();

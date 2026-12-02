@@ -1,12 +1,14 @@
 //! Données gardées entre deux lancements : réglages, favoris, historique ; et exports.
 
 use std::net::Ipv4Addr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use netscout_core::arp::{self, ArpStatus};
+use netscout_core::dhcp;
 use netscout_core::diagnose::count;
 use netscout_core::history::{self, Baseline, History, Snapshot};
 use netscout_core::host::{HostRecord, HostStatus};
+use netscout_core::iface;
 use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX};
 use netscout_core::scanner::ScanSummary;
 use netscout_core::settings::{self, Column, Settings};
@@ -344,6 +346,23 @@ pub fn show_free(window: &AppWindow, state: &UiState) {
         .into(),
     );
     window.set_free_open(true);
+}
+
+pub fn show_dhcp(window: &AppWindow) {
+    window.set_dhcp_explanation(dhcp::EXPLANATION.into());
+    window.set_dhcp_open(true);
+}
+
+/// Lance la recherche sur l'interface active ; le bilan arrive par `UiMessage::Dhcp`.
+pub fn search_dhcp(window: &AppWindow, state: &UiState) {
+    let Some(interface) = iface::pick_active(&state.details.interfaces).cloned() else {
+        window.set_dhcp_result("Aucune interface active.".into());
+        return;
+    };
+    window.set_dhcp_alert(false);
+    window.set_dhcp_searching(true);
+    let helper = state.arp.helper().map(Path::to_path_buf);
+    engine::spawn_dhcp(&state.handle, interface, helper, state.ui_tx.clone());
 }
 
 pub fn show_settings(window: &AppWindow, state: &UiState) {

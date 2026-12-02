@@ -7,7 +7,7 @@ import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
-import { AboutDialog, ChangelogDialog, FreeDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
+import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
 import { DiagnoseDialog } from "diagnose.slint";
 import { PortsDialog } from "ports.slint";
@@ -103,6 +103,11 @@ export component AppWindow inherits Window {
     in property <string> free-summary;
     in property <string> free-ranges;
     in property <string> free-note;
+    in-out property <bool> dhcp-open: false;
+    in property <string> dhcp-explanation;
+    in property <string> dhcp-result;
+    in property <bool> dhcp-alert;
+    in property <bool> dhcp-searching;
     in property <bool> watch-open: false;
     in-out property <WatchForm> watch-form;
     in property <WatchStatus> watch-status: WatchStatus.stopped;
@@ -198,6 +203,8 @@ export component AppWindow inherits Window {
     callback import-list();
     callback show-history();
     callback show-free();
+    callback show-dhcp();
+    callback search-dhcp();
     callback close-history();
     callback open-history(string);
     callback clear-history();
@@ -344,6 +351,12 @@ export component AppWindow inherits Window {
                 enabled: root.phase == Phase.idle && root.finished;
                 activated => {
                     root.show-free();
+                }
+            }
+            MenuItem {
+                title: @tr("Serveurs DHCP…");
+                activated => {
+                    root.show-dhcp();
                 }
             }
             MenuSeparator { }
@@ -1282,6 +1295,19 @@ export component AppWindow inherits Window {
         }
         close => {
             root.free-open = false;
+        }
+    }
+
+    if root.dhcp-open: DhcpDialog {
+        explanation: root.dhcp-explanation;
+        result: root.dhcp-result;
+        alert: root.dhcp-alert;
+        searching: root.dhcp-searching;
+        search => {
+            root.search-dhcp();
+        }
+        close => {
+            root.dhcp-open = false;
         }
     }
 

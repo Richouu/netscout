@@ -329,6 +329,12 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     window.on_show_free(move || call(&|window, state| library::show_free(window, state)));
 
     let call = with_state(window, state);
+    window.on_show_dhcp(move || call(&|window, _| library::show_dhcp(window)));
+
+    let call = with_state(window, state);
+    window.on_search_dhcp(move || call(&|window, state| library::search_dhcp(window, state)));
+
+    let call = with_state(window, state);
     window.on_close_settings(move || call(&|window, _| window.set_settings_open(false)));
 
     let call = with_state(window, state);
@@ -677,6 +683,11 @@ async fn receive_messages(
                 library::history_loaded(&window, &mut state, request, result);
             }
             UiMessage::Notice(text) => append_notice(&window, &text),
+            UiMessage::Dhcp { report, alert } => {
+                window.set_dhcp_searching(false);
+                window.set_dhcp_alert(alert);
+                window.set_dhcp_result(report.into());
+            }
             UiMessage::Imported(result) => library::imported(&window, result),
             UiMessage::Arp(status) => library::arp_detected(&window, &mut state, status),
             UiMessage::IcmpUnavailable => {

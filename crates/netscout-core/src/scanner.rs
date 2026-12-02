@@ -98,7 +98,7 @@ impl<N> LinkLayer<N, NoArp> {
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum ScanEvent {
     /// Hôte nouveau ou mis à jour : la dernière valeur reçue pour une IP remplace les précédentes.
-    Host(HostRecord),
+    Host(Box<HostRecord>),
     Progress {
         done: u64,
         total: u64,
@@ -194,6 +194,7 @@ where
         inspect_context,
         inspections: JoinSet::new(),
         inspected: HashSet::new(),
+        arp_answered: HashSet::new(),
     };
     let mut poll = tokio::time::interval(NEIGHBOR_POLL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -320,6 +321,8 @@ struct ScanState<I> {
     inspections: JoinSet<(Ipv4Addr, Inspection)>,
     /// Hôtes dont l'examen est lancé ou fini : un hôte n'est examiné qu'une fois.
     inspected: HashSet<Ipv4Addr>,
+    /// Adresses dont la MAC vient du balayage ARP de ce scan : une autre MAC y est un conflit.
+    arp_answered: HashSet<Ipv4Addr>,
 }
 
 impl<I: Inspector> ScanState<I> {
@@ -350,7 +353,7 @@ impl<I: Inspector> ScanState<I> {
             None if self.hosts.contains_key(&ip) => return,
             None => HostRecord::offline(ip),
         };
-        self.emit(ScanEvent::Host(record)).await;
+        self.emit(ScanEvent::Host(Box::new(record))).await;
     }
 
     /// Un hôte a répondu à l'ARP : il est sur le lien, donc en ligne, et voici sa MAC.
@@ -359,7 +362,17 @@ impl<I: Inspector> ScanState<I> {
         if !self.targets.contains(reply.ip) {
             return;
         }
+        let first_answer = self.arp_answered.insert(reply.ip);
         let changed = match self.hosts.get_mut(&reply.ip) {
+            Some(record) if !first_answer && record.mac.is_some_and(|mac| mac != reply.mac) => {
+                // Une deuxième carte répond pour la même adresse pendant le balayage.
+                let known = record.conflict_macs.contains(&reply.mac);
+                if !known {
+                    tracing::info!(ip = %reply.ip, mac = %reply.mac, "conflit d'adresses IP");
+                    record.conflict_macs.push(reply.mac);
+                }
+                !known
+            }
             Some(record) => {
                 // La table du noyau l'avait vu sans temps de réponse : l'ARP en donne un.
                 let upgraded = record.detection == Some(Detection::Neighbor);
@@ -378,7 +391,7 @@ impl<I: Inspector> ScanState<I> {
         };
         if changed && let Some(record) = self.hosts.get(&reply.ip).cloned() {
             self.start_inspection(reply.ip);
-            self.emit(ScanEvent::Host(record)).await;
+            self.emit(ScanEvent::Host(Box::new(record))).await;
         }
     }
 
@@ -405,7 +418,7 @@ impl<I: Inspector> ScanState<I> {
         };
         record.apply_inspection(inspection, &self.oui);
         let record = record.clone();
-        self.emit(ScanEvent::Host(record)).await;
+        self.emit(ScanEvent::Host(Box::new(record))).await;
     }
 
     async fn refresh_neighbors<N: NeighborSource>(&mut self, source: &N) {
@@ -416,7 +429,7 @@ impl<I: Inspector> ScanState<I> {
                     merge_neighbors(&mut self.hosts, &neighbors, &self.targets, &self.oui);
                 for record in changed {
                     self.start_inspection(record.ip);
-                    self.emit(ScanEvent::Host(record)).await;
+                    self.emit(ScanEvent::Host(Box::new(record))).await;
                 }
             }
             Err(error) => {
@@ -588,8 +601,8 @@ mod tests {
         while let Some(event) = rx.recv().await {
             match event {
                 ScanEvent::Host(record) => {
-                    updates.push(record.clone());
-                    hosts.insert(record.ip, record);
+                    updates.push((*record).clone());
+                    hosts.insert(record.ip, *record);
                 }
                 ScanEvent::Progress { done, total } => last_progress = Some((done, total)),
             }
@@ -870,7 +883,7 @@ mod tests {
         let mut hosts = BTreeMap::new();
         while let Some(event) = rx.recv().await {
             if let ScanEvent::Host(record) = event {
-                hosts.insert(record.ip, record);
+                hosts.insert(record.ip, *record);
             }
         }
         let summary = task.await.unwrap().unwrap();
@@ -881,5 +894,74 @@ mod tests {
         assert!(silent.inspected);
         assert_eq!(hosts[&ip(1)].mac, Some(ALIVE_MAC));
         assert_eq!(summary.online, 3);
+    }
+
+    /// Deux cartes répondent pour .7 (conflit d'adresses), la seconde deux fois.
+    struct ConflictArp;
+
+    const OTHER_MAC: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x77]);
+
+    impl LinkSweeper for ConflictArp {
+        async fn sweep(
+            &self,
+            _jobs: Vec<arp::SweepJob>,
+            _timeout: Duration,
+            replies: mpsc::Sender<ArpReply>,
+            _cancel: CancellationToken,
+        ) {
+            for mac in [SILENT_MAC, OTHER_MAC, OTHER_MAC, SILENT_MAC] {
+                let reply = ArpReply {
+                    ip: ip(7),
+                    mac,
+                    rtt: Duration::from_micros(300),
+                };
+                let _ = replies.send(reply).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn two_macs_for_one_address_is_a_conflict() {
+        let (tx, mut rx) = mpsc::channel(16);
+        let mut config = ScanConfig::new(TargetSet::parse("10.0.0.1-10.0.0.9").unwrap());
+        config.interfaces = vec![NetInterface {
+            name: "eth0".into(),
+            index: 1,
+            kind: crate::iface::InterfaceKind::Ethernet,
+            mac: Some(MacAddr::new([2, 0, 0, 0, 0, 0x50])),
+            networks: vec!["10.0.0.50/24".parse().unwrap()],
+            gateway: None,
+            is_up: true,
+            is_default: true,
+        }];
+        let task = tokio::spawn(run_scan(
+            config,
+            Arc::new(FakeProber {
+                delay: Duration::from_millis(20),
+            }),
+            Arc::new(FakeInspector),
+            LinkLayer {
+                neighbors: FakeNeighbors(Ok(vec![])),
+                arp: Some(ConflictArp),
+            },
+            Arc::new(OuiDb::embedded()),
+            tx,
+            CancellationToken::new(),
+        ));
+        let mut hosts = BTreeMap::new();
+        while let Some(event) = rx.recv().await {
+            if let ScanEvent::Host(record) = event {
+                hosts.insert(record.ip, *record);
+            }
+        }
+        task.await.unwrap().unwrap();
+        let shared = &hosts[&ip(7)];
+        assert_eq!(shared.mac, Some(SILENT_MAC));
+        assert_eq!(shared.conflict_macs, vec![OTHER_MAC]);
+        assert!(shared.conflict_note().unwrap().starts_with(&format!(
+            "Conflit d'adresses : 2 cartes répondent pour 10.0.0.7 ({SILENT_MAC}, {OTHER_MAC})"
+        )));
+        assert_eq!(hosts[&ip(1)].conflict_note(), None);
+        assert!(hosts[&ip(1)].conflict_macs.is_empty());
     }
 }

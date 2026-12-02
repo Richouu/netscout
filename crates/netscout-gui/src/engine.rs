@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use netscout_core::actions::Launch;
 use netscout_core::arp::{self, ArpStatus};
+use netscout_core::dhcp;
 use netscout_core::diagnose::{self, DiagnoseConfig, Sample, SystemPinger};
 use netscout_core::export::{self, ExportFormat, ExportHost};
 use netscout_core::history::{History, Snapshot, SnapshotInfo};
@@ -17,7 +18,7 @@ use netscout_core::inspect::SystemInspector;
 use netscout_core::mac::MacAddr;
 use netscout_core::monitor::{self, MonitorLine};
 use netscout_core::neighbor::SystemNeighbors;
-use netscout_core::netinfo::{self, NetworkSheet};
+use netscout_core::netinfo::{self, Dhcp, NetworkSheet};
 use netscout_core::oui::OuiDb;
 use netscout_core::portscan::{self, PortEvent};
 use netscout_core::probe::SystemProber;
@@ -55,6 +56,11 @@ pub enum UiMessage {
     Network {
         sheet: Option<NetworkSheet>,
         public_ip: Option<Result<Ipv4Addr, String>>,
+    },
+    /// Bilan de la recherche des serveurs DHCP ; `alert` : plus d'un serveur a répondu.
+    Dhcp {
+        report: String,
+        alert: bool,
     },
     IcmpUnavailable,
     Batch(Batch),
@@ -191,6 +197,21 @@ pub fn spawn_port_scan(
 }
 
 /// Relit la fiche du réseau, par exemple quand l'IP publique vient d'être activée.
+/// Recherche des serveurs DHCP (un DHCPDISCOVER, aucun bail pris).
+pub fn spawn_dhcp(handle: &Handle, interface: NetInterface, helper: Option<PathBuf>, ui: UiSender) {
+    handle.spawn(async move {
+        let result = dhcp::find_servers(&interface, helper.as_deref()).await;
+        let known = match &result {
+            Ok(_) => Dhcp::Unknown,
+            Err(_) => netinfo::read(&interface).await.dhcp,
+        };
+        let _ = ui.send(UiMessage::Dhcp {
+            report: dhcp::report(&result, known),
+            alert: result.as_ref().is_ok_and(|servers| servers.len() > 1),
+        });
+    });
+}
+
 pub fn spawn_network(handle: &Handle, public_ip: bool, ui: UiSender) {
     handle.spawn(async move {
         let _ = ui.send(network_sheet(public_ip).await);

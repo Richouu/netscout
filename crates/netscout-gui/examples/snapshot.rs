@@ -6,7 +6,7 @@
 //! Après trois secondes : `select=IP` ouvre le panneau de détails, `ping=IP`, `trace=IP` et
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
-//! `dialog=history|settings|changelog|about|recent|zoom|watch|free` ouvre un dialogue,
+//! `dialog=history|settings|changelog|about|recent|zoom|watch|free|dhcp` ouvre un dialogue,
 //! `portscan=<ip>` lance le scan de ports (1-1024) de cet appareil,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
 //! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
@@ -181,6 +181,7 @@ fn main() -> Result<()> {
                     "changelog" => window.set_changelog_open(true),
                     "about" => window.set_about_open(true),
                     "free" => window.invoke_show_free(),
+                    "dhcp" => window.invoke_show_dhcp(),
                     "recent" => window.invoke_show_recent(),
                     "zoom" => window.invoke_show_zoom_levels(),
                     "watch" => window.invoke_show_watch(),

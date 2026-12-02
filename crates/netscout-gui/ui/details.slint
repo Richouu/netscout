@@ -165,6 +165,23 @@ export component DetailsPanel inherits Rectangle {
                     }
                 }
 
+                if root.details.conflict != "": Rectangle {
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: Theme.danger;
+                    background: Theme.card;
+
+                    VerticalLayout {
+                        padding: 10px;
+
+                        Text {
+                            color: Theme.danger;
+                            wrap: word-wrap;
+                            text: root.details.conflict;
+                        }
+                    }
+                }
+
                 Card {
                     title: @tr("INFORMATIONS");
 

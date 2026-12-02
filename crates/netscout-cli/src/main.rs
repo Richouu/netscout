@@ -14,12 +14,13 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use netscout_core::arp;
+use netscout_core::dhcp;
 use netscout_core::diagnose::count;
 use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
 use netscout_core::neighbor::SystemNeighbors;
-use netscout_core::netinfo::{self, NetworkSheet};
+use netscout_core::netinfo::{self, Dhcp, NetworkSheet};
 use netscout_core::osdetect::OsGuess;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
@@ -114,6 +115,11 @@ struct Args {
     /// Avec --network : ajoute l'IP publique, demandée par une requête DNS à OpenDNS (internet)
     #[arg(long, requires = "network")]
     public_ip: bool,
+
+    /// Cherche les serveurs DHCP du réseau au lieu de scanner : un seul DHCPDISCOVER, aucune
+    /// offre acceptée, aucun bail pris. Plus d'un serveur : un second serveur est branché
+    #[arg(long, conflicts_with_all = ["interfaces", "network"])]
+    dhcp: bool,
 }
 
 #[derive(Subcommand)]
@@ -178,6 +184,30 @@ async fn run() -> Result<ExitCode> {
         };
         print_network(&sheet, public_ip, args.json)?;
         return Ok(ExitCode::SUCCESS);
+    }
+    if args.dhcp {
+        let interface = iface::pick_active(&interfaces).context("Aucune interface active.")?;
+        eprintln!("{}", dhcp::EXPLANATION);
+        let status = arp::detect().await;
+        let result = dhcp::find_servers(interface, status.helper()).await;
+        if args.json {
+            let document = match &result {
+                Ok(servers) => serde_json::json!({ "servers": servers }),
+                Err(error) => serde_json::json!({ "servers": [], "error": error }),
+            };
+            println!("{}", serde_json::to_string_pretty(&document)?);
+        } else {
+            let known = match &result {
+                Ok(_) => Dhcp::Unknown,
+                Err(_) => netinfo::read(interface).await.dhcp,
+            };
+            println!("{}", dhcp::report(&result, known));
+        }
+        return Ok(if result.is_ok() {
+            ExitCode::SUCCESS
+        } else {
+            ExitCode::FAILURE
+        });
     }
 
     let targets = resolve_targets(&args, &interfaces)?;
@@ -280,6 +310,9 @@ async fn run() -> Result<ExitCode> {
         print_json(&hosts, &summary, free.as_ref())?;
     } else {
         print_table(&hosts, &summary)?;
+        for note in hosts.values().filter_map(HostRecord::conflict_note) {
+            println!("\nAlerte : {note}");
+        }
         if let Some(free) = &free {
             println!(
                 "\n{} : {}\n{FREE_CAVEAT}",
@@ -321,7 +354,7 @@ async fn collect_hosts(
         match event {
             ScanEvent::Host(record) => {
                 if keep_offline || record.status == HostStatus::Online {
-                    hosts.insert(record.ip, record);
+                    hosts.insert(record.ip, *record);
                 }
             }
             ScanEvent::Progress { done, total } if show_progress => {
