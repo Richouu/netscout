@@ -12,6 +12,7 @@ use netscout_core::diagnose::{self, DiagnoseConfig, Sample, SystemPinger};
 use netscout_core::export::{self, ExportFormat, ExportHost};
 use netscout_core::history::{History, Snapshot, SnapshotInfo};
 use netscout_core::host::HostRecord;
+use netscout_core::report::{Report, write_pdf};
 
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
@@ -538,6 +539,87 @@ pub fn spawn_export(handle: &Handle, rows: Vec<ExportRow>, title: String, ui: Ui
                 Err(error) => format!("Export impossible vers {} : {error}", path.display()),
             },
             Err(error) => crate::app::capitalize(&error.to_string()),
+        };
+        let _ = ui.send(UiMessage::Notice(message));
+    });
+}
+
+/// Rapport PDF à écrire, avec de quoi retrouver le scan de comparaison.
+pub struct ReportJob {
+    pub rows: Vec<ExportRow>,
+    pub client: Option<String>,
+    pub range: String,
+    pub scanned_ms: u64,
+    pub sheet: Option<NetworkSheet>,
+    pub history_dir: Option<PathBuf>,
+    /// Le scan de comparaison a commencé avant cet instant.
+    pub compare_before: u64,
+}
+
+/// Demande le fichier de destination, retrouve le scan de comparaison, puis écrit le rapport.
+pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
+    handle.spawn(async move {
+        let stem = job
+            .client
+            .as_deref()
+            .unwrap_or("reseau")
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { '-' })
+            .collect::<String>();
+        let file_name = format!(
+            "rapport-{stem}-{}.pdf",
+            netscout_core::history::format_timestamp(job.scanned_ms)
+                .get(..10)
+                .unwrap_or_default()
+                .replace('/', "-")
+        );
+        let Some(file) = rfd::AsyncFileDialog::new()
+            .set_title("Rapport PDF du client")
+            .set_file_name(file_name)
+            .add_filter("PDF", &["pdf"])
+            .save_file()
+            .await
+        else {
+            return;
+        };
+        let mut path = file.path().to_owned();
+        if path.extension().is_none() {
+            path.set_extension("pdf");
+        }
+        let (range, before) = (job.range.clone(), job.compare_before);
+        let previous = match job.history_dir.clone() {
+            Some(dir) => tokio::task::spawn_blocking(move || {
+                History::new(dir).before(&range, before).ok().flatten()
+            })
+            .await
+            .ok()
+            .flatten(),
+            None => None,
+        };
+        let hosts: Vec<ExportHost<'_>> = job
+            .rows
+            .iter()
+            .map(|row| ExportHost {
+                record: &row.record,
+                label: row.label.as_deref(),
+                note: row.note.as_deref(),
+            })
+            .collect();
+        let report = Report {
+            client: job.client.as_deref(),
+            range: &job.range,
+            scanned_ms: job.scanned_ms,
+            sheet: job.sheet.as_ref(),
+            hosts: &hosts,
+            previous: previous.as_ref(),
+        };
+        let mut bytes = Vec::new();
+        let message = match write_pdf(&report, &mut bytes) {
+            Ok(()) => match tokio::fs::write(&path, bytes).await {
+                Ok(()) => format!("Rapport enregistré : {}", path.display()),
+                Err(error) => format!("Rapport impossible vers {} : {error}", path.display()),
+            },
+            Err(error) => format!("Rapport impossible : {error}"),
         };
         let _ = ui.send(UiMessage::Notice(message));
     });

@@ -314,6 +314,9 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     window.on_export_hosts(move || call(&|window, state| library::export(window, state)));
 
     let call = with_state(window, state);
+    window.on_export_report(move || call(&|window, state| library::report(window, state)));
+
+    let call = with_state(window, state);
     window.on_import_list(move || {
         call(&|_, state| engine::spawn_import(&state.handle, state.ui_tx.clone()));
     });

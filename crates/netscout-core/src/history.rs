@@ -205,8 +205,14 @@ impl History {
 
     /// Dernier scan complet de cette plage, pour la comparaison.
     pub fn previous(&self, range: &str) -> Result<Option<Snapshot>, StoreError> {
+        self.before(range, u64::MAX)
+    }
+
+    /// Dernier scan complet de cette plage commencé avant `before_ms` : le scan précédent, ou
+    /// celui de la dernière visite d'un réseau du carnet.
+    pub fn before(&self, range: &str, before_ms: u64) -> Result<Option<Snapshot>, StoreError> {
         let range = normalize_range(range);
-        for id in self.ids()?.into_iter().rev() {
+        for id in self.ids()?.into_iter().rev().filter(|&id| id < before_ms) {
             match self.load(id) {
                 Ok(snapshot) if snapshot.range == range && !snapshot.summary.cancelled => {
                     return Ok(Some(snapshot));
@@ -347,9 +353,20 @@ mod tests {
             list.iter().map(|info| info.started_ms).collect::<Vec<_>>(),
             [3000, 2000, 1000]
         );
+        assert_eq!(history.list().unwrap().len(), 3);
         // Le scan interrompu ne sert pas de référence.
         let previous = history.previous(" 10.0.0.0/24 ").unwrap().unwrap();
         assert_eq!(previous.started_ms, 1000);
+        history
+            .save(&Snapshot::new(4000, "10.0.0.0/24", summary(false), vec![]))
+            .unwrap();
+        assert_eq!(
+            history.previous("10.0.0.0/24").unwrap().unwrap().started_ms,
+            4000
+        );
+        let visit = history.before("10.0.0.0/24", 4000).unwrap().unwrap();
+        assert_eq!(visit.started_ms, 1000);
+        assert!(history.before("10.0.0.0/24", 1000).unwrap().is_none());
         assert_eq!(history.load(1000).unwrap().hosts, first.hosts);
         history.clear().unwrap();
         assert!(history.list().unwrap().is_empty());

@@ -115,6 +115,52 @@ pub fn export(window: &AppWindow, state: &UiState) {
     );
 }
 
+/// Fichier › Rapport PDF du client… : appareils en ligne du dernier scan, au nom du réseau du
+/// carnet, comparés au scan de la dernière visite (sinon au scan précédent de la plage).
+pub fn report(window: &AppWindow, state: &UiState) {
+    let Some((scanned_ms, range)) = state.table.scan_identity() else {
+        window.set_notice("Lancez un scan avant de faire le rapport.".into());
+        return;
+    };
+    let network = state
+        .networks
+        .as_ref()
+        .zip(state.sheet.as_ref().and_then(|sheet| sheet.gateway_mac))
+        .and_then(|(networks, mac)| networks.get(mac));
+    let rows = state
+        .table
+        .scanned_records()
+        .filter(|record| record.status == HostStatus::Online)
+        .map(|record| {
+            let annotation = state.table.annotation(record.ip);
+            ExportRow {
+                record: record.clone(),
+                label: annotation
+                    .map(|a| a.label.clone())
+                    .filter(|label| !label.is_empty()),
+                note: annotation
+                    .map(|a| a.note.clone())
+                    .filter(|note| !note.is_empty()),
+            }
+        })
+        .collect();
+    engine::spawn_report(
+        &state.handle,
+        engine::ReportJob {
+            rows,
+            client: network.map(|network| network.name.clone()),
+            range: range.to_owned(),
+            scanned_ms,
+            sheet: state.sheet.clone(),
+            history_dir: state.paths.as_ref().map(|paths| paths.history_dir()),
+            compare_before: network
+                .and_then(|network| network.previous_visit)
+                .map_or(scanned_ms, |visit| visit + 1),
+        },
+        state.ui_tx.clone(),
+    );
+}
+
 pub fn imported(window: &AppWindow, result: Result<String, String>) {
     match result {
         Ok(range) => {

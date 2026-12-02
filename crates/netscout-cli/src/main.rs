@@ -8,6 +8,7 @@ mod watch;
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Write};
 use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +18,9 @@ use clap::{Parser, Subcommand};
 use netscout_core::arp;
 use netscout_core::dhcp;
 use netscout_core::diagnose::count;
+use netscout_core::export::ExportHost;
+use netscout_core::favorites::Favorites;
+use netscout_core::history::{self, History};
 use netscout_core::host::{Detection, HostRecord, HostStatus};
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
@@ -27,6 +31,7 @@ use netscout_core::osdetect::OsGuess;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX, LARGE_SCAN_THRESHOLD, TargetSet};
+use netscout_core::report::{Report, write_pdf};
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
 use netscout_core::services;
 use netscout_core::store::Paths;
@@ -124,6 +129,11 @@ struct Args {
     /// offre acceptée, aucun bail pris. Plus d'un serveur : un second serveur est branché
     #[arg(long, conflicts_with_all = ["interfaces", "network"])]
     dhcp: bool,
+
+    /// Écrit aussi le rapport PDF du client : nom du réseau du carnet, nouveautés depuis la
+    /// dernière visite (historique de l'interface graphique, lu sans être modifié), appareils
+    #[arg(long, value_name = "FICHIER")]
+    pdf: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -283,6 +293,7 @@ async fn run() -> Result<ExitCode> {
         }
     });
 
+    let started_ms = history::now_millis();
     let (events_tx, events) = mpsc::channel(256);
     let scan = tokio::spawn(scanner::run_scan(
         config,
@@ -337,11 +348,100 @@ async fn run() -> Result<ExitCode> {
             );
         }
     }
+    if let Some(path) = &args.pdf {
+        if summary.cancelled {
+            eprintln!("Scan interrompu : pas de rapport PDF.");
+        } else {
+            let range = if args.ranges.is_empty() {
+                scanned.to_text()
+            } else {
+                args.ranges.join(", ")
+            };
+            write_report(path, &hosts, &interfaces, &range, started_ms).await?;
+        }
+    }
     Ok(if summary.cancelled {
         ExitCode::from(EXIT_INTERRUPTED)
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// Rapport PDF : le carnet, les favoris et l'historique sont lus, jamais modifiés.
+async fn write_report(
+    path: &Path,
+    hosts: &BTreeMap<Ipv4Addr, HostRecord>,
+    interfaces: &[NetInterface],
+    range: &str,
+    started_ms: u64,
+) -> Result<()> {
+    let sheet = match iface::pick_active(interfaces) {
+        Some(interface) => Some(netinfo::read(interface).await),
+        None => None,
+    };
+    let paths = Paths::detect();
+    let network = paths
+        .as_ref()
+        .zip(sheet.as_ref().and_then(|sheet| sheet.gateway_mac))
+        .and_then(|(paths, mac)| {
+            Networks::load(&paths.networks_file())
+                .ok()?
+                .get(mac)
+                .cloned()
+        });
+    let mut favorites = paths
+        .as_ref()
+        .and_then(|paths| Favorites::load(&paths.favorites_file()).ok())
+        .unwrap_or_default();
+    favorites.set_network(network.as_ref().map(|network| network.gateway_mac));
+    let before = network
+        .as_ref()
+        .and_then(|network| network.previous_visit)
+        .map_or(started_ms, |visit| visit + 1);
+    let previous = paths.as_ref().and_then(|paths| {
+        History::new(paths.history_dir())
+            .before(range, before)
+            .ok()
+            .flatten()
+    });
+    let online: Vec<&HostRecord> = hosts
+        .values()
+        .filter(|host| host.status == HostStatus::Online)
+        .collect();
+    let rows: Vec<ExportHost<'_>> = online
+        .iter()
+        .map(|record| {
+            let favorite = favorites.get(record.ip);
+            ExportHost {
+                record,
+                label: favorite.map(|f| f.label.as_str()).filter(|l| !l.is_empty()),
+                note: favorite.map(|f| f.note.as_str()).filter(|n| !n.is_empty()),
+            }
+        })
+        .collect();
+    let report = Report {
+        client: network.as_ref().map(|network| network.name.as_str()),
+        range,
+        scanned_ms: started_ms,
+        sheet: sheet.as_ref(),
+        hosts: &rows,
+        previous: previous.as_ref(),
+    };
+    let mut bytes = Vec::new();
+    write_pdf(&report, &mut bytes)?;
+    std::fs::write(path, bytes)
+        .with_context(|| format!("écriture du rapport {}", path.display()))?;
+    eprintln!(
+        "Rapport enregistré : {}{}",
+        path.display(),
+        previous
+            .map(|previous| format!(
+                " (comparé au scan du {})",
+                history::format_timestamp(previous.started_ms)
+            ))
+            .unwrap_or_default()
+    );
+    Ok(())
 }
 
 fn resolve_targets(args: &Args, interfaces: &[NetInterface]) -> Result<TargetSet> {

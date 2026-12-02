@@ -206,6 +206,7 @@ export component AppWindow inherits Window {
     callback toggle-favorite(string);
     callback save-favorite();
     callback export-hosts();
+    callback export-report();
     callback import-list();
     callback show-history();
     callback show-free();
@@ -305,6 +306,13 @@ export component AppWindow inherits Window {
                 shortcut: @keys(Control + E);
                 activated => {
                     root.export-hosts();
+                }
+            }
+            MenuItem {
+                title: @tr("Rapport PDF du client…");
+                enabled: root.phase == Phase.idle && root.finished;
+                activated => {
+                    root.export-report();
                 }
             }
             MenuSeparator { }
