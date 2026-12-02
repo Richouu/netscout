@@ -80,12 +80,66 @@ pub(crate) fn install(window: &AppWindow, percent: u16) -> Zoom {
         let Some(window) = weak.upgrade() else { return };
         if window.window().winit_window().await.is_ok() {
             ensure_scale(window.window(), shared.percent());
+            fit_to_screen(window.window());
         }
     });
     if let Err(error) = started {
         tracing::warn!(%error, "zoom initial non appliqué");
     }
     zoom
+}
+
+/// Part de l'écran que la fenêtre peut occuper à l'ouverture : la barre des tâches et les
+/// bordures doivent rester visibles.
+const SCREEN_SHARE: f64 = 0.9;
+
+/// À l'ouverture, une fenêtre plus grande que l'écran (1024 × 768, par exemple) est réduite à
+/// 90 % de celui-ci et centrée. Sous Wayland, l'écran est inconnu : rien ne change.
+fn fit_to_screen(window: &slint::Window) {
+    let screen = window
+        .with_winit_window(|winit| {
+            winit
+                .current_monitor()
+                .or_else(|| winit.primary_monitor())
+                .map(|monitor| (monitor.position(), monitor.size()))
+        })
+        .flatten();
+    let Some((origin, screen)) = screen else {
+        return;
+    };
+    let size = window.size();
+    let Some((position, fitted)) = fitted_geometry(
+        (size.width, size.height),
+        (origin.x, origin.y),
+        (screen.width, screen.height),
+    ) else {
+        return;
+    };
+    window.set_size(slint::PhysicalSize::new(fitted.0, fitted.1));
+    window.set_position(slint::PhysicalPosition::new(position.0, position.1));
+}
+
+/// Position et taille, en pixels physiques, d'une fenêtre `size` qui dépasse `SCREEN_SHARE` de
+/// l'écran : réduite à cette part et centrée. `None` si elle tient déjà.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn fitted_geometry(
+    size: (u32, u32),
+    origin: (i32, i32),
+    screen: (u32, u32),
+) -> Option<((i32, i32), (u32, u32))> {
+    let limit = |side: u32| (f64::from(side) * SCREEN_SHARE) as u32;
+    let fitted = (size.0.min(limit(screen.0)), size.1.min(limit(screen.1)));
+    if fitted == size || fitted.0 == 0 || fitted.1 == 0 {
+        return None;
+    }
+    let centre = |origin: i32, screen: u32, side: u32| {
+        origin.saturating_add(i32::try_from((screen - side) / 2).unwrap_or(0))
+    };
+    let position = (
+        centre(origin.0, screen.0, fitted.0),
+        centre(origin.1, screen.1, fitted.1),
+    );
+    Some((position, fitted))
 }
 
 /// Le filtre passe avant Slint : attendre qu'il ait traité l'événement.
@@ -132,4 +186,30 @@ fn ensure_scale(window: &slint::Window, percent: u16) {
     window.dispatch_event(SlintEvent::Resized {
         size: physical.to_logical(target),
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sur un écran de 1024 × 768, la fenêtre de 1560 × 780 dépassait à droite et en bas.
+    #[test]
+    fn a_window_larger_than_the_screen_is_shrunk_and_centred() {
+        assert_eq!(
+            fitted_geometry((1560, 780), (0, 0), (1024, 768)),
+            Some(((51, 38), (921, 691)))
+        );
+        // Second écran, à droite du premier.
+        assert_eq!(
+            fitted_geometry((1560, 780), (1920, 0), (1024, 768)),
+            Some(((1971, 38), (921, 691)))
+        );
+        // Seule la hauteur dépasse.
+        assert_eq!(
+            fitted_geometry((1200, 1000), (0, 0), (1920, 1080)),
+            Some(((360, 54), (1200, 972)))
+        );
+        assert_eq!(fitted_geometry((1560, 780), (0, 0), (1920, 1080)), None);
+        assert_eq!(fitted_geometry((1560, 780), (0, 0), (0, 0)), None);
+    }
 }
