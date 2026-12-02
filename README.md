@@ -2,7 +2,7 @@
 
 Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP Scanner. Il trouve les appareils d'un réseau local avec leur nom, leur adresse MAC, leur fabricant, leur système et leurs services ouverts, sans droits administrateur.
 
-Version actuelle : **0.5.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
+Version actuelle : **0.6.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
 
 ## Fonctions
 
@@ -15,6 +15,11 @@ Version actuelle : **0.5.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la pol
 - Surveillance du réseau : journal des arrivées, départs et changements d'IP, notifications du bureau, et en option une tâche de fond qui continue NetScout fermé.
 - Appareils instables : la surveillance signale un appareil qui fait des micro-coupures (3 en 10 minutes par défaut).
 - Diagnostic d'un appareil (clic droit, panneau de détails ou Outils) : une sonde toutes les 0,5 à 10 s, graphique de latence et de pertes, liste des coupures, disponibilité, export CSV.
+- Fiche du réseau (passerelle, DNS, serveur DHCP, débit du lien, Wi-Fi ; IP publique en option), recherche des serveurs DHCP sans prendre de bail, alerte de conflit d'adresses, adresses libres de la plage.
+- Titre de la page web des appareils, scan de ports d'un appareil, encre et compteur des imprimantes par SNMP (lecture seule).
+- Carnet des réseaux des clients, reconnus par la MAC de leur passerelle, et rapport PDF au nom du client avec les nouveautés depuis la dernière visite.
+- Partages du réseau : inventaire des partages disque des serveurs et NAS, « Analyser avec ScanDisk » (`\\serveur\partage` sous Windows ; sous Linux, le montage existant, sinon `gio mount`).
+- Test de débit entre deux PC du réseau local, dans les deux sens, à la demande et protégé par un code à 6 chiffres.
 
 ## Installation
 
@@ -24,7 +29,7 @@ Le paquet se construit depuis l'archive des sources, qu'il faut d'abord fabrique
 
 ```bash
 sh packaging/source-tarball.sh
-cp dist/netscout-0.5.1.tar.gz packaging/arch/
+cp dist/netscout-0.6.0.tar.gz packaging/arch/
 cd packaging/arch && makepkg -si
 ```
 
@@ -32,13 +37,13 @@ Le script `netscout.install` du paquet accorde `cap_net_raw` à `netscout-arp-he
 
 ### Fedora
 
-Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.5.1-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
+Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.6.0-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
 
 ### Windows 10 et 11 (64 bits)
 
 Les livrables viennent de `sh packaging/windows/build-windows.sh` (voir plus bas) :
 
-- **Installateur** `netscout-0.5.1-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`.
+- **Installateur** `netscout-0.6.0-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`. Installé avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation ; sinon Windows pose la question à la première attente d'un test de débit.
 - **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
 - NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
 
@@ -57,6 +62,7 @@ cargo build --release -p netscout-gui -p netscout-cli -p netscout-arp-helper
 | Réglages, favoris | `$XDG_CONFIG_HOME/netscout`, sinon `~/.config/netscout` | `%APPDATA%\netscout` |
 | Historique, données | `$XDG_DATA_HOME/netscout`, sinon `~/.local/share/netscout` | `%APPDATA%\netscout` |
 | Rapport de plantage `crash.log` | dossier des données | dossier des données |
+| Carnet des réseaux `networks.json` | dossier des données | dossier des données |
 | Table des fabricants complémentaire | `oui.csv` dans le dossier de données | — |
 
 **Mode portable** : un fichier `portable.txt` à côté de l'exécutable suffit ; réglages, favoris et historique vont alors dans le sous-dossier `donnees/` à côté de lui. L'archive `.zip` et l'option « Version portable » de l'installateur posent ce fichier. Aide › À propos indique l'emplacement utilisé.
@@ -96,9 +102,17 @@ netscout-cli watch --background on        # continuer fenêtre fermée (off pour
 netscout-cli watch --unstable 4 --unstable-window 15m --followup 20s
 netscout-cli monitor 192.168.1.20         # diagnostic d'un appareil, jusqu'à Ctrl+C
 netscout-cli monitor 192.168.1.20 --interval 500ms --duration 10m --csv sondes.csv
+netscout-cli --network --public-ip           # fiche du réseau, avec l'IP publique
+netscout-cli --dhcp                          # serveurs DHCP du réseau, sans prendre de bail
+netscout-cli 192.168.1.0/24 --free --pdf rapport.pdf
+netscout-cli ports 192.168.1.20 --ports 3389,8080-8090
+netscout-cli printer 192.168.1.30 --community public
+netscout-cli shares 192.168.1.10 192.168.1.11 --json
+netscout-cli scandisk 192.168.1.10 Documents  # ouvre le partage dans ScanDisk
+netscout-cli debit recevoir                  # sur l'autre PC : debit envoyer <ip> --code <code>
 ```
 
-Options : `--json`, `--timeout-ms` (1000 par défaut), `--concurrency` (512), `--ports`, `--services`, `--no-services`, `--no-names`, `--no-arp`, `--no-icmp`, `--no-os`, `--all` (hôtes hors ligne compris), `--yes` (au-delà de 65 536 adresses), `--interfaces`. Détail : `netscout-cli --help`. Options de `watch` : `--mode rapide|normal|discret|personnalise`, `--interval`, `--grace`, `--unknown-only`, `--sound`, `--no-notify`, `--no-arp`, `--json`, `--journal`, `--test-notification`, `--background on|off|status`, `--no-instability`, `--followup`, `--unstable`, `--unstable-window` ; détail : `netscout-cli watch --help`. Options de `monitor` : `--interval` (1s par défaut, de 0,5 à 10 s), `--duration`, `--csv`, `--json`, `--ports` ; à la fin, un bilan avec la disponibilité, la latence et la liste des coupures.
+Options : `--json`, `--timeout-ms` (1000 par défaut), `--concurrency` (512), `--ports`, `--services`, `--no-services`, `--no-names`, `--no-arp`, `--no-icmp`, `--no-os`, `--all` (hôtes hors ligne compris), `--yes` (au-delà de 65 536 adresses), `--interfaces`, `--network` (avec `--public-ip`), `--dhcp`, `--free`, `--no-titles`, `--pdf FICHIER`. Détail : `netscout-cli --help`. Options de `watch` : `--mode rapide|normal|discret|personnalise`, `--interval`, `--grace`, `--unknown-only`, `--sound`, `--no-notify`, `--no-arp`, `--json`, `--journal`, `--test-notification`, `--background on|off|status`, `--no-instability`, `--followup`, `--unstable`, `--unstable-window` ; détail : `netscout-cli watch --help`. Options de `monitor` : `--interval` (1s par défaut, de 0,5 à 10 s), `--duration`, `--csv`, `--json`, `--ports` ; à la fin, un bilan avec la disponibilité, la latence et la liste des coupures.
 
 ## Raccourcis
 

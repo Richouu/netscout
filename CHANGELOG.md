@@ -3,6 +3,21 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement.
 
+## 0.6.0 — 2 décembre 2026
+
+- Fiche du réseau sous l'en-tête : passerelle, DNS, serveur DHCP (ou adresse fixe), débit du lien, et pour le Wi-Fi le réseau et la force du signal. L'IP publique s'affiche en option (Réglages, désactivée par défaut : c'est une requête à OpenDNS, sur internet).
+- Scan › Serveurs DHCP… : NetScout demande une seule fois qui distribue des adresses, sans accepter d'offre ni prendre de bail. Plus d'un serveur répond : alerte (une deuxième box branchée par erreur, par exemple). Le dialogue dit ce qui est envoyé.
+- Conflits d'adresses : quand deux appareils répondent pour la même IP au balayage ARP, un encadré rouge le signale dans les détails.
+- Scan › Adresses libres… : les adresses sans réponse de la plage scannée, à copier, pour choisir une IP fixe. Une adresse « libre » peut être celle d'un appareil éteint, et une adresse de la plage DHCP peut être distribuée plus tard.
+- Titre de la page web des appareils (« TP-Link Archer C6 », « HP LaserJet ») : il nomme les appareils sans nom. HTTP et HTTPS, certificat non vérifié, sans identifiants. Réglage « titres web ».
+- Scan de ports d'un appareil (Outils, ou « Scanner les ports… » depuis un appareil) : ports 1 à 1024 ou une liste, un seul appareil à la fois.
+- Imprimantes : niveau d'encre ou de toner et compteur de pages, lus par SNMP en lecture seule. Communauté « public » par défaut, modifiable dans les réglages.
+- Scan › Réseau du client… : nommez le réseau (« Cabinet Dupont »). NetScout le reconnaît à la visite suivante par la MAC de sa passerelle, avec ses favoris.
+- Fichier › Rapport PDF du client… : un rapport au nom du client, dans le style de ScanDisk, avec les nouveautés depuis la dernière visite et la liste des appareils.
+- Scan › Partages du réseau… : les partages disque de tous les serveurs et NAS du scan, à copier pour un inventaire, avec « Analyser avec ScanDisk ». Le bouton « ScanDisk » est aussi dans les partages de la fiche d'un appareil.
+- Outils › Test de débit… : le débit réel entre deux PC du réseau local, dans les deux sens. Le PC qui reçoit attend seulement à la demande, avec un code à 6 chiffres, et s'arrête tout seul. L'installateur Windows (avec droits administrateur) ouvre le pare-feu pour NetScout sur les réseaux privés seulement.
+- Ligne de commande : `--network`, `--public-ip`, `--dhcp`, `--free`, `--no-titles`, `--pdf`, et les commandes `ports`, `printer`, `shares`, `scandisk` et `debit`.
+
 ## 0.5.1 — 2 décembre 2026
 
 - Surveillance : les durées se saisissent en clair, en secondes, minutes ou heures (« 90 », « 2 min 30 », « 1 h »), pour l'intervalle personnalisé, le délai avant « déconnecté », la fenêtre des micro-coupures et la sonde de suivi. La valeur comprise s'affiche à côté (« soit 2 min 30 s »).
