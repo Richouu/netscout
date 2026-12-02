@@ -9,6 +9,9 @@
 //! `dialog=history|settings|changelog|about|recent|zoom|watch` ouvre un dialogue,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
 //! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
+//! `keys=dialogue:texte` ouvre `diagnose`, `settings`, `watch` ou `history` comme le menu (`main` :
+//! aucun) puis
+//! tape ce texte au clavier (`\\n` : Entrée), pour voir quel champ le reçoit,
 //! `diagnose=IP` ouvre le diagnostic de cet appareil et le démarre,
 //! `background=on|off` coche ou décoche la tâche de fond de la surveillance puis enregistre
 //! (à ne lancer que dans un conteneur ou une VM : l'unité ou la valeur Run est vraiment écrite), `zoom=N` zoome de N crans
@@ -199,6 +202,32 @@ fn main() -> Result<()> {
                             delta_x: 0.0,
                             delta_y: -delta,
                         });
+                });
+                return;
+            }
+            "keys" => {
+                let (dialog, text) = value.split_once(':').unwrap_or((value, ""));
+                match dialog {
+                    "diagnose" => window.invoke_show_diagnose(),
+                    "settings" => window.invoke_show_settings(),
+                    "watch" => window.invoke_show_watch(),
+                    "history" => window.invoke_show_history(),
+                    _ => {}
+                }
+                let text = text.replace("\\n", "\n");
+                let weak = window.as_weak();
+                Timer::single_shot(Duration::from_millis(700), move || {
+                    let Some(window) = weak.upgrade() else { return };
+                    use slint::platform::WindowEvent;
+                    for key in text.chars() {
+                        let text = slint::SharedString::from(key.to_string());
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::KeyReleased { text });
+                    }
                 });
                 return;
             }

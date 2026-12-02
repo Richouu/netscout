@@ -8,10 +8,24 @@ export component Overlay inherits Rectangle {
     in property <length> card-width: 560px;
     in property <length> card-height: 480px;
     in property <string> title;
+    /// Le dialogue donne lui-même le focus à son premier champ de saisie.
+    in property <bool> focuses-field;
 
     callback close();
 
     background: #00000080;
+
+    // Le dialogue prend le focus clavier à l'ouverture : les touches ne vont plus au champ de
+    // plage de la fenêtre principale.
+    FocusScope {
+        width: 0;
+        height: 0;
+        init => {
+            if !root.focuses-field {
+                self.focus();
+            }
+        }
+    }
 
     TouchArea {
         clicked => {
@@ -141,6 +155,8 @@ component Field inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
     in-out property <string> value;
+    /// Premier champ du dialogue : il prend le focus à l'ouverture.
+    in property <bool> first;
 
     spacing: 12px;
 
@@ -156,6 +172,12 @@ component Field inherits HorizontalLayout {
         horizontal-stretch: 1;
         placeholder-text: root.hint;
         text <=> root.value;
+        init => {
+            if root.first {
+                self.focus();
+                self.select-all();
+            }
+        }
     }
 }
 
@@ -170,6 +192,7 @@ export component SettingsDialog inherits Overlay {
     callback copy(string);
 
     title: @tr("Réglages");
+    focuses-field: true;
     card-width: 640px;
     card-height: 640px;
 
@@ -189,6 +212,7 @@ export component SettingsDialog inherits Overlay {
             Field {
                 label: @tr("Délai par sonde (ms)");
                 value <=> root.form.timeout-ms;
+                first: true;
             }
 
             Field {
