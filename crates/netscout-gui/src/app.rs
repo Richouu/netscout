@@ -34,6 +34,7 @@ use crate::display::{self, Zoom};
 use crate::engine::{self, UiMessage, UiSender};
 use crate::help;
 use crate::library;
+use crate::ports::{self, PortsState};
 use crate::table::{HostTable, RowChange, View};
 use crate::ui::{AppWindow, DetectionKind, HostRow, Phase};
 use crate::watch::{self, WatchState};
@@ -71,6 +72,7 @@ pub(crate) struct UiState {
     zoom: Zoom,
     pub(crate) watch: WatchState,
     pub(crate) diagnose: DiagnoseState,
+    pub(crate) ports: PortsState,
 }
 
 /// Ce qu'il faut savoir, en plus de l'hôte, pour construire une ligne.
@@ -160,6 +162,7 @@ impl App {
             zoom,
             watch: WatchState::default(),
             diagnose: DiagnoseState::default(),
+            ports: PortsState::default(),
         }));
         rebuild_rows(&state.borrow());
         if seen_changed {
@@ -375,6 +378,18 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
 
     let call = with_state(window, state);
     window.on_stop_diagnose(move || call(&diagnose::stop));
+
+    let call = with_state(window, state);
+    window.on_show_ports(move || call(&ports::show));
+
+    let call = with_state(window, state);
+    window.on_close_ports(move || call(&ports::close));
+
+    let call = with_state(window, state);
+    window.on_start_ports(move || call(&ports::start));
+
+    let call = with_state(window, state);
+    window.on_stop_ports(move || call(&ports::stop));
 
     let call = with_state(window, state);
     window.on_export_diagnose(move || call(&diagnose::export));
@@ -680,6 +695,12 @@ async fn receive_messages(
             }
             UiMessage::DiagnoseEnded { session } => diagnose::ended(&window, &mut state, session),
             UiMessage::DiagnoseExported(text) => window.set_diagnose_info(text.into()),
+            UiMessage::PortScan { session, event } => {
+                ports::event(&window, &mut state, session, event);
+            }
+            UiMessage::PortScanEnded { session, complete } => {
+                ports::ended(&window, &mut state, session, complete);
+            }
             UiMessage::Batch(batch) => apply_batch(&window, &mut state, batch),
             UiMessage::Finished(result) => {
                 finish_scan(&window, &mut state, result);

@@ -49,6 +49,8 @@ pub enum Action {
     Ping,
     /// Diagnostic : latence, pertes et coupures, dans sa propre fenêtre.
     Diagnose,
+    /// Scan de ports TCP de l'appareil, dans sa propre fenêtre.
+    PortScan,
     Traceroute,
     Shutdown,
     Reboot,
@@ -279,6 +281,7 @@ pub fn offers(record: &HostRecord, tools: &Toolbox) -> Vec<Offer> {
     }
     offer(Action::Ping, None);
     offer(Action::Diagnose, None);
+    offer(Action::PortScan, None);
     offer(Action::Traceroute, traceroute_missing(tools));
     if has(ServiceKind::Ssh) {
         offer(Action::Reboot, ssh_missing());
@@ -342,6 +345,7 @@ pub fn launch(action: Action, record: &HostRecord, tools: &Toolbox) -> Result<La
         | Action::WakeOnLan
         | Action::Ping
         | Action::Diagnose
+        | Action::PortScan
         | Action::Traceroute => Err(ActionError::NotApplicable),
     }
 }
@@ -529,6 +533,7 @@ mod tests {
                 Action::Ssh,
                 Action::Ping,
                 Action::Diagnose,
+                Action::PortScan,
                 Action::Traceroute,
                 Action::Reboot,
                 Action::Shutdown,
@@ -543,7 +548,12 @@ mod tests {
         let mut record = host(&[]);
         assert_eq!(
             actions(&offers(&record, &full_tools())),
-            [Action::Ping, Action::Diagnose, Action::Traceroute]
+            [
+                Action::Ping,
+                Action::Diagnose,
+                Action::PortScan,
+                Action::Traceroute
+            ]
         );
         record.mac = Some(MacAddr::new([0, 1, 2, 3, 4, 5]));
         assert!(actions(&offers(&record, &full_tools())).contains(&Action::WakeOnLan));

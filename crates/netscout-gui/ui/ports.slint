@@ -1,0 +1,145 @@
+// Scan de ports à la demande sur un seul appareil : connexions TCP, ports ouverts au fil de
+// l'eau, avec le nom du service habituel.
+
+import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { Theme } from "types.slint";
+import { Overlay } from "dialogs.slint";
+
+export component PortsDialog inherits Overlay {
+    in-out property <string> ip;
+    in-out property <string> ports;
+    in property <bool> running;
+    in property <float> progress;
+    /// « 3389 RDP (bureau à distance) », un port ouvert par ligne.
+    in property <[string]> found;
+    in property <string> info;
+    in property <string> error;
+    in property <string> warning;
+    /// Bilan puis un port ouvert par ligne, pour « Copier la liste ».
+    in property <string> report;
+
+    callback start();
+    callback stop();
+    callback copy(string);
+
+    title: @tr("Scan de ports d'un appareil");
+    focuses-field: true;
+    card-width: 640px;
+    card-height: min(600px, self.height - 40px);
+
+    Text {
+        color: Theme.danger;
+        wrap: word-wrap;
+        text: root.warning;
+    }
+
+    HorizontalLayout {
+        spacing: 12px;
+
+        Text {
+            vertical-alignment: center;
+            color: Palette.foreground;
+            text: @tr("Adresse");
+        }
+
+        LineEdit {
+            width: 150px;
+            enabled: !root.running;
+            placeholder-text: "192.168.1.20";
+            text <=> root.ip;
+            init => {
+                self.focus();
+                self.select-all();
+            }
+            accepted => {
+                root.start();
+            }
+        }
+
+        Text {
+            vertical-alignment: center;
+            color: Palette.foreground;
+            text: @tr("Ports");
+        }
+
+        LineEdit {
+            horizontal-stretch: 1;
+            enabled: !root.running;
+            placeholder-text: @tr("1-1024 ou 3389, 8080-8090");
+            text <=> root.ports;
+            accepted => {
+                root.start();
+            }
+        }
+
+        if !root.running: Button {
+            primary: true;
+            text: @tr("Lancer");
+            clicked => {
+                root.start();
+            }
+        }
+
+        if root.running: Button {
+            text: @tr("Arrêter");
+            clicked => {
+                root.stop();
+            }
+        }
+    }
+
+    if root.error != "": Text {
+        color: Theme.danger;
+        wrap: word-wrap;
+        text: root.error;
+    }
+
+    Rectangle {
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.border;
+
+        Rectangle {
+            x: 0;
+            width: parent.width * clamp(root.progress, 0, 1);
+            border-radius: 2px;
+            background: Theme.accent;
+        }
+    }
+
+    Text {
+        color: Theme.muted;
+        text: root.info;
+    }
+
+    ListView {
+        vertical-stretch: 1;
+
+        for line in root.found: Text {
+            height: 26px;
+            vertical-alignment: center;
+            color: Palette.foreground;
+            text: line;
+        }
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+
+        Button {
+            text: @tr("Copier la liste");
+            enabled: root.found.length > 0;
+            clicked => {
+                root.copy(root.report);
+            }
+        }
+
+        Button {
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}

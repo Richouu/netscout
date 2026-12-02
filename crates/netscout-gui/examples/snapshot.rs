@@ -7,6 +7,7 @@
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
 //! `dialog=history|settings|changelog|about|recent|zoom|watch|free` ouvre un dialogue,
+//! `portscan=<ip>` lance le scan de ports (1-1024) de cet appareil,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
 //! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
 //! `keys=dialogue:texte` ouvre `diagnose`, `settings`, `watch` ou `history` comme le menu (`main` :
@@ -139,6 +140,12 @@ fn main() -> Result<()> {
             "shares" => Some(ActionKind::ListShares),
             "copy" => {
                 window.invoke_copy_text(value.into());
+                return;
+            }
+            "portscan" => {
+                window.invoke_show_ports();
+                window.set_ports_ip(value.into());
+                window.invoke_start_ports();
                 return;
             }
             "fav" => {

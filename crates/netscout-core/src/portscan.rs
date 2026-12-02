@@ -1,0 +1,275 @@
+//! Scan de ports à la demande sur un seul appareil (R6) : connexions TCP complètes, sans
+//! paquet forgé, avec une limite de connexions simultanées.
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::Serialize;
+use tokio::net::TcpStream;
+use tokio::sync::{Semaphore, mpsc};
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+
+/// Ports proposés par défaut.
+pub const DEFAULT_PORTS: &str = "1-1024";
+/// Connexions ouvertes en même temps.
+pub const CONCURRENCY: usize = 100;
+/// Délai de chaque connexion.
+pub const TIMEOUT: Duration = Duration::from_millis(800);
+
+/// À afficher avant tout scan de ports.
+pub const WARNING: &str = "À faire seulement sur un réseau dont vous avez la charge : un scan de \
+ports peut alerter un pare-feu ou un antivirus, et il est interdit sur le réseau d'autrui sans \
+son accord.";
+
+/// Ports saisis : « 1-1024 », « 3389, 8080-8090 », triés et sans doublon.
+pub fn parse_ports(text: &str) -> Result<Vec<u16>, String> {
+    let mut ports = Vec::new();
+    for part in text
+        .split([',', ';', ' ', '\n'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+    {
+        let invalid =
+            || format!("« {part} » n'est pas un port ni une plage de ports (de 1 à 65535)");
+        let (first, last) = match part.split_once('-') {
+            Some((first, last)) => (first.trim(), last.trim()),
+            None => (part, part),
+        };
+        let first: u16 = first
+            .parse()
+            .ok()
+            .filter(|port| *port > 0)
+            .ok_or_else(invalid)?;
+        let last: u16 = last
+            .parse()
+            .ok()
+            .filter(|port| *port >= first)
+            .ok_or_else(invalid)?;
+        ports.extend(first..=last);
+    }
+    ports.sort_unstable();
+    ports.dedup();
+    if ports.is_empty() {
+        return Err(format!(
+            "aucun port indiqué (exemple : {DEFAULT_PORTS} ou 3389, 8080-8090)"
+        ));
+    }
+    Ok(ports)
+}
+
+/// Nom du service habituel d'un port.
+pub fn service_name(port: u16) -> Option<&'static str> {
+    Some(match port {
+        20 | 21 => "FTP",
+        22 => "SSH",
+        23 => "Telnet",
+        25 => "SMTP (courrier)",
+        53 => "DNS",
+        67 | 68 => "DHCP",
+        69 => "TFTP",
+        80 | 8000 | 8008 | 8080 | 8081 | 8888 => "HTTP (web)",
+        88 => "Kerberos",
+        110 => "POP3 (courrier)",
+        111 => "RPC (portmap)",
+        123 => "NTP (heure)",
+        135 => "RPC Windows",
+        137..=139 => "NetBIOS / partage Windows",
+        143 => "IMAP (courrier)",
+        161 | 162 => "SNMP",
+        389 => "LDAP",
+        443 | 8443 => "HTTPS (web)",
+        445 => "SMB (partage de fichiers)",
+        465 | 587 => "SMTP sécurisé (courrier)",
+        500 | 4500 => "IPsec (VPN)",
+        515 => "LPD (impression)",
+        548 => "AFP (partage Apple)",
+        554 => "RTSP (caméra, flux vidéo)",
+        631 => "IPP (impression)",
+        636 => "LDAP sécurisé",
+        873 => "rsync",
+        993 => "IMAP sécurisé (courrier)",
+        995 => "POP3 sécurisé (courrier)",
+        1194 => "OpenVPN",
+        1433 => "SQL Server",
+        1521 => "Oracle",
+        1723 => "PPTP (VPN)",
+        1883 => "MQTT (domotique)",
+        2049 => "NFS",
+        3000 => "Web (applications)",
+        3128 => "Proxy",
+        3306 => "MySQL / MariaDB",
+        3389 => "RDP (bureau à distance)",
+        5000 => "Synology DSM (web)",
+        5001 => "Synology DSM (HTTPS)",
+        5060 | 5061 => "SIP (téléphonie)",
+        5353 => "mDNS",
+        5432 => "PostgreSQL",
+        5900..=5909 => "VNC (bureau à distance)",
+        5985 | 5986 => "WinRM (administration Windows)",
+        6379 => "Redis",
+        8006 => "Proxmox",
+        8123 => "Home Assistant",
+        8291 => "MikroTik Winbox",
+        9000 => "Portainer / web",
+        9100 => "JetDirect (impression)",
+        9443 => "HTTPS (administration)",
+        9999 => "Ugreen NAS",
+        27017 => "MongoDB",
+        32400 => "Plex",
+        37777 => "Caméra Dahua",
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct OpenPort {
+    pub port: u16,
+    pub service: Option<&'static str>,
+}
+
+impl OpenPort {
+    fn new(port: u16) -> Self {
+        Self {
+            port,
+            service: service_name(port),
+        }
+    }
+
+    /// « 3389 RDP (bureau à distance) ».
+    pub fn label(&self) -> String {
+        match self.service {
+            Some(service) => format!("{} {service}", self.port),
+            None => self.port.to_string(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PortEvent {
+    Open(OpenPort),
+    Progress { done: usize, total: usize },
+}
+
+/// Tente une connexion TCP sur chaque port ; les ports ouverts et la progression partent dans
+/// `events`. Rend les ports ouverts triés, et `false` si le scan a été interrompu.
+pub async fn scan(
+    ip: Ipv4Addr,
+    ports: &[u16],
+    timeout: Duration,
+    concurrency: usize,
+    events: mpsc::Sender<PortEvent>,
+    cancel: CancellationToken,
+) -> (Vec<OpenPort>, bool) {
+    let sockets = Arc::new(Semaphore::new(concurrency.max(1)));
+    let total = ports.len();
+    let mut tasks = JoinSet::new();
+    for &port in ports {
+        let sockets = Arc::clone(&sockets);
+        tasks.spawn(async move {
+            let _permit = sockets.acquire_owned().await.ok()?;
+            let connect = TcpStream::connect(SocketAddr::from((ip, port)));
+            matches!(tokio::time::timeout(timeout, connect).await, Ok(Ok(_))).then_some(port)
+        });
+    }
+    let mut open = Vec::new();
+    let mut done = 0;
+    let mut last_sent = 0;
+    loop {
+        let joined = tokio::select! {
+            () = cancel.cancelled() => {
+                tasks.abort_all();
+                open.sort_unstable_by_key(|port: &OpenPort| port.port);
+                return (open, false);
+            }
+            joined = tasks.join_next() => joined,
+        };
+        let Some(joined) = joined else {
+            break;
+        };
+        done += 1;
+        if let Ok(Some(port)) = joined {
+            let port = OpenPort::new(port);
+            let _ = events.send(PortEvent::Open(port.clone())).await;
+            open.push(port);
+        }
+        if done == total || done - last_sent >= total.div_ceil(100) {
+            last_sent = done;
+            let _ = events.send(PortEvent::Progress { done, total }).await;
+        }
+    }
+    open.sort_unstable_by_key(|port| port.port);
+    (open, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_lists_and_ranges() {
+        assert_eq!(parse_ports("1-1024").unwrap().len(), 1024);
+        assert_eq!(
+            parse_ports("3389, 8080-8082 ;22 22").unwrap(),
+            [22, 3389, 8080, 8081, 8082]
+        );
+        assert_eq!(parse_ports(" 65535 ").unwrap(), [65535]);
+        for wrong in ["0", "70000", "80-22", "http", "1-", "-5"] {
+            let error = parse_ports(wrong).unwrap_err();
+            assert!(error.contains(wrong), "{wrong} : {error}");
+        }
+        assert!(parse_ports("  ").unwrap_err().contains("aucun port"));
+    }
+
+    #[test]
+    fn known_services_have_names() {
+        assert_eq!(OpenPort::new(3389).label(), "3389 RDP (bureau à distance)");
+        assert_eq!(OpenPort::new(554).label(), "554 RTSP (caméra, flux vidéo)");
+        assert_eq!(OpenPort::new(40000).label(), "40000");
+    }
+
+    #[tokio::test]
+    async fn finds_listening_ports() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let open = listener.local_addr().unwrap().port();
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_port = closed.local_addr().unwrap().port();
+        drop(closed);
+        let (tx, mut rx) = mpsc::channel(64);
+        let (found, complete) = scan(
+            Ipv4Addr::LOCALHOST,
+            &[closed_port, open],
+            TIMEOUT,
+            4,
+            tx,
+            CancellationToken::new(),
+        )
+        .await;
+        assert!(complete);
+        assert_eq!(
+            found.iter().map(|port| port.port).collect::<Vec<_>>(),
+            [open]
+        );
+        let mut events = Vec::new();
+        while let Ok(event) = rx.try_recv() {
+            events.push(event);
+        }
+        assert!(events.contains(&PortEvent::Progress { done: 2, total: 2 }));
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, PortEvent::Open(p) if p.port == open))
+        );
+    }
+
+    #[tokio::test]
+    async fn stops_when_cancelled() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let (tx, _rx) = mpsc::channel(64);
+        let ports: Vec<u16> = (1..=1024).collect();
+        let (_, complete) = scan(Ipv4Addr::LOCALHOST, &ports, TIMEOUT, 4, tx, cancel).await;
+        assert!(!complete);
+    }
+}

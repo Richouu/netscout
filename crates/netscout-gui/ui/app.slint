@@ -10,6 +10,7 @@ import "fonts/NotoSansMono-Regular.ttf";
 import { AboutDialog, ChangelogDialog, FreeDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
 import { DiagnoseDialog } from "diagnose.slint";
+import { PortsDialog } from "ports.slint";
 import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 
 export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, DiagnoseOutage, DiagnosePoint, DiagnoseStats, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
@@ -114,6 +115,16 @@ export component AppWindow inherits Window {
     in property <int> watch-devices;
     in property <int> watch-ping-silent;
     in property <bool> diagnose-open: false;
+    in property <bool> ports-open: false;
+    in-out property <string> ports-ip;
+    in-out property <string> ports-list;
+    in property <bool> ports-running;
+    in property <float> ports-progress;
+    in property <[string]> ports-found;
+    in property <string> ports-info;
+    in property <string> ports-error;
+    in property <string> ports-warning;
+    in property <string> ports-report;
     in-out property <string> diagnose-ip;
     in-out property <string> diagnose-interval: "1";
     in property <bool> diagnose-running;
@@ -202,6 +213,10 @@ export component AppWindow inherits Window {
     pure callback read-watch-duration(int, string) -> string;
     /// Ouvre le diagnostic sur l'appareil sélectionné, sans le démarrer.
     callback show-diagnose();
+    callback show-ports();
+    callback close-ports();
+    callback start-ports();
+    callback stop-ports();
     callback close-diagnose();
     callback start-diagnose();
     callback stop-diagnose();
@@ -405,6 +420,12 @@ export component AppWindow inherits Window {
                 title: @tr("Diagnostic d'un appareil…");
                 activated => {
                     root.show-diagnose();
+                }
+            }
+            MenuItem {
+                title: @tr("Scan de ports d'un appareil…");
+                activated => {
+                    root.show-ports();
                 }
             }
             MenuSeparator { }
@@ -1225,6 +1246,30 @@ export component AppWindow inherits Window {
         intro: root.changelog-intro;
         close => {
             root.close-changelog();
+        }
+    }
+
+    if root.ports-open: PortsDialog {
+        ip <=> root.ports-ip;
+        ports <=> root.ports-list;
+        running: root.ports-running;
+        progress: root.ports-progress;
+        found: root.ports-found;
+        info: root.ports-info;
+        error: root.ports-error;
+        warning: root.ports-warning;
+        report: root.ports-report;
+        start => {
+            root.start-ports();
+        }
+        stop => {
+            root.stop-ports();
+        }
+        copy(text) => {
+            root.copy-text(text);
+        }
+        close => {
+            root.close-ports();
         }
     }
 

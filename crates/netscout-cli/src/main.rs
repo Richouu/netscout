@@ -1,6 +1,7 @@
 //! Scanner réseau NetScout en ligne de commande.
 
 mod monitor;
+mod ports;
 mod watch;
 
 use std::collections::BTreeMap;
@@ -30,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
 /// Code de sortie conventionnel d'un programme interrompu par Ctrl+C.
-const EXIT_INTERRUPTED: u8 = 130;
+pub(crate) const EXIT_INTERRUPTED: u8 = 130;
 
 #[derive(Parser)]
 #[command(
@@ -121,6 +122,8 @@ enum Command {
     Watch(watch::WatchArgs),
     /// Diagnostic d'un appareil : une sonde à intervalle fixe, coupures et disponibilité
     Monitor(monitor::MonitorArgs),
+    /// Scan de ports TCP d'un seul appareil (1-1024 par défaut), à faire sur votre réseau
+    Ports(ports::PortsArgs),
 }
 
 fn main() -> ExitCode {
@@ -154,6 +157,7 @@ async fn run() -> Result<ExitCode> {
     match args.command {
         Some(Command::Watch(watch)) => return watch::run(watch).await,
         Some(Command::Monitor(monitor)) => return monitor::run(monitor).await,
+        Some(Command::Ports(ports)) => return ports::run(ports).await,
         None => {}
     }
     let interfaces = iface::list_interfaces();
@@ -537,6 +541,17 @@ mod tests {
             .is_err()
         );
         assert!(Args::try_parse_from(["netscout-cli", "monitor", "nas.lan"]).is_err());
+        assert!(
+            Args::try_parse_from([
+                "netscout-cli",
+                "ports",
+                "192.168.1.20",
+                "--ports",
+                "3389, 8080-8090"
+            ])
+            .is_ok()
+        );
+        assert!(Args::try_parse_from(["netscout-cli", "ports", "192.168.1.0/24"]).is_err());
         assert!(Args::try_parse_from(["netscout-cli", "watch", "--background", "on"]).is_ok());
         assert!(Args::try_parse_from(["netscout-cli", "watch", "--background", "jamais"]).is_err());
         assert!(

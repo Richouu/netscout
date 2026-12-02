@@ -18,6 +18,7 @@ export enum ActionKind {
     wake-on-lan,
     ping,
     diagnose,
+    port-scan,
     traceroute,
     reboot,
     shutdown,
@@ -221,6 +222,9 @@ export global Labels {
         if kind == ActionKind.diagnose {
             return @tr("Diagnostic de l'appareil…");
         }
+        if kind == ActionKind.port-scan {
+            return @tr("Scanner les ports…");
+        }
         if kind == ActionKind.traceroute {
             return @tr("Traceroute");
         }
@@ -354,6 +358,9 @@ export global Icons {
         }
         if kind == ActionKind.diagnose {
             return @image-url("icons/chart.svg");
+        }
+        if kind == ActionKind.port-scan {
+            return @image-url("icons/search.svg");
         }
         if kind == ActionKind.traceroute {
             return @image-url("icons/route.svg");

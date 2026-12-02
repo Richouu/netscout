@@ -9,6 +9,7 @@ mod display;
 mod engine;
 mod help;
 mod library;
+mod ports;
 mod table;
 mod watch;
 

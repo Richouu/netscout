@@ -19,6 +19,7 @@ use netscout_core::monitor::{self, MonitorLine};
 use netscout_core::neighbor::SystemNeighbors;
 use netscout_core::netinfo::{self, NetworkSheet};
 use netscout_core::oui::OuiDb;
+use netscout_core::portscan::{self, PortEvent};
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{self, LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
@@ -106,6 +107,14 @@ pub enum UiMessage {
     },
     /// Résultat de l'export des sondes, à afficher dans le dialogue.
     DiagnoseExported(String),
+    PortScan {
+        session: u64,
+        event: PortEvent,
+    },
+    PortScanEnded {
+        session: u64,
+        complete: bool,
+    },
 }
 
 #[derive(Debug)]
@@ -144,6 +153,40 @@ pub fn spawn_startup(handle: &Handle, public_ip: bool, ui: UiSender) {
         let _ = ui.send(UiMessage::Environment { tools, interfaces });
         let _ = ui.send(UiMessage::Arp(arp::detect().await));
         let _ = ui.send(network_sheet(public_ip).await);
+    });
+}
+
+/// Scan de ports d'un appareil ; chaque port ouvert et la progression reviennent au fil de l'eau.
+pub fn spawn_port_scan(
+    handle: &Handle,
+    ip: Ipv4Addr,
+    ports: Vec<u16>,
+    session: u64,
+    cancel: CancellationToken,
+    ui: UiSender,
+) {
+    handle.spawn(async move {
+        let (events_tx, mut events) = mpsc::channel(256);
+        let forward = {
+            let ui = ui.clone();
+            async move {
+                while let Some(event) = events.recv().await {
+                    if ui.send(UiMessage::PortScan { session, event }).is_err() {
+                        return;
+                    }
+                }
+            }
+        };
+        let scan = portscan::scan(
+            ip,
+            &ports,
+            portscan::TIMEOUT,
+            portscan::CONCURRENCY,
+            events_tx,
+            cancel,
+        );
+        let ((_, complete), ()) = tokio::join!(scan, forward);
+        let _ = ui.send(UiMessage::PortScanEnded { session, complete });
     });
 }
 

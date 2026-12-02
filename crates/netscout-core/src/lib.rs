@@ -22,6 +22,7 @@ pub mod netinfo;
 pub mod osdetect;
 pub mod oui;
 mod oui_record;
+pub mod portscan;
 pub mod probe;
 pub mod range;
 pub mod scanner;
