@@ -64,6 +64,8 @@ pub(crate) struct UiState {
     /// Appareils du scan précédent de la même plage.
     pub(crate) baseline: Option<Baseline>,
     pub(crate) previous_hosts: Vec<HostRecord>,
+    /// Plage du dernier scan lancé, pour les adresses libres.
+    pub(crate) scanned: Option<TargetSet>,
     pub(crate) history_request: u64,
     pub(crate) arp: ArpStatus,
     zoom: Zoom,
@@ -152,6 +154,7 @@ impl App {
             favorites,
             baseline: None,
             previous_hosts: Vec::new(),
+            scanned: None,
             history_request: 0,
             arp: ArpStatus::Missing,
             zoom,
@@ -318,6 +321,9 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
 
     let call = with_state(window, state);
     window.on_show_settings(move || call(&|window, state| library::show_settings(window, state)));
+
+    let call = with_state(window, state);
+    window.on_show_free(move || call(&|window, state| library::show_free(window, state)));
 
     let call = with_state(window, state);
     window.on_close_settings(move || call(&|window, _| window.set_settings_open(false)));
@@ -605,6 +611,7 @@ fn start_scan(window: &AppWindow, state: &mut UiState, targets: TargetSet, text:
         .as_ref()
         .map(|paths| (paths.history_dir(), range));
     let arp = state.settings.arp.then(|| state.arp.clone());
+    state.scanned = Some(targets.clone());
     let request = engine::ScanRequest {
         targets,
         settings: state.settings.clone(),

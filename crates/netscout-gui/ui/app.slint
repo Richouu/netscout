@@ -7,7 +7,7 @@ import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
-import { AboutDialog, ChangelogDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
+import { AboutDialog, ChangelogDialog, FreeDialog, HistoryDialog, SettingsDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
 import { DiagnoseDialog } from "diagnose.slint";
 import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
@@ -98,6 +98,10 @@ export component AppWindow inherits Window {
     in property <string> changelog-intro;
     callback close-changelog();
     in-out property <bool> about-open: false;
+    in-out property <bool> free-open: false;
+    in property <string> free-summary;
+    in property <string> free-ranges;
+    in property <string> free-note;
     in property <bool> watch-open: false;
     in-out property <WatchForm> watch-form;
     in property <WatchStatus> watch-status: WatchStatus.stopped;
@@ -182,6 +186,7 @@ export component AppWindow inherits Window {
     callback export-hosts();
     callback import-list();
     callback show-history();
+    callback show-free();
     callback close-history();
     callback open-history(string);
     callback clear-history();
@@ -317,6 +322,13 @@ export component AppWindow inherits Window {
                     activated => {
                         root.clear-recent();
                     }
+                }
+            }
+            MenuItem {
+                title: @tr("Adresses libres…");
+                enabled: root.phase == Phase.idle && root.finished;
+                activated => {
+                    root.show-free();
                 }
             }
             MenuSeparator { }
@@ -1213,6 +1225,18 @@ export component AppWindow inherits Window {
         intro: root.changelog-intro;
         close => {
             root.close-changelog();
+        }
+    }
+
+    if root.free-open: FreeDialog {
+        summary: root.free-summary;
+        ranges: root.free-ranges;
+        note: root.free-note;
+        copy(text) => {
+            root.copy-text(text);
+        }
+        close => {
+            root.free-open = false;
         }
     }
 

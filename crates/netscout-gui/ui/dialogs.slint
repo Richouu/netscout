@@ -1,6 +1,6 @@
 // Dialogues superposés à la fenêtre : historique des scans, réglages, nouveautés et à propos.
 
-import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 import { HistoryEntry, ReleaseNotes, SettingsForm, Theme } from "types.slint";
 
 /// Fond assombri et carte centrée ; un clic hors de la carte ferme le dialogue.
@@ -441,6 +441,61 @@ export component ChangelogDialog inherits Overlay {
 }
 
 /// Aide › À propos de NetScout.
+/// Adresses libres de la plage scannée, avec ce qu'elles valent vraiment.
+export component FreeDialog inherits Overlay {
+    in property <string> summary;
+    /// Liste relue par la barre de saisie (« 192.168.1.2-19, 192.168.1.25 ») ; vide sans liste.
+    in property <string> ranges;
+    in property <string> note;
+
+    callback copy(string);
+
+    title: @tr("Adresses libres");
+    card-width: 600px;
+    card-height: 440px;
+
+    Text {
+        color: Palette.foreground;
+        font-weight: 600;
+        wrap: word-wrap;
+        text: root.summary;
+    }
+
+    if root.ranges != "": TextEdit {
+        vertical-stretch: 1;
+        read-only: true;
+        wrap: word-wrap;
+        text: root.ranges;
+    }
+
+    Text {
+        color: Theme.muted;
+        wrap: word-wrap;
+        text: root.note;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+
+        Button {
+            text: @tr("Copier");
+            enabled: root.ranges != "";
+            clicked => {
+                root.copy(root.ranges);
+            }
+        }
+
+        Button {
+            primary: true;
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}
+
 export component AboutDialog inherits Overlay {
     in property <string> version;
     /// Dossier des réglages et de l'historique ; `portable` : copie portable.

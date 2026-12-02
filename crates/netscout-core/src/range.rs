@@ -8,6 +8,15 @@ use thiserror::Error;
 /// Au-delà de ce nombre d'adresses, l'interface demande confirmation avant de lancer le scan.
 pub const LARGE_SCAN_THRESHOLD: u64 = 65_536;
 
+/// Au-delà de ce nombre d'adresses scannées, les adresses libres ne sont pas listées.
+pub const FREE_LIST_MAX: u64 = 4096;
+
+/// Ce que vaut une adresse « libre », à afficher avec la liste.
+pub const FREE_CAVEAT: &str = "« Libre » veut seulement dire : aucune réponse pendant ce scan. \
+Un appareil éteint, en veille ou qui ignore les sondes peut déjà utiliser l'adresse. \
+Une adresse de la plage DHCP de la box peut aussi être distribuée plus tard : \
+pour une IP fixe, choisissez-la hors de cette plage.";
+
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RangeError {
     #[error("aucune adresse indiquée")]
@@ -103,6 +112,46 @@ impl TargetSet {
             .collect()
     }
 
+    /// L'ensemble sans les adresses `taken`.
+    pub fn without(&self, taken: impl IntoIterator<Item = Ipv4Addr>) -> Self {
+        let mut taken: Vec<u32> = taken.into_iter().map(u32::from).collect();
+        taken.sort_unstable();
+        taken.dedup();
+        let mut ranges = Vec::new();
+        for &(start, end) in &self.ranges {
+            let mut next = Some(start);
+            for &ip in taken.iter().filter(|ip| (start..=end).contains(*ip)) {
+                if let Some(from) = next.filter(|from| *from < ip) {
+                    ranges.push((from, ip - 1));
+                }
+                next = ip.checked_add(1).filter(|after| *after <= end);
+            }
+            if let Some(from) = next {
+                ranges.push((from, end));
+            }
+        }
+        Self { ranges }
+    }
+
+    /// Texte relu par [`TargetSet::parse`] : « 192.168.1.2-19, 192.168.1.25 ».
+    pub fn to_text(&self) -> String {
+        let parts: Vec<String> = self
+            .ranges
+            .iter()
+            .map(|&(start, end)| {
+                let (first, last) = (Ipv4Addr::from(start), Ipv4Addr::from(end));
+                if start == end {
+                    first.to_string()
+                } else if start >> 8 == end >> 8 {
+                    format!("{first}-{}", last.octets()[3])
+                } else {
+                    format!("{first}-{last}")
+                }
+            })
+            .collect();
+        parts.join(", ")
+    }
+
     /// Adresses dans l'ordre numérique.
     pub fn iter(&self) -> impl Iterator<Item = Ipv4Addr> + Send + use<> {
         self.ranges
@@ -180,6 +229,33 @@ mod tests {
             .iter()
             .map(|ip| ip.to_string())
             .collect()
+    }
+
+    #[test]
+    fn free_addresses_skip_taken_ones() {
+        let set = TargetSet::parse("192.168.1.0/24").unwrap();
+        let taken = [
+            "192.168.1.1",
+            "192.168.1.20",
+            "192.168.1.21",
+            "192.168.1.254",
+            "10.0.0.1",
+        ]
+        .map(|ip| ip.parse::<Ipv4Addr>().unwrap());
+        let free = set.without(taken);
+        assert_eq!(free.len(), 254 - 4);
+        assert_eq!(free.to_text(), "192.168.1.2-19, 192.168.1.22-253");
+        assert_eq!(TargetSet::parse(&free.to_text()).unwrap(), free);
+        let crossing = TargetSet::parse("10.0.0.250-10.0.1.5").unwrap();
+        let free = crossing.without([Ipv4Addr::new(10, 0, 0, 252)]);
+        assert_eq!(free.to_text(), "10.0.0.250-251, 10.0.0.253-10.0.1.5");
+        let single = TargetSet::parse("10.0.0.7").unwrap();
+        assert!(single.without([Ipv4Addr::new(10, 0, 0, 7)]).is_empty());
+        let edge = TargetSet::parse("255.255.255.254-255.255.255.255").unwrap();
+        assert_eq!(
+            edge.without([Ipv4Addr::BROADCAST]).to_text(),
+            "255.255.255.254"
+        );
     }
 
     #[test]

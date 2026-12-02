@@ -22,7 +22,7 @@ use netscout_core::netinfo::{self, NetworkSheet};
 use netscout_core::osdetect::OsGuess;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
-use netscout_core::range::{LARGE_SCAN_THRESHOLD, TargetSet};
+use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX, LARGE_SCAN_THRESHOLD, TargetSet};
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
 use netscout_core::services;
 use tokio::sync::mpsc;
@@ -97,6 +97,10 @@ struct Args {
     /// Liste les interfaces réseau au lieu de scanner
     #[arg(long)]
     interfaces: bool,
+
+    /// Liste aussi les adresses libres de la plage : sans réponse pendant ce scan
+    #[arg(long)]
+    free: bool,
 
     /// Affiche la fiche du réseau (passerelle, DNS, serveur DHCP, débit, Wi-Fi) au lieu de scanner
     #[arg(long, conflicts_with = "interfaces")]
@@ -176,6 +180,13 @@ async fn run() -> Result<ExitCode> {
         );
     }
 
+    if args.free && targets.len() > FREE_LIST_MAX {
+        bail!(
+            "--free : {} adresses, la liste des adresses libres s'arrête à {FREE_LIST_MAX}.",
+            targets.len()
+        );
+    }
+    let scanned = targets.clone();
     let mut config = ScanConfig::new(targets);
     config.timeout = Duration::from_millis(args.timeout_ms);
     config.concurrency = args.concurrency;
@@ -240,10 +251,37 @@ async fn run() -> Result<ExitCode> {
     if !summary.neighbors_available {
         eprintln!("Table des voisins illisible : adresses MAC non disponibles.");
     }
+    let free = args.free.then(|| {
+        let taken = hosts
+            .values()
+            .filter(|host| host.status == HostStatus::Online)
+            .map(|host| host.ip)
+            .chain(
+                interfaces
+                    .iter()
+                    .flat_map(|i| i.networks.iter().map(|n| n.addr())),
+            );
+        scanned.without(taken)
+    });
+    if args.free && summary.cancelled {
+        eprintln!("Scan interrompu : pas de liste des adresses libres.");
+    }
+    let free = free.filter(|_| !summary.cancelled);
     if args.json {
-        print_json(&hosts, &summary)?;
+        print_json(&hosts, &summary, free.as_ref())?;
     } else {
         print_table(&hosts, &summary)?;
+        if let Some(free) = &free {
+            println!(
+                "\n{} : {}\n{FREE_CAVEAT}",
+                count(free.len(), "adresse libre"),
+                if free.is_empty() {
+                    "aucune".to_owned()
+                } else {
+                    free.to_text()
+                }
+            );
+        }
     }
     Ok(if summary.cancelled {
         ExitCode::from(EXIT_INTERRUPTED)
@@ -295,9 +333,16 @@ async fn collect_hosts(
     hosts
 }
 
-fn print_json(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) -> Result<()> {
+fn print_json(
+    hosts: &BTreeMap<Ipv4Addr, HostRecord>,
+    summary: &ScanSummary,
+    free: Option<&TargetSet>,
+) -> Result<()> {
     let hosts: Vec<_> = hosts.values().collect();
-    let document = serde_json::json!({ "summary": summary, "hosts": hosts });
+    let mut document = serde_json::json!({ "summary": summary, "hosts": hosts });
+    if let Some(free) = free {
+        document["free"] = serde_json::json!(free.to_text());
+    }
     println!("{}", serde_json::to_string_pretty(&document)?);
     Ok(())
 }

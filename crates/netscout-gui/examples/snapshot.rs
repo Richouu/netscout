@@ -6,7 +6,7 @@
 //! Après trois secondes : `select=IP` ouvre le panneau de détails, `ping=IP`, `trace=IP` et
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
-//! `dialog=history|settings|changelog|about|recent|zoom|watch` ouvre un dialogue,
+//! `dialog=history|settings|changelog|about|recent|zoom|watch|free` ouvre un dialogue,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
 //! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
 //! `keys=dialogue:texte` ouvre `diagnose`, `settings`, `watch` ou `history` comme le menu (`main` :
@@ -173,6 +173,7 @@ fn main() -> Result<()> {
                     "history" => window.invoke_show_history(),
                     "changelog" => window.set_changelog_open(true),
                     "about" => window.set_about_open(true),
+                    "free" => window.invoke_show_free(),
                     "recent" => window.invoke_show_recent(),
                     "zoom" => window.invoke_show_zoom_levels(),
                     "watch" => window.invoke_show_watch(),

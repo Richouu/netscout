@@ -4,8 +4,10 @@ use std::net::Ipv4Addr;
 use std::path::PathBuf;
 
 use netscout_core::arp::{self, ArpStatus};
+use netscout_core::diagnose::count;
 use netscout_core::history::{self, Baseline, History, Snapshot};
 use netscout_core::host::{HostRecord, HostStatus};
+use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX};
 use netscout_core::scanner::ScanSummary;
 use netscout_core::settings::{self, Column, Settings};
 use slint::{ModelRc, SharedString, VecModel};
@@ -292,6 +294,56 @@ pub fn arp_detected(window: &AppWindow, state: &mut UiState, status: ArpStatus) 
         crate::app::append_notice(window, &status.describe());
     }
     state.arp = status;
+}
+
+/// Adresses libres du dernier scan : ni en ligne, ni en favori, ni vues au scan précédent de
+/// cette plage, ni à cet ordinateur.
+pub fn show_free(window: &AppWindow, state: &UiState) {
+    let Some(scanned) = &state.scanned else {
+        return;
+    };
+    let (summary, ranges) =
+        if scanned.len() > FREE_LIST_MAX {
+            (
+                format!(
+                    "La plage compte {} adresses : la liste s'arrête à {FREE_LIST_MAX}.",
+                    scanned.len()
+                ),
+                String::new(),
+            )
+        } else {
+            let taken =
+                state
+                    .table
+                    .scanned_records()
+                    .filter(|record| record.status == HostStatus::Online)
+                    .map(|record| record.ip)
+                    .chain(state.favorites.iter().map(|favorite| favorite.ip))
+                    .chain(state.previous_hosts.iter().map(|host| host.ip))
+                    .chain(state.details.interfaces.iter().flat_map(|interface| {
+                        interface.networks.iter().map(|network| network.addr())
+                    }));
+            let free = scanned.without(taken);
+            (
+                format!(
+                    "{} sur {} dans {}.",
+                    count(free.len(), "adresse libre"),
+                    scanned.len(),
+                    scanned.to_text()
+                ),
+                free.to_text(),
+            )
+        };
+    window.set_free_summary(summary.into());
+    window.set_free_ranges(ranges.into());
+    window.set_free_note(
+        format!(
+            "{FREE_CAVEAT} Les adresses de vos favoris et des appareils vus au scan précédent \
+             de cette plage sont exclues."
+        )
+        .into(),
+    );
+    window.set_free_open(true);
 }
 
 pub fn show_settings(window: &AppWindow, state: &UiState) {
