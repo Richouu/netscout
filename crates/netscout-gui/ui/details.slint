@@ -190,6 +190,11 @@ export component DetailsPanel inherits Rectangle {
                         value: root.details.workgroup;
                     }
 
+                    if root.details.web-title != "": InfoLine {
+                        label: @tr("Page web");
+                        value: root.details.web-title;
+                    }
+
                     if root.details.row.rtt != "": InfoLine {
                         label: @tr("Temps");
                         value: root.details.row.rtt;

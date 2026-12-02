@@ -6,7 +6,7 @@
 
 mod banner;
 mod ntlm;
-mod rdp;
+pub(crate) mod rdp;
 mod smb2;
 
 use std::future::Future;

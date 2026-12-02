@@ -403,6 +403,7 @@ fn settings_form(settings: &Settings) -> SettingsForm {
         detect_os: settings.detect_os,
         arp: settings.arp,
         public_ip: settings.public_ip,
+        web_titles: settings.web_titles,
         wol_port: settings.wol_port.to_string().into(),
         wol_broadcast: settings
             .wol_broadcast
@@ -444,6 +445,7 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
         detect_os: form.detect_os,
         arp: form.arp,
         public_ip: form.public_ip,
+        web_titles: form.web_titles,
         wol_port: number(&form.wol_port, "Port Wake-on-LAN")?,
         wol_broadcast: settings::parse_broadcast(&form.wol_broadcast).map_err(|e| e.to_string())?,
         hidden_columns: hidden,

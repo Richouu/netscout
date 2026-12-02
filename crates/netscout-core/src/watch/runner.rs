@@ -383,6 +383,7 @@ async fn with_names<I: Inspector>(
         timeout: config.timeout,
         resolve_names: true,
         detect_os: false,
+        web_titles: false,
         service_ports: Arc::from([]),
         sockets: Arc::new(Semaphore::new(config.concurrency.max(1))),
     };

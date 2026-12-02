@@ -62,7 +62,7 @@ fn ts_request() -> Vec<u8> {
     der(0x30, &[version, tokens].concat())
 }
 
-fn tls_config() -> Option<ClientConfig> {
+pub(crate) fn tls_config() -> Option<ClientConfig> {
     let provider = Arc::new(ring::default_provider());
     let config = ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()

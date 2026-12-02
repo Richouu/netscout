@@ -248,6 +248,11 @@ export component SettingsDialog inherits Overlay {
             }
 
             CheckBox {
+                text: @tr("Lire le titre de la page des appareils web (une requête, sans identifiant)");
+                checked <=> root.form.web-titles;
+            }
+
+            CheckBox {
                 text: @tr("Afficher l'IP publique dans la fiche du réseau (une requête DNS à OpenDNS, sur internet)");
                 checked <=> root.form.public-ip;
             }

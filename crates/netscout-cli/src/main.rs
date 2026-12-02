@@ -82,6 +82,10 @@ struct Args {
     #[arg(long)]
     no_os: bool,
 
+    /// Ne lit pas le titre de la page des appareils web
+    #[arg(long)]
+    no_titles: bool,
+
     /// Désactive le ping ICMP : sondes TCP et table des voisins uniquement
     #[arg(long)]
     no_icmp: bool,
@@ -193,6 +197,7 @@ async fn run() -> Result<ExitCode> {
     config.interfaces = interfaces.clone();
     config.resolve_names = !args.no_names;
     config.detect_os = !args.no_os;
+    config.web_titles = !args.no_titles;
     if args.no_services {
         config.service_ports.clear();
     } else if let Some(ports) = &args.services {
@@ -374,6 +379,7 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
         let name = host
             .hostname
             .as_deref()
+            .or(host.web_title.as_deref())
             .map_or_else(|| "-".to_owned(), |name| fit(name, 24));
         let services = match services::summary(&host.services) {
             summary if summary.is_empty() => "-".to_owned(),

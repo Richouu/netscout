@@ -962,6 +962,7 @@ mod tests {
                 names,
                 open_ports: vec![22, 139, 445],
                 os: None,
+                web_title: None,
             },
             &oui,
         );

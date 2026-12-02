@@ -53,6 +53,8 @@ pub struct ScanConfig {
     pub resolve_names: bool,
     /// Devine le système des hôtes vivants (connexions SSH, SMB, RDP et web).
     pub detect_os: bool,
+    /// Lit le titre de la page des appareils web.
+    pub web_titles: bool,
     /// Ports testés sur chaque hôte vivant ; vide pour ne pas chercher les services.
     pub service_ports: Vec<u16>,
     /// Interfaces locales : le noyau ne se liste pas lui-même dans la table des voisins.
@@ -69,6 +71,7 @@ impl ScanConfig {
             tcp_ports: DEFAULT_TCP_PORTS.to_vec(),
             resolve_names: true,
             detect_os: true,
+            web_titles: true,
             service_ports: DEFAULT_SERVICE_PORTS.to_vec(),
             interfaces: Vec::new(),
         }
@@ -151,6 +154,7 @@ where
         timeout: config.timeout,
         resolve_names: config.resolve_names,
         detect_os: config.detect_os,
+        web_titles: config.web_titles,
         service_ports: config.service_ports.as_slice().into(),
         sockets,
     };
@@ -530,6 +534,7 @@ mod tests {
                 },
                 open_ports: vec![22, 445],
                 os: None,
+                web_title: Some("Box Internet".into()),
             }
         }
     }
@@ -628,6 +633,7 @@ mod tests {
         assert_eq!(host.hostname.as_deref(), Some("un.lan"));
         assert_eq!(host.names[1].source, NameSource::Netbios);
         assert_eq!(host.workgroup.as_deref(), Some("WORKGROUP"));
+        assert_eq!(host.web_title.as_deref(), Some("Box Internet"));
         assert_eq!(
             host.services,
             vec![

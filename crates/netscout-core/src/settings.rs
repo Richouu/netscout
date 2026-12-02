@@ -51,6 +51,8 @@ pub struct Settings {
     pub arp: bool,
     /// IP publique dans la fiche du réseau : une requête DNS à OpenDNS, sur internet.
     pub public_ip: bool,
+    /// Titre de la page des appareils web : une requête GET, sans identifiant.
+    pub web_titles: bool,
     pub wol_port: u16,
     /// Adresse de diffusion du Wake-on-LAN ; absente : celle du réseau de l'hôte.
     pub wol_broadcast: Option<Ipv4Addr>,
@@ -79,6 +81,7 @@ impl Default for Settings {
             detect_os: true,
             arp: true,
             public_ip: false,
+            web_titles: true,
             wol_port: DEFAULT_WOL_PORT,
             wol_broadcast: None,
             online_only: true,
@@ -180,6 +183,7 @@ impl Settings {
         config.tcp_ports.clone_from(&self.tcp_ports);
         config.service_ports.clone_from(&self.service_ports);
         config.resolve_names = self.resolve_names;
+        config.web_titles = self.web_titles;
         config.detect_os = self.detect_os;
     }
 }

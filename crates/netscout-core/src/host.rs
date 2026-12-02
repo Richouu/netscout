@@ -63,6 +63,8 @@ pub struct HostRecord {
     pub services: Vec<Service>,
     /// Système deviné, avec ce qui l'a révélé.
     pub os: Option<OsGuess>,
+    /// Titre de la page web de l'appareil (« TP-Link Archer C6 »).
+    pub web_title: Option<String>,
     /// Noms et services ont été cherchés : sans eux, une colonne vide veut dire « en cours ».
     #[serde(skip)]
     pub inspected: bool,
@@ -97,6 +99,7 @@ impl HostRecord {
             workgroup: None,
             services: Vec::new(),
             os: None,
+            web_title: None,
             inspected: false,
         }
     }
@@ -128,8 +131,10 @@ impl HostRecord {
             names,
             open_ports,
             os,
+            web_title,
         } = inspection;
         self.os = os;
+        self.web_title = web_title;
         if self.mac.is_none()
             && let Some(mac) = names.mac
         {

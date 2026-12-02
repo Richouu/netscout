@@ -350,6 +350,7 @@ pub fn host_details(record: &HostRecord, state: &UiState) -> HostDetails {
         label: annotation.label.into(),
         note: annotation.note.into(),
         workgroup: record.workgroup.clone().unwrap_or_default().into(),
+        web_title: record.web_title.clone().unwrap_or_default().into(),
         names: ModelRc::new(VecModel::from(names)),
         services: service_lines(&record.services).into(),
         os_evidence: record
@@ -476,6 +477,7 @@ pub(crate) fn host_info_text(record: &HostRecord, name: Option<&str>) -> String 
     add("Adresse IP", Some(record.ip.to_string()));
     add("Adresse MAC", record.mac.map(|mac| mac.to_string()));
     add("Fabricant", record.vendor.clone());
+    add("Page web", record.web_title.clone());
     add("Système", record.os.as_ref().map(OsGuess::label));
     add("Services", Some(services::summary(&record.services)));
     match nas::link(record) {

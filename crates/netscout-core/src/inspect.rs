@@ -11,6 +11,7 @@ use crate::iface::NetInterface;
 use crate::names::{NameLookup, NameResolver};
 use crate::osdetect::{self, OsGuess};
 use crate::services;
+use crate::web;
 
 #[derive(Clone, Debug)]
 pub struct InspectContext {
@@ -18,6 +19,8 @@ pub struct InspectContext {
     pub resolve_names: bool,
     /// Devine le système : ouvre de vraies connexions SSH, SMB, RDP et web vers l'hôte.
     pub detect_os: bool,
+    /// Lit le titre de la page des appareils web (une requête GET, sans identifiant).
+    pub web_titles: bool,
     pub service_ports: Arc<[u16]>,
     /// Même limite de connexions que les sondes de présence.
     pub sockets: Arc<Semaphore>,
@@ -34,6 +37,7 @@ pub struct Inspection {
     pub names: NameLookup,
     pub open_ports: Vec<u16>,
     pub os: Option<OsGuess>,
+    pub web_title: Option<String>,
 }
 
 /// Examen d'un hôte, remplaçable dans les tests.
@@ -69,15 +73,26 @@ impl Inspector for SystemInspector {
         };
         let ports = services::open_ports(ip, &ctx.service_ports, ctx.timeout, &ctx.sockets);
         let (names, open_ports) = tokio::join!(names, ports);
-        let os = if ctx.detect_os {
-            osdetect::detect(ip, &names.names, &open_ports, ctx).await
-        } else {
-            None
+        let os = async {
+            if ctx.detect_os {
+                osdetect::detect(ip, &names.names, &open_ports, ctx).await
+            } else {
+                None
+            }
         };
+        let web_title = async {
+            if ctx.web_titles {
+                web::title(ip, &open_ports).await
+            } else {
+                None
+            }
+        };
+        let (os, web_title) = tokio::join!(os, web_title);
         Inspection {
             names,
             open_ports,
             os,
+            web_title,
         }
     }
 }

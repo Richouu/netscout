@@ -31,4 +31,5 @@ pub mod smb;
 pub mod store;
 pub mod tools;
 pub mod watch;
+pub mod web;
 pub mod wol;

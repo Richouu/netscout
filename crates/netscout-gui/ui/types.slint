@@ -69,6 +69,8 @@ export struct HostDetails {
     label: string,
     note: string,
     workgroup: string,
+    /// Titre de la page web de l'appareil.
+    web-title: string,
     names: [NameRow],
     /// Un service par ligne : « SSH (22) ».
     services: string,
@@ -168,6 +170,7 @@ export struct SettingsForm {
     detect-os: bool,
     arp: bool,
     public-ip: bool,
+    web-titles: bool,
     wol-port: string,
     wol-broadcast: string,
     columns: ColumnVisibility,

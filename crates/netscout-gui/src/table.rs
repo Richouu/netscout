@@ -219,13 +219,15 @@ impl HostTable {
             .count()
     }
 
-    /// Nom affiché : celui choisi par l'utilisateur, sinon le meilleur nom trouvé.
+    /// Nom affiché : celui choisi par l'utilisateur, sinon le meilleur nom trouvé, sinon le
+    /// titre de la page web de l'appareil.
     pub fn display_name<'a>(&'a self, record: &'a HostRecord) -> Option<&'a str> {
         self.favorites
             .get(&record.ip)
             .map(|annotation| annotation.label.as_str())
             .filter(|label| !label.is_empty())
             .or(record.hostname.as_deref())
+            .or(record.web_title.as_deref())
     }
 
     fn add_placeholders(&mut self) {
@@ -455,6 +457,16 @@ mod tests {
             HostRecord::online(ip(last), Detection::Icmp, rtt.map(Duration::from_millis));
         record.hostname = name.map(str::to_owned);
         record
+    }
+
+    #[test]
+    fn web_title_names_an_anonymous_device() {
+        let table = HostTable::new(View::default());
+        let mut router = named(1, None, None);
+        router.web_title = Some("TP-Link Archer C6".into());
+        assert_eq!(table.display_name(&router), Some("TP-Link Archer C6"));
+        router.hostname = Some("box.lan".into());
+        assert_eq!(table.display_name(&router), Some("box.lan"));
     }
 
     #[test]
