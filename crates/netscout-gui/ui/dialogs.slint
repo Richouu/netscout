@@ -1,7 +1,7 @@
 // Dialogues superposés à la fenêtre : historique des scans, réglages, nouveautés et à propos.
 
 import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
-import { HistoryEntry, ReleaseNotes, SettingsForm, Theme } from "types.slint";
+import { HistoryEntry, NetShareRow, ReleaseNotes, SettingsForm, Theme } from "types.slint";
 
 /// Fond assombri et carte centrée ; un clic hors de la carte ferme le dialogue.
 export component Overlay inherits Rectangle {
@@ -494,6 +494,103 @@ export component FreeDialog inherits Overlay {
             enabled: root.ranges != "";
             clicked => {
                 root.copy(root.ranges);
+            }
+        }
+
+        Button {
+            primary: true;
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+    }
+}
+
+/// Scan › Partages du réseau… : partages disque des serveurs SMB du scan, à ouvrir ou à analyser
+/// avec ScanDisk.
+export component NetSharesDialog inherits Overlay {
+    in property <[NetShareRow]> rows;
+    in property <string> summary;
+    /// Retour du dernier bouton : ScanDisk lancé, ou pourquoi il ne l'est pas.
+    in property <string> status;
+    /// Tableau en texte séparé par des tabulations, pour « Copier le tableau ».
+    in property <string> table;
+
+    callback open(string, string);
+    callback analyse(string, string);
+    callback copy(string);
+
+    title: @tr("Partages du réseau");
+    card-width: 760px;
+    card-height: 560px;
+
+    Text {
+        color: Palette.foreground;
+        font-weight: 600;
+        wrap: word-wrap;
+        text: root.summary;
+    }
+
+    ListView {
+        vertical-stretch: 1;
+
+        for row in root.rows: HorizontalLayout {
+            padding-top: row.share != "" ? 3px : 10px;
+            padding-bottom: 3px;
+            padding-left: row.share != "" ? 16px : 0px;
+            spacing: 8px;
+
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+
+                Text {
+                    color: Palette.foreground;
+                    font-weight: row.share != "" ? 400 : 600;
+                    overflow: elide;
+                    text: row.title;
+                }
+
+                if row.detail != "": Text {
+                    color: Theme.muted;
+                    font-size: 12px;
+                    overflow: elide;
+                    text: row.detail;
+                }
+            }
+
+            if row.share != "": Button {
+                text: @tr("Ouvrir");
+                clicked => {
+                    root.open(row.ip, row.share);
+                }
+            }
+
+            if row.share != "": Button {
+                text: @tr("Analyser avec ScanDisk");
+                clicked => {
+                    root.analyse(row.ip, row.share);
+                }
+            }
+        }
+    }
+
+    if root.status != "": Text {
+        color: Palette.foreground;
+        wrap: word-wrap;
+        text: root.status;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+
+        Button {
+            text: @tr("Copier le tableau");
+            enabled: root.table != "";
+            clicked => {
+                root.copy(root.table);
             }
         }
 

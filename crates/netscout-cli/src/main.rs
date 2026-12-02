@@ -4,6 +4,7 @@ mod debit;
 mod monitor;
 mod ports;
 mod printer;
+mod shares;
 mod watch;
 
 use std::collections::BTreeMap;
@@ -149,6 +150,11 @@ enum Command {
     Printer(printer::PrinterArgs),
     /// Test de débit entre deux PC du réseau local, dans les deux sens (à la demande)
     Debit(debit::DebitArgs),
+    /// Partages disque de serveurs SMB, sans identifiants (inventaire avant une migration)
+    Shares(shares::SharesArgs),
+    /// Ouvre un partage dans ScanDisk : \\serveur\partage sous Windows, son montage sous Linux
+    /// (monté par gio s'il ne l'est pas encore)
+    Scandisk(shares::ScanDiskArgs),
 }
 
 fn main() -> ExitCode {
@@ -185,6 +191,8 @@ async fn run() -> Result<ExitCode> {
         Some(Command::Ports(ports)) => return ports::run(ports).await,
         Some(Command::Printer(printer)) => return printer::run(printer).await,
         Some(Command::Debit(debit)) => return debit::run(debit).await,
+        Some(Command::Shares(args)) => return shares::shares(args).await,
+        Some(Command::Scandisk(args)) => return shares::scandisk(args).await,
         None => {}
     }
     let interfaces = iface::list_interfaces();

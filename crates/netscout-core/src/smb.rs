@@ -168,6 +168,30 @@ pub fn parse_shares(output: &str) -> Vec<Share> {
         .collect()
 }
 
+/// Serveurs interrogés en même temps pour l'inventaire des partages.
+const INVENTORY_CONCURRENCY: usize = 4;
+
+/// Partages disque de chaque serveur, sans identifiants, dans l'ordre des adresses données.
+pub async fn inventory(
+    lister: &ShareLister,
+    ips: &[Ipv4Addr],
+) -> Vec<(Ipv4Addr, Result<Vec<Share>, SmbError>)> {
+    use futures::StreamExt;
+    futures::stream::iter(ips.iter().copied())
+        .map(|ip| async move {
+            let shares = lister.list(ip, None).await.map(|shares| {
+                shares
+                    .into_iter()
+                    .filter(|share| share.kind == ShareKind::Disk)
+                    .collect()
+            });
+            (ip, shares)
+        })
+        .buffered(INVENTORY_CONCURRENCY)
+        .collect()
+        .await
+}
+
 fn classify_error(output: &str) -> Option<SmbError> {
     if output.contains("NT_STATUS_ACCESS_DENIED") {
         Some(SmbError::AccessDenied)
@@ -439,5 +463,40 @@ Workgroup|WORKGROUP|NAS
             password: "secret".into(),
         };
         assert!(!format!("{credentials:?}").contains("secret"));
+    }
+
+    /// Faux `smbclient` : .5 refuse l'accès anonyme, les autres donnent la liste ci-dessus.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn inventory_keeps_disk_shares_and_errors_per_server() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let smbclient = dir.path().join("smbclient");
+        std::fs::write(
+            &smbclient,
+            format!(
+                "#!/bin/sh\ncase \"$2\" in //10.0.0.5) echo NT_STATUS_ACCESS_DENIED; exit 1;; esac\n\
+                 cat <<'EOF'\n{LISTING}EOF\n"
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&smbclient, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ips: Vec<Ipv4Addr> = ["10.0.0.9", "10.0.0.5", "10.0.0.2"]
+            .iter()
+            .map(|ip| ip.parse().unwrap())
+            .collect();
+        let inventory = inventory(&ShareLister::Smbclient(smbclient), &ips).await;
+        let order: Vec<_> = inventory.iter().map(|(ip, _)| ip.to_string()).collect();
+        assert_eq!(order, ["10.0.0.9", "10.0.0.5", "10.0.0.2"]);
+        assert_eq!(inventory[1].1, Err(SmbError::AccessDenied));
+        for (_, shares) in [&inventory[0], &inventory[2]] {
+            let names: Vec<_> = shares
+                .as_ref()
+                .unwrap()
+                .iter()
+                .map(|share| share.name.as_str())
+                .collect();
+            assert_eq!(names, ["Photos", "homes"]);
+        }
     }
 }

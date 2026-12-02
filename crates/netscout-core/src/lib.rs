@@ -29,6 +29,7 @@ pub mod portscan;
 pub mod probe;
 pub mod range;
 pub mod report;
+pub mod scandisk;
 pub mod scanner;
 pub mod services;
 pub mod settings;

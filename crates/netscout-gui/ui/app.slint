@@ -7,13 +7,13 @@ import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
-import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetworkDialog, SettingsDialog, SpeedDialog } from "dialogs.slint";
+import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetSharesDialog, NetworkDialog, SettingsDialog, SpeedDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
 import { DiagnoseDialog } from "diagnose.slint";
 import { PortsDialog } from "ports.slint";
-import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
+import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, NetShareRow, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 
-export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, DiagnoseOutage, DiagnosePoint, DiagnoseStats, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
+export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, DiagnoseOutage, DiagnosePoint, DiagnoseStats, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, NetShareRow, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
 
 /// Bandeau d'erreur ou de confirmation sous la barre d'en-tête.
 component Banner inherits Rectangle {
@@ -121,6 +121,11 @@ export component AppWindow inherits Window {
     in property <string> dhcp-result;
     in property <bool> dhcp-alert;
     in property <bool> dhcp-searching;
+    in-out property <bool> net-shares-open: false;
+    in property <[NetShareRow]> net-shares;
+    in property <string> net-shares-summary;
+    in property <string> net-shares-status;
+    in property <string> net-shares-table;
     in property <bool> watch-open: false;
     in-out property <WatchForm> watch-form;
     in property <WatchStatus> watch-status: WatchStatus.stopped;
@@ -226,6 +231,10 @@ export component AppWindow inherits Window {
     callback save-network();
     callback forget-network();
     callback show-dhcp();
+    callback show-net-shares();
+    /// Adresse du serveur et nom du partage.
+    callback open-net-share(string, string);
+    callback analyse-share(string, string);
     callback search-dhcp();
     callback close-history();
     callback open-history(string);
@@ -382,6 +391,13 @@ export component AppWindow inherits Window {
                 enabled: root.phase == Phase.idle && root.finished;
                 activated => {
                     root.show-free();
+                }
+            }
+            MenuItem {
+                title: @tr("Partages du réseau…");
+                enabled: root.phase == Phase.idle && root.finished;
+                activated => {
+                    root.show-net-shares();
                 }
             }
             MenuItem {
@@ -879,6 +895,9 @@ export component AppWindow inherits Window {
                 }
                 open-share(name) => {
                     root.open-share(name);
+                }
+                analyse-share(name) => {
+                    root.analyse-share(root.details.row.ip, name);
                 }
                 smb-login(user, password) => {
                     root.smb-login(user, password);
@@ -1378,6 +1397,25 @@ export component AppWindow inherits Window {
         }
         close => {
             root.network-open = false;
+        }
+    }
+
+    if root.net-shares-open: NetSharesDialog {
+        rows: root.net-shares;
+        summary: root.net-shares-summary;
+        status: root.net-shares-status;
+        table: root.net-shares-table;
+        open(ip, share) => {
+            root.open-net-share(ip, share);
+        }
+        analyse(ip, share) => {
+            root.analyse-share(ip, share);
+        }
+        copy(text) => {
+            root.copy-text(text);
+        }
+        close => {
+            root.net-shares-open = false;
         }
     }
 

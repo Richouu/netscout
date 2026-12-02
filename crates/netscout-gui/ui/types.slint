@@ -191,6 +191,16 @@ export struct ShareRow {
     printer: bool,
 }
 
+/// Ligne de Scan › Partages du réseau : un serveur (`share` vide), puis ses partages disque.
+export struct NetShareRow {
+    ip: string,
+    share: string,
+    /// Serveur : adresse et nom ; partage : `\\10.0.0.5\Docs`.
+    title: string,
+    /// Serveur : erreur ou « aucun partage disque » ; partage : son commentaire.
+    detail: string,
+}
+
 export global Labels {
     public pure function action(kind: ActionKind) -> string {
         if kind == ActionKind.open-nas {

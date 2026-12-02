@@ -35,6 +35,7 @@ use crate::display::{self, Zoom};
 use crate::engine::{self, UiMessage, UiSender};
 use crate::help;
 use crate::library;
+use crate::netshares;
 use crate::ports::{self, PortsState};
 use crate::speed::{self, SpeedState};
 use crate::table::{HostTable, RowChange, View};
@@ -370,6 +371,19 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
 
     let call = with_state(window, state);
     window.on_close_speed(move || call(&|window, state| speed::close(window, state)));
+
+    let call = with_state(window, state);
+    window.on_show_net_shares(move || call(&|window, state| netshares::show(window, state)));
+
+    let call = with_state(window, state);
+    window.on_open_net_share(move |ip, share| {
+        call(&|window, state| netshares::open(window, state, &ip, &share));
+    });
+
+    let call = with_state(window, state);
+    window.on_analyse_share(move |ip, share| {
+        call(&|window, state| netshares::analyse(window, state, &ip, &share));
+    });
 
     let call = with_state(window, state);
     window.on_show_dhcp(move || call(&|window, _| library::show_dhcp(window)));
@@ -746,6 +760,8 @@ async fn receive_messages(
                 speed::update(&window, &mut state, session, update);
             }
             UiMessage::Printer { ip, result } => details::printer_read(&window, &state, ip, result),
+            UiMessage::NetShares(inventory) => netshares::listed(&window, &state, inventory),
+            UiMessage::ScanDisk(status) => netshares::scandisk_status(&window, status),
             UiMessage::Dhcp { report, alert } => {
                 window.set_dhcp_searching(false);
                 window.set_dhcp_alert(alert);

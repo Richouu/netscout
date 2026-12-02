@@ -6,8 +6,9 @@
 //! Après trois secondes : `select=IP` ouvre le panneau de détails, `ping=IP`, `trace=IP` et
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
-//! `dialog=history|settings|changelog|about|recent|zoom|watch|free|dhcp|network|speed` ouvre
-//! un dialogue, `speed=receive` ouvre le test de débit et attend un test, `speed=send:IP:CODE`
+//! `dialog=history|settings|changelog|about|recent|zoom|watch|free|dhcp|network|speed|shares`
+//! ouvre un dialogue, `scandisk=IP:partage` ouvre les partages du réseau puis analyse ce
+//! partage avec ScanDisk, `speed=receive` ouvre le test de débit et attend un test, `speed=send:IP:CODE`
 //! le lance vers ce PC,
 //! `portscan=<ip>` lance le scan de ports (1-1024) de cet appareil,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
@@ -198,11 +199,24 @@ fn main() -> Result<()> {
                     "dhcp" => window.invoke_show_dhcp(),
                     "network" => window.invoke_show_network(),
                     "speed" => window.invoke_show_speed(),
+                    "shares" => window.invoke_show_net_shares(),
                     "recent" => window.invoke_show_recent(),
                     "zoom" => window.invoke_show_zoom_levels(),
                     "watch" => window.invoke_show_watch(),
                     _ => window.invoke_show_settings(),
                 }
+                return;
+            }
+            "scandisk" => {
+                window.invoke_show_net_shares();
+                let (ip, share) = value.split_once(':').unwrap_or((value, ""));
+                let (ip, share) = (ip.to_owned(), share.to_owned());
+                let weak = window.as_weak();
+                Timer::single_shot(Duration::from_millis(1500), move || {
+                    if let Some(window) = weak.upgrade() {
+                        window.invoke_analyse_share(ip.into(), share.into());
+                    }
+                });
                 return;
             }
             "watch-scroll" => {

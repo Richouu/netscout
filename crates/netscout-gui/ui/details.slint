@@ -60,6 +60,7 @@ export component DetailsPanel inherits Rectangle {
     callback confirm-cancelled();
     callback stop-monitor();
     callback open-share(string);
+    callback analyse-share(string);
     callback smb-login(string, string);
     callback copy(string);
     /// Copie toutes les informations de l'hôte.
@@ -381,6 +382,13 @@ export component DetailsPanel inherits Rectangle {
                                 text: @tr("Ouvrir");
                                 clicked => {
                                     root.open-share(share.name);
+                                }
+                            }
+
+                            if !share.printer: Button {
+                                text: @tr("ScanDisk");
+                                clicked => {
+                                    root.analyse-share(share.name);
                                 }
                             }
                         }

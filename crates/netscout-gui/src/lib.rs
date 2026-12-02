@@ -9,6 +9,7 @@ mod display;
 mod engine;
 mod help;
 mod library;
+mod netshares;
 mod ports;
 mod speed;
 mod table;

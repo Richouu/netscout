@@ -379,17 +379,9 @@ fn share_location(ip: Ipv4Addr, share: Option<&str>) -> Option<String> {
 
 #[cfg(windows)]
 fn share_location(ip: Ipv4Addr, share: Option<&str>) -> Option<String> {
-    const FORBIDDEN: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|', ','];
     match share {
         None => Some(format!(r"\\{ip}\")),
-        Some(share)
-            if share.is_empty()
-                || share.contains(FORBIDDEN)
-                || share.contains(char::is_control) =>
-        {
-            None
-        }
-        Some(share) => Some(format!(r"\\{ip}\{share}")),
+        Some(share) => crate::scandisk::unc(ip, share),
     }
 }
 

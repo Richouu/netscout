@@ -24,9 +24,10 @@ use netscout_core::oui::OuiDb;
 use netscout_core::portscan::{self, PortEvent};
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{self, LARGE_SCAN_THRESHOLD, TargetSet};
+use netscout_core::scandisk;
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
 use netscout_core::settings::Settings;
-use netscout_core::smb::{Credentials, Share, ShareLister, SmbError};
+use netscout_core::smb::{self, Credentials, Share, ShareLister, SmbError};
 use netscout_core::snmp::{self, PrinterReport};
 use netscout_core::speedtest;
 use netscout_core::tools::Toolbox;
@@ -86,6 +87,10 @@ pub enum UiMessage {
         ip: Ipv4Addr,
         result: Result<Vec<Share>, SmbError>,
     },
+    /// Partages disque de chaque serveur SMB du scan, pour Scan › Partages du réseau.
+    NetShares(Vec<(Ipv4Addr, Result<Vec<Share>, SmbError>)>),
+    /// ScanDisk lancé sur un partage, ou pourquoi il ne l'est pas.
+    ScanDisk(String),
     /// Retour d'une action, à afficher dans le panneau de détails.
     ActionStatus(String),
     /// Scan précédent de la même plage, pour repérer les nouveaux appareils. Arrive avant
@@ -438,6 +443,23 @@ pub fn spawn_shares(
     handle.spawn(async move {
         let result = lister.list(ip, credentials.as_ref()).await;
         let _ = ui.send(UiMessage::Shares { ip, result });
+    });
+}
+
+pub fn spawn_net_shares(handle: &Handle, lister: ShareLister, ips: Vec<Ipv4Addr>, ui: UiSender) {
+    handle.spawn(async move {
+        let inventory = smb::inventory(&lister, &ips).await;
+        let _ = ui.send(UiMessage::NetShares(inventory));
+    });
+}
+
+pub fn spawn_scandisk(handle: &Handle, ip: Ipv4Addr, share: String, ui: UiSender) {
+    handle.spawn(async move {
+        let status = match scandisk::analyse(ip, &share).await {
+            Ok(target) => format!("ScanDisk analyse {}.", target.display()),
+            Err(error) => crate::app::capitalize(&error.to_string()),
+        };
+        let _ = ui.send(UiMessage::ScanDisk(status));
     });
 }
 
