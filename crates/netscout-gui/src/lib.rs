@@ -10,6 +10,7 @@ mod engine;
 mod help;
 mod library;
 mod ports;
+mod speed;
 mod table;
 mod watch;
 

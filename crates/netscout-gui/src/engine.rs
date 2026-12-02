@@ -28,6 +28,7 @@ use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary
 use netscout_core::settings::Settings;
 use netscout_core::smb::{Credentials, Share, ShareLister, SmbError};
 use netscout_core::snmp::{self, PrinterReport};
+use netscout_core::speedtest;
 use netscout_core::tools::Toolbox;
 use netscout_core::watch::{JournalEntry, WatchUpdate};
 use netscout_core::wol;
@@ -36,6 +37,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use crate::batch::{Batch, Batcher};
+use crate::speed::SpeedUpdate;
 
 /// Cadence d'envoi vers l'interface : fluide à l'œil, sans saturer le thread UI.
 const FLUSH_INTERVAL: Duration = Duration::from_millis(80);
@@ -124,6 +126,11 @@ pub enum UiMessage {
         session: u64,
         event: PortEvent,
     },
+    /// Étape ou fin d'un test de débit.
+    Speed {
+        session: u64,
+        update: SpeedUpdate,
+    },
     PortScanEnded {
         session: u64,
         complete: bool,
@@ -208,6 +215,53 @@ pub fn spawn_printer(handle: &Handle, ip: Ipv4Addr, community: String, ui: UiSen
     handle.spawn(async move {
         let result = snmp::read(ip, &community).await;
         let _ = ui.send(UiMessage::Printer { ip, result });
+    });
+}
+
+/// Attend un test de débit ; les codes faux et le début du test sont signalés au fur et à mesure.
+pub fn spawn_speed_listen(
+    handle: &Handle,
+    address: Ipv4Addr,
+    code: String,
+    session: u64,
+    cancel: CancellationToken,
+    ui: UiSender,
+) {
+    handle.spawn(async move {
+        let (events_tx, mut events) = mpsc::unbounded_channel();
+        let forward = {
+            let ui = ui.clone();
+            async move {
+                while let Some(event) = events.recv().await {
+                    let update = SpeedUpdate::Listen(event);
+                    if ui.send(UiMessage::Speed { session, update }).is_err() {
+                        return;
+                    }
+                }
+            }
+        };
+        let listen = speedtest::listen(address, &code, events_tx, cancel);
+        let (result, ()) = tokio::join!(listen, forward);
+        let update = SpeedUpdate::Done(result);
+        let _ = ui.send(UiMessage::Speed { session, update });
+    });
+}
+
+pub fn spawn_speed_send(
+    handle: &Handle,
+    target: Ipv4Addr,
+    code: String,
+    session: u64,
+    cancel: CancellationToken,
+    ui: UiSender,
+) {
+    handle.spawn(async move {
+        let result = tokio::select! {
+            () = cancel.cancelled() => Err("test arrêté".to_owned()),
+            result = speedtest::send(target, &code) => result,
+        };
+        let update = SpeedUpdate::Done(result);
+        let _ = ui.send(UiMessage::Speed { session, update });
     });
 }
 

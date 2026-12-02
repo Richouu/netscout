@@ -507,6 +507,105 @@ export component FreeDialog inherits Overlay {
     }
 }
 
+/// Outils › Test de débit… : attendre un test (code affiché) ou en lancer un vers un autre PC.
+export component SpeedDialog inherits Overlay {
+    in property <string> intro;
+    /// Code à donner à l'autre PC, pendant l'attente ; vide sinon.
+    in property <string> code;
+    in property <string> status;
+    in property <bool> running;
+    in-out property <string> target;
+    in-out property <string> input-code;
+
+    callback receive();
+    callback send();
+    callback stop();
+
+    title: @tr("Test de débit");
+    card-width: 600px;
+    card-height: 520px;
+
+    Text {
+        color: Theme.muted;
+        wrap: word-wrap;
+        text: root.intro;
+    }
+
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+
+        Button {
+            text: @tr("Attendre un test");
+            enabled: !root.running;
+            clicked => {
+                root.receive();
+            }
+        }
+
+        if root.code != "": Text {
+            vertical-alignment: center;
+            color: Palette.foreground;
+            font-size: 22px;
+            font-weight: 700;
+            text: @tr("Code : {0}", root.code);
+        }
+    }
+
+    Text {
+        color: Palette.foreground;
+        font-weight: 600;
+        text: @tr("Ou lancer un test vers un PC qui attend");
+    }
+
+    Field {
+        label: @tr("Adresse IP de l'autre PC");
+        hint: @tr("192.168.1.20");
+        value <=> root.target;
+    }
+
+    Field {
+        label: @tr("Code affiché sur l'autre PC");
+        hint: @tr("123 456");
+        value <=> root.input-code;
+    }
+
+    Text {
+        vertical-stretch: 1;
+        color: Palette.foreground;
+        wrap: word-wrap;
+        text: root.status;
+    }
+
+    HorizontalLayout {
+        alignment: end;
+        spacing: 8px;
+
+        if root.running: Button {
+            text: @tr("Arrêter");
+            clicked => {
+                root.stop();
+            }
+        }
+
+        Button {
+            text: @tr("Fermer");
+            clicked => {
+                root.close();
+            }
+        }
+
+        Button {
+            primary: true;
+            text: @tr("Lancer le test");
+            enabled: !root.running;
+            clicked => {
+                root.send();
+            }
+        }
+    }
+}
+
 /// Scan › Réseau du client… : nom et note du réseau reconnu par sa passerelle, et le carnet.
 export component NetworkDialog inherits Overlay {
     in-out property <string> name;

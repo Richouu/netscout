@@ -1,5 +1,6 @@
 //! Scanner réseau NetScout en ligne de commande.
 
+mod debit;
 mod monitor;
 mod ports;
 mod printer;
@@ -146,6 +147,8 @@ enum Command {
     Ports(ports::PortsArgs),
     /// Encre ou toner et compteur de pages d'une imprimante, par SNMP en lecture seule
     Printer(printer::PrinterArgs),
+    /// Test de débit entre deux PC du réseau local, dans les deux sens (à la demande)
+    Debit(debit::DebitArgs),
 }
 
 fn main() -> ExitCode {
@@ -181,6 +184,7 @@ async fn run() -> Result<ExitCode> {
         Some(Command::Monitor(monitor)) => return monitor::run(monitor).await,
         Some(Command::Ports(ports)) => return ports::run(ports).await,
         Some(Command::Printer(printer)) => return printer::run(printer).await,
+        Some(Command::Debit(debit)) => return debit::run(debit).await,
         None => {}
     }
     let interfaces = iface::list_interfaces();

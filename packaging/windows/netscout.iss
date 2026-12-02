@@ -72,7 +72,16 @@ Name: "{autoprograms}\NetScout"; Filename: "{app}\netscout.exe"; Comment: "Scann
 Name: "{autodesktop}\NetScout"; Filename: "{app}\netscout.exe"; Tasks: desktopicon; Check: not IsPortable
 
 [Run]
+; Test de débit (R10) : le port TCP 47123 est ouvert pour netscout.exe seulement, sur le profil
+; Privé seulement (jamais Public), et uniquement pour une installation avec droits
+; administrateur. Sinon, Windows pose la question à la première attente d'un test. La règle
+; est d'abord retirée pour ne pas la doubler à une mise à jour.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetScout - test de debit"""; Flags: runhidden; Check: IsAdminInstallMode and not IsPortable
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NetScout - test de debit"" dir=in action=allow protocol=TCP localport=47123 profile=private program=""{app}\netscout.exe"""; Flags: runhidden; Check: IsAdminInstallMode and not IsPortable
 Filename: "{app}\netscout.exe"; Description: "{cm:LaunchProgram,NetScout}"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetScout - test de debit"""; Flags: runhidden; RunOnceId: "NetScoutFirewall"; Check: IsAdminInstallMode
 
 ; Les réglages, favoris et historique (%APPDATA%\netscout) sont gardés à la désinstallation,
 ; comme le veut l'usage : une réinstallation les retrouve.

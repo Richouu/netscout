@@ -34,6 +34,7 @@ pub mod services;
 pub mod settings;
 pub mod smb;
 pub mod snmp;
+pub mod speedtest;
 pub mod store;
 pub mod tools;
 pub mod watch;

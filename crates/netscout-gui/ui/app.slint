@@ -7,7 +7,7 @@ import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
-import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetworkDialog, SettingsDialog } from "dialogs.slint";
+import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetworkDialog, SettingsDialog, SpeedDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
 import { DiagnoseDialog } from "diagnose.slint";
 import { PortsDialog } from "ports.slint";
@@ -103,6 +103,13 @@ export component AppWindow inherits Window {
     in property <string> free-summary;
     in property <string> free-ranges;
     in property <string> free-note;
+    in property <bool> speed-open: false;
+    in property <string> speed-intro;
+    in property <string> speed-code;
+    in property <string> speed-status;
+    in property <bool> speed-running;
+    in-out property <string> speed-target;
+    in-out property <string> speed-input-code;
     in-out property <bool> network-open: false;
     in-out property <string> network-name;
     in-out property <string> network-note;
@@ -210,6 +217,11 @@ export component AppWindow inherits Window {
     callback import-list();
     callback show-history();
     callback show-free();
+    callback show-speed();
+    callback speed-receive();
+    callback speed-send();
+    callback speed-stop();
+    callback close-speed();
     callback show-network();
     callback save-network();
     callback forget-network();
@@ -464,6 +476,12 @@ export component AppWindow inherits Window {
                 title: @tr("Scan de ports d'un appareil…");
                 activated => {
                     root.show-ports();
+                }
+            }
+            MenuItem {
+                title: @tr("Test de débit…");
+                activated => {
+                    root.show-speed();
                 }
             }
             MenuSeparator { }
@@ -1322,6 +1340,27 @@ export component AppWindow inherits Window {
         }
         close => {
             root.free-open = false;
+        }
+    }
+
+    if root.speed-open: SpeedDialog {
+        intro: root.speed-intro;
+        code: root.speed-code;
+        status: root.speed-status;
+        running: root.speed-running;
+        target <=> root.speed-target;
+        input-code <=> root.speed-input-code;
+        receive => {
+            root.speed-receive();
+        }
+        send => {
+            root.speed-send();
+        }
+        stop => {
+            root.speed-stop();
+        }
+        close => {
+            root.close-speed();
         }
     }
 

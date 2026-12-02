@@ -6,8 +6,9 @@
 //! Après trois secondes : `select=IP` ouvre le panneau de détails, `ping=IP`, `trace=IP` et
 //! `shares=IP` y lancent l'outil, `copy=texte` passe par le presse-papiers, `fav=IP` épingle
 //! l'hôte, `search=texte` filtre, `sort=name|rtt|vendor` trie,
-//! `dialog=history|settings|changelog|about|recent|zoom|watch|free|dhcp|network` ouvre un
-//! dialogue,
+//! `dialog=history|settings|changelog|about|recent|zoom|watch|free|dhcp|network|speed` ouvre
+//! un dialogue, `speed=receive` ouvre le test de débit et attend un test, `speed=send:IP:CODE`
+//! le lance vers ce PC,
 //! `portscan=<ip>` lance le scan de ports (1-1024) de cet appareil,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
 //! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
@@ -149,6 +150,18 @@ fn main() -> Result<()> {
                 window.invoke_start_ports();
                 return;
             }
+            "speed" => {
+                window.invoke_show_speed();
+                match value.split(':').collect::<Vec<_>>().as_slice() {
+                    ["send", ip, code] => {
+                        window.set_speed_target((*ip).into());
+                        window.set_speed_input_code((*code).into());
+                        window.invoke_speed_send();
+                    }
+                    _ => window.invoke_speed_receive(),
+                }
+                return;
+            }
             "fav" => {
                 window.invoke_toggle_favorite(value.into());
                 window.invoke_select_host(value.into());
@@ -184,6 +197,7 @@ fn main() -> Result<()> {
                     "free" => window.invoke_show_free(),
                     "dhcp" => window.invoke_show_dhcp(),
                     "network" => window.invoke_show_network(),
+                    "speed" => window.invoke_show_speed(),
                     "recent" => window.invoke_show_recent(),
                     "zoom" => window.invoke_show_zoom_levels(),
                     "watch" => window.invoke_show_watch(),

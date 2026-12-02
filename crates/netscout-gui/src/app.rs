@@ -36,6 +36,7 @@ use crate::engine::{self, UiMessage, UiSender};
 use crate::help;
 use crate::library;
 use crate::ports::{self, PortsState};
+use crate::speed::{self, SpeedState};
 use crate::table::{HostTable, RowChange, View};
 use crate::ui::{AppWindow, DetectionKind, HostRow, Phase};
 use crate::watch::{self, WatchState};
@@ -79,6 +80,7 @@ pub(crate) struct UiState {
     pub(crate) watch: WatchState,
     pub(crate) diagnose: DiagnoseState,
     pub(crate) ports: PortsState,
+    pub(crate) speed: SpeedState,
 }
 
 /// Ce qu'il faut savoir, en plus de l'hôte, pour construire une ligne.
@@ -173,6 +175,7 @@ impl App {
             watch: WatchState::default(),
             diagnose: DiagnoseState::default(),
             ports: PortsState::default(),
+            speed: SpeedState::default(),
         }));
         rebuild_rows(&state.borrow());
         if seen_changed {
@@ -352,6 +355,21 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     window.on_forget_network(move || {
         call(&|window, state| library::save_network(window, state, false))
     });
+
+    let call = with_state(window, state);
+    window.on_show_speed(move || call(&|window, _| speed::show(window)));
+
+    let call = with_state(window, state);
+    window.on_speed_receive(move || call(&|window, state| speed::receive(window, state)));
+
+    let call = with_state(window, state);
+    window.on_speed_send(move || call(&|window, state| speed::send(window, state)));
+
+    let call = with_state(window, state);
+    window.on_speed_stop(move || call(&|window, state| speed::stop(window, state)));
+
+    let call = with_state(window, state);
+    window.on_close_speed(move || call(&|window, state| speed::close(window, state)));
 
     let call = with_state(window, state);
     window.on_show_dhcp(move || call(&|window, _| library::show_dhcp(window)));
@@ -724,6 +742,9 @@ async fn receive_messages(
                 library::history_loaded(&window, &mut state, request, result);
             }
             UiMessage::Notice(text) => append_notice(&window, &text),
+            UiMessage::Speed { session, update } => {
+                speed::update(&window, &mut state, session, update);
+            }
             UiMessage::Printer { ip, result } => details::printer_read(&window, &state, ip, result),
             UiMessage::Dhcp { report, alert } => {
                 window.set_dhcp_searching(false);
