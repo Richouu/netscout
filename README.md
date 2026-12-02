@@ -80,7 +80,7 @@ Sans cette capacité, NetScout se rabat silencieusement sur ICMP, TCP et la tabl
 >
 > Seuil : 3 micro-coupures en 10 min, réglable. Au-delà, un événement « instable » est écrit dans le journal, avec une notification qui suit les options existantes. L'alerte n'est relancée qu'après 10 min sans coupure.
 
-**Diagnostic d'un appareil** : ping d'abord ; si l'appareil ignore le ping, une connexion TCP sur ses ports connus puis ceux du scan (un refus de connexion compte comme une réponse). Une coupure, c'est au moins 2 sondes perdues d'affilée. L'export CSV contient une ligne par sonde : heure, horodatage, numéro, méthode, latence en millisecondes, perdue (0 ou 1).
+**Diagnostic d'un appareil** : ping d'abord ; si l'appareil ignore le ping, une connexion TCP sur ses ports connus puis ceux du scan (un refus de connexion compte comme une réponse). Le diagnostic ne passe en TCP qu'après 3 pings perdus d'affilée, ou tout de suite si l'appareil n'a jamais répondu au ping. Il revient au ping dès que l'appareil y répond de nouveau. Une coupure, c'est au moins 2 sondes perdues d'affilée. L'export CSV contient une ligne par sonde : heure, horodatage, numéro, méthode, latence en millisecondes, perdue (0 ou 1).
 
 ## Ligne de commande
 

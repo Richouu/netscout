@@ -22,6 +22,8 @@ pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(1);
 /// Sondes perdues d'affilée à partir desquelles on parle de coupure ; une perte isolée reste
 /// une perte.
 pub const OUTAGE_MIN_LOST: u32 = 2;
+/// Pings perdus d'affilée avant de passer aux sondes TCP : une perte isolée ne suffit pas.
+pub const ICMP_MISSES_BEFORE_TCP: u32 = 3;
 
 /// Moyen par lequel l'appareil a été sondé.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -335,10 +337,11 @@ impl DiagnoseConfig {
     }
 }
 
-/// Sonde `config.ip` à intervalle fixe jusqu'à `cancel` ou fermeture du récepteur. ICMP d'abord ;
-/// tant que l'appareil n'a jamais répondu au ping (ou si le ping est indisponible), une sonde
-/// perdue essaie aussi les ports TCP, et le premier qui répond devient la méthode pour la
-/// suite : un appareil qui ignore le ping ne compte pas de fausse coupure au début.
+/// Sonde `config.ip` à intervalle fixe jusqu'à `cancel` ou fermeture du récepteur. ICMP d'abord.
+/// Un ping perdu essaie aussi les ports TCP tant que l'appareil n'a jamais répondu au ping (pas
+/// de fausse coupure au début), puis à partir de [`ICMP_MISSES_BEFORE_TCP`] pertes d'affilée ;
+/// le port qui répond ne devient la méthode qu'après ces pertes d'affilée, ou si le ping est
+/// indisponible. En TCP, le ping part en même temps : dès qu'il répond, on revient à ICMP.
 pub async fn run<P: Pinger>(
     config: DiagnoseConfig,
     pinger: P,
@@ -352,6 +355,8 @@ pub async fn run<P: Pinger>(
     let mut method = Method::Icmp;
     let mut icmp_answered = false;
     let mut icmp_usable = true;
+    let mut icmp_misses = 0u32;
+    let timeout = config.timeout();
     for sequence in 0u64.. {
         tokio::select! {
             () = cancel.cancelled() => return,
@@ -359,43 +364,64 @@ pub async fn run<P: Pinger>(
         }
         let at_ms =
             start_ms + u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX - start_ms);
-        let probe = async {
-            let mut rtt = None;
-            if let Method::Tcp(port) = method {
-                return (method, pinger.tcp(config.ip, port, config.timeout()).await);
+        let ping = async {
+            if !icmp_usable {
+                return Err(());
             }
-            if icmp_usable {
-                match pinger
-                    .icmp(config.ip, sequence as u16, config.timeout())
-                    .await
-                {
-                    Ok(reply) => rtt = reply,
-                    Err(_) => icmp_usable = false,
-                }
-            }
-            if rtt.is_some() {
-                icmp_answered = true;
-                return (Method::Icmp, rtt);
-            }
-            if icmp_answered {
-                return (Method::Icmp, None);
-            }
-            for &port in &config.tcp_ports {
-                if let Some(rtt) = pinger.tcp(config.ip, port, config.timeout()).await {
-                    return (Method::Tcp(port), Some(rtt));
-                }
-            }
-            (Method::Icmp, None)
+            pinger
+                .icmp(config.ip, sequence as u16, timeout)
+                .await
+                .map_err(|_| ())
         };
-        let (used, rtt) = tokio::select! {
+        let probe = async {
+            match method {
+                Method::Tcp(port) => {
+                    let (ping, tcp) = tokio::join!(ping, pinger.tcp(config.ip, port, timeout));
+                    (ping, tcp.map(|rtt| (method, rtt)))
+                }
+                Method::Icmp => {
+                    let ping = ping.await;
+                    let try_tcp = !matches!(ping, Ok(Some(_)))
+                        && (!icmp_answered || icmp_misses + 1 >= ICMP_MISSES_BEFORE_TCP);
+                    if !try_tcp {
+                        return (ping, None);
+                    }
+                    for &port in &config.tcp_ports {
+                        if let Some(rtt) = pinger.tcp(config.ip, port, timeout).await {
+                            return (ping, Some((Method::Tcp(port), rtt)));
+                        }
+                    }
+                    (ping, None)
+                }
+            }
+        };
+        let (ping, tcp) = tokio::select! {
             () = cancel.cancelled() => return,
             result = probe => result,
         };
-        method = used;
+        let ping = ping.unwrap_or_else(|()| {
+            icmp_usable = false;
+            None
+        });
+        if ping.is_some() {
+            icmp_answered = true;
+            icmp_misses = 0;
+            method = Method::Icmp;
+        } else {
+            icmp_misses = icmp_misses.saturating_add(1);
+        }
+        let (used, rtt) = match (ping, tcp) {
+            (Some(rtt), _) => (Method::Icmp, Some(rtt)),
+            (None, Some((used, rtt))) => (used, Some(rtt)),
+            (None, None) => (method, None),
+        };
+        if icmp_misses >= ICMP_MISSES_BEFORE_TCP || !icmp_usable {
+            method = used;
+        }
         let sample = Sample {
             at_ms,
             sequence,
-            method,
+            method: used,
             rtt,
         };
         if samples.send(sample).await.is_err() {
@@ -406,7 +432,7 @@ pub async fn run<P: Pinger>(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
 
     use super::*;
 
@@ -535,13 +561,27 @@ mod tests {
     }
 
     /// Appareil simulé : ignore le ping ou non, répond sur un port TCP, coupé à certaines
-    /// sondes.
+    /// sondes ; `ping_lost` : pings sans réponse alors que l'appareil est là.
     struct Device {
         answers_ping: bool,
         port: Option<u16>,
         down: Vec<u64>,
+        ping_lost: Vec<u64>,
         sent: Mutex<u64>,
-        tcp_tries: Mutex<Vec<u16>>,
+        tcp_tries: Arc<Mutex<Vec<u16>>>,
+    }
+
+    impl Device {
+        fn new(answers_ping: bool, ping_lost: Vec<u64>) -> Self {
+            Self {
+                answers_ping,
+                port: Some(443),
+                down: Vec::new(),
+                ping_lost,
+                sent: Mutex::new(0),
+                tcp_tries: Arc::default(),
+            }
+        }
     }
 
     impl Device {
@@ -558,8 +598,10 @@ mod tests {
             _sequence: u16,
             _timeout: Duration,
         ) -> Result<Option<Duration>, IcmpError> {
-            let reply = (self.answers_ping && self.up()).then_some(Duration::from_millis(1));
+            let sent = *self.sent.lock().unwrap();
+            let answers = self.answers_ping && self.up() && !self.ping_lost.contains(&sent);
             *self.sent.lock().unwrap() += 1;
+            let reply = answers.then_some(Duration::from_millis(1));
             Ok(reply)
         }
 
@@ -592,12 +634,10 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn pings_at_the_interval_and_reports_losses() {
         let device = Device {
-            answers_ping: true,
-            port: Some(443),
             down: vec![2, 3],
-            sent: Mutex::new(0),
-            tcp_tries: Mutex::new(Vec::new()),
+            ..Device::new(true, Vec::new())
         };
+        let tries = Arc::clone(&device.tcp_tries);
         let samples = collect(device, 6).await;
         let lost: Vec<u64> = samples
             .iter()
@@ -607,20 +647,55 @@ mod tests {
         assert_eq!(lost, [2, 3]);
         assert!(samples.iter().all(|s| s.method == Method::Icmp));
         assert_eq!(samples[5].at_ms - samples[0].at_ms, 5000);
+        // Deux pertes d'affilée seulement : pas d'essai TCP.
+        assert!(tries.lock().unwrap().is_empty());
     }
 
     #[tokio::test(start_paused = true)]
     async fn falls_back_to_tcp_when_the_device_ignores_ping() {
-        let device = Device {
-            answers_ping: false,
-            port: Some(443),
-            down: vec![],
-            sent: Mutex::new(0),
-            tcp_tries: Mutex::new(Vec::new()),
-        };
+        let device = Device::new(false, Vec::new());
+        let tries = Arc::clone(&device.tcp_tries);
         let samples = collect(device, 5).await;
         let methods: Vec<Method> = samples.iter().map(|s| s.method).collect();
         assert!(methods.iter().all(|&method| method == Method::Tcp(443)));
         assert!(samples.iter().all(|s| s.rtt.is_some()));
+        // Les ports dans l'ordre aux 3 premières sondes, puis 443 seul une fois la bascule faite.
+        assert_eq!(
+            *tries.lock().unwrap(),
+            [22, 443, 22, 443, 22, 443, 443, 443]
+        );
+    }
+
+    /// Avant, un premier ping perdu faisait passer en TCP pour toute la suite.
+    #[tokio::test(start_paused = true)]
+    async fn a_first_lost_ping_does_not_switch_to_tcp() {
+        let samples = collect(Device::new(true, vec![0]), 5).await;
+        let methods: Vec<Method> = samples.iter().map(|s| s.method).collect();
+        assert_eq!(
+            methods,
+            [
+                Method::Tcp(443),
+                Method::Icmp,
+                Method::Icmp,
+                Method::Icmp,
+                Method::Icmp
+            ]
+        );
+        assert!(samples.iter().all(|s| s.rtt.is_some()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn switches_to_tcp_after_three_lost_pings_and_back_to_icmp() {
+        let samples = collect(Device::new(true, vec![2, 3, 4, 5, 6]), 9).await;
+        let methods: Vec<Method> = samples.iter().map(|s| s.method).collect();
+        let tcp = Method::Tcp(443);
+        let icmp = Method::Icmp;
+        assert_eq!(methods, [icmp, icmp, icmp, icmp, tcp, tcp, tcp, icmp, icmp]);
+        let lost: Vec<u64> = samples
+            .iter()
+            .filter(|s| s.rtt.is_none())
+            .map(|s| s.sequence)
+            .collect();
+        assert_eq!(lost, [2, 3]);
     }
 }

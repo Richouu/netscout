@@ -128,7 +128,7 @@ export component DiagnoseDialog inherits Overlay {
     }
 
     Note {
-        text: @tr("Ping d'abord ; si l'appareil ignore le ping, une connexion TCP sur ses ports (un refus de connexion compte comme une réponse). Une coupure, c'est au moins 2 sondes perdues d'affilée : une perte isolée reste une simple perte.");
+        text: @tr("Ping d'abord ; après 3 pings perdus d'affilée, une connexion TCP sur ses ports (un refus de connexion compte comme une réponse), et retour au ping dès qu'il répond. Une coupure, c'est au moins 2 sondes perdues d'affilée : une perte isolée reste une simple perte.");
     }
 
     HorizontalLayout {

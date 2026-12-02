@@ -88,8 +88,12 @@ pub async fn run(args: MonitorArgs) -> Result<ExitCode> {
                 eprint!("\r\x1b[K");
             }
             if sample.method != method {
+                let why = match sample.method {
+                    Method::Icmp => "l'appareil répond au ping",
+                    Method::Tcp(_) => "l'appareil ignore le ping",
+                };
                 println!(
-                    "{}  l'appareil ignore le ping : sondes en {}",
+                    "{}  {why} : sondes en {}",
                     format_clock(sample.at_ms),
                     sample.method
                 );
