@@ -5,6 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use ipnet::Ipv4Net;
 use serde::Serialize;
 use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, mpsc};
@@ -152,6 +153,43 @@ pub enum PortEvent {
     Progress { done: usize, total: usize },
 }
 
+/// Vérifie que `ip` désigne un appareil du réseau local : adresse privée, lien local, boucle
+/// locale, ou adresse d'un réseau de cet ordinateur (`networks`). 0.0.0.0, la diffusion (y
+/// compris celle de ces réseaux) et la multidiffusion sont toujours refusées ; une adresse hors
+/// du réseau local ne passe qu'avec `outside_lan`.
+pub fn check_target(ip: Ipv4Addr, networks: &[Ipv4Net], outside_lan: bool) -> Result<(), String> {
+    if ip.is_unspecified() {
+        return Err(format!(
+            "{ip} ne désigne aucun appareil : donnez l'adresse d'un appareil"
+        ));
+    }
+    if ip.is_broadcast()
+        || networks
+            .iter()
+            .any(|network| network.prefix_len() < 31 && network.broadcast() == ip)
+    {
+        return Err(format!(
+            "{ip} est une adresse de diffusion, pas celle d'un appareil"
+        ));
+    }
+    if ip.is_multicast() {
+        return Err(format!(
+            "{ip} est une adresse de multidiffusion, pas celle d'un appareil"
+        ));
+    }
+    let local = ip.is_private()
+        || ip.is_link_local()
+        || ip.is_loopback()
+        || networks.iter().any(|network| network.contains(&ip));
+    if !local && !outside_lan {
+        return Err(format!(
+            "{ip} n'est pas une adresse du réseau local : ajoutez --outside-lan seulement si ce \
+             réseau est sous votre responsabilité"
+        ));
+    }
+    Ok(())
+}
+
 /// Tente une connexion TCP sur chaque port ; les ports ouverts et la progression partent dans
 /// `events`. Rend les ports ouverts triés, et `false` si le scan a été interrompu.
 pub async fn scan(
@@ -206,6 +244,54 @@ pub async fn scan(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn targets_are_local_devices_only() {
+        let networks: Vec<Ipv4Net> = vec![
+            "10.89.0.10/24".parse().unwrap(),
+            "100.100.1.2/16".parse().unwrap(),
+        ];
+        for ip in [
+            "192.168.1.20",
+            "10.89.0.30",
+            "172.16.0.1",
+            "169.254.3.4",
+            "127.0.0.1",
+        ] {
+            assert_eq!(check_target(ip.parse().unwrap(), &networks, false), Ok(()));
+        }
+        // Réseau de cet ordinateur, même hors des plages privées.
+        assert_eq!(
+            check_target(Ipv4Addr::new(100, 100, 7, 8), &networks, false),
+            Ok(())
+        );
+        let outside = Ipv4Addr::new(8, 8, 8, 8);
+        assert!(
+            check_target(outside, &networks, false)
+                .unwrap_err()
+                .contains("--outside-lan")
+        );
+        assert_eq!(check_target(outside, &networks, true), Ok(()));
+        for (ip, reason) in [
+            ("0.0.0.0", "aucun appareil"),
+            ("255.255.255.255", "diffusion"),
+            ("10.89.0.255", "diffusion"),
+            ("100.100.255.255", "diffusion"),
+            ("224.0.0.251", "multidiffusion"),
+            ("239.255.255.250", "multidiffusion"),
+        ] {
+            for outside_lan in [false, true] {
+                let error = check_target(ip.parse().unwrap(), &networks, outside_lan).unwrap_err();
+                assert!(error.contains(reason), "{ip} : {error}");
+            }
+        }
+        // Un lien point à point (/31, /32) n'a pas d'adresse de diffusion.
+        let point: Vec<Ipv4Net> = vec!["10.0.0.0/31".parse().unwrap()];
+        assert_eq!(
+            check_target(Ipv4Addr::new(10, 0, 0, 1), &point, false),
+            Ok(())
+        );
+    }
 
     #[test]
     fn parses_lists_and_ranges() {

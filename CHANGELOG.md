@@ -10,7 +10,7 @@ puis une ligne « - » par changement.
 - Conflits d'adresses : quand deux appareils répondent pour la même IP au balayage ARP, un encadré rouge le signale dans les détails.
 - Scan › Adresses libres… : les adresses sans réponse de la plage scannée, à copier, pour choisir une IP fixe. Une adresse « libre » peut être celle d'un appareil éteint, et une adresse de la plage DHCP peut être distribuée plus tard.
 - Titre de la page web des appareils (« TP-Link Archer C6 », « HP LaserJet ») : il nomme les appareils sans nom. HTTP et HTTPS, certificat non vérifié, sans identifiants. Réglage « titres web ».
-- Scan de ports d'un appareil (Outils, ou « Scanner les ports… » depuis un appareil) : ports 1 à 1024 ou une liste, un seul appareil à la fois.
+- Scan de ports d'un appareil (Outils, ou « Scanner les ports… » depuis un appareil) : ports 1 à 1024 ou une liste, un seul appareil à la fois. La CLI refuse 0.0.0.0, la diffusion, la multidiffusion, et une adresse hors du réseau local sans `--outside-lan`.
 - Imprimantes : niveau d'encre ou de toner et compteur de pages, lus par SNMP en lecture seule. Communauté « public » par défaut, modifiable dans les réglages.
 - Scan › Réseau du client… : nommez le réseau (« Cabinet Dupont »). NetScout le reconnaît à la visite suivante par la MAC de sa passerelle, avec ses favoris.
 - Fichier › Rapport PDF du client… : un rapport au nom du client, dans le style de ScanDisk, avec les nouveautés depuis la dernière visite et la liste des appareils.

@@ -105,7 +105,7 @@ netscout-cli monitor 192.168.1.20 --interval 500ms --duration 10m --csv sondes.c
 netscout-cli --network --public-ip           # fiche du réseau, avec l'IP publique
 netscout-cli --dhcp                          # serveurs DHCP du réseau, sans prendre de bail
 netscout-cli 192.168.1.0/24 --free --pdf rapport.pdf
-netscout-cli ports 192.168.1.20 --ports 3389,8080-8090
+netscout-cli ports 192.168.1.20 --ports 3389,8080-8090   # réseau local ; sinon --outside-lan
 netscout-cli printer 192.168.1.30 --community public
 netscout-cli shares 192.168.1.10 192.168.1.11 --json
 netscout-cli scandisk 192.168.1.10 Documents  # ouvre le partage dans ScanDisk

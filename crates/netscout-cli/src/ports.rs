@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use anyhow::Result;
 use clap::Args;
 use netscout_core::diagnose::count;
+use netscout_core::iface;
 use netscout_core::portscan::{self, PortEvent};
 use tokio::sync::mpsc;
 
@@ -22,9 +23,18 @@ pub struct PortsArgs {
     /// Résultat en JSON
     #[arg(long)]
     json: bool,
+    /// Accepte une adresse hors du réseau local (seulement sur un réseau sous votre
+    /// responsabilité). 0.0.0.0, la diffusion et la multidiffusion restent refusées.
+    #[arg(long)]
+    outside_lan: bool,
 }
 
 pub async fn run(args: PortsArgs) -> Result<ExitCode> {
+    let networks: Vec<_> = iface::list_interfaces()
+        .into_iter()
+        .flat_map(|interface| interface.networks)
+        .collect();
+    portscan::check_target(args.ip, &networks, args.outside_lan).map_err(anyhow::Error::msg)?;
     let ports = portscan::parse_ports(&args.ports).map_err(anyhow::Error::msg)?;
     let cancel = ctrl_c_token();
     eprintln!("{}", portscan::WARNING);
