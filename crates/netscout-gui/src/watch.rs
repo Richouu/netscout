@@ -270,8 +270,10 @@ pub fn show(window: &AppWindow, state: &mut UiState) {
     state.watch.poll = Some(timer);
 }
 
+/// Une explication restée ouverte se ferme avec la surveillance.
 pub fn close(window: &AppWindow, state: &mut UiState) {
     state.watch.poll = None;
+    window.set_watch_help(-1);
     window.set_watch_open(false);
 }
 
@@ -663,6 +665,25 @@ mod tests {
         }
         assert_eq!(UI.matches("SettingTitle {").count(), 4);
         assert_eq!(UI.matches("HelpPanel {").count(), 4);
+    }
+
+    #[test]
+    fn help_buttons_answer_the_keyboard() {
+        // Recette : Tab sautait les « ? », un Rectangle et un TouchArea sans FocusScope.
+        const UI: &str = include_str!("../ui/watch.slint");
+        let button = UI
+            .split("component HelpButton")
+            .nth(1)
+            .and_then(|rest| rest.split("\n}\n").next())
+            .unwrap();
+        for needed in [
+            "FocusScope",
+            "event.text == Key.Return || event.text == \" \"",
+            "if focus.has-focus: Rectangle",
+            "accessible-action-default",
+        ] {
+            assert!(button.contains(needed), "HelpButton sans {needed}");
+        }
     }
 
     #[test]

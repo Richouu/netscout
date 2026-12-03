@@ -76,7 +76,8 @@ component Note inherits Text {
     wrap: word-wrap;
 }
 
-/// Bouton rond « ? » qui ouvre ou ferme l'explication d'un réglage.
+/// Bouton rond « ? » qui ouvre ou ferme l'explication d'un réglage, à la souris ou au clavier
+/// (Tab, puis Entrée ou Espace), avec un contour quand il a le focus.
 component HelpButton inherits Rectangle {
     in property <bool> open;
 
@@ -90,6 +91,19 @@ component HelpButton inherits Rectangle {
     background: root.open ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: root.open ? @tr("Masquer l'explication") : @tr("Explication");
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: self.height / 2;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
 
     Text {
         horizontal-alignment: center;
@@ -98,6 +112,16 @@ component HelpButton inherits Rectangle {
         font-weight: 700;
         color: root.open ? Theme.accent : Theme.muted;
         text: "?";
+    }
+
+    focus := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
     }
 
     touch := TouchArea {
@@ -228,6 +252,13 @@ export component WatchDialog inherits Overlay {
     /// -1 aucune.
     in-out property <int> help: -1;
 
+    init => {
+        reveal.running = root.help >= 0 && root.help <= 2;
+    }
+    changed help => {
+        reveal.running = root.help >= 0 && root.help <= 2;
+    }
+
     /// « environ 2 paquets par seconde pour 20 appareils », ou l'erreur de saisie.
     pure callback traffic(int, int, string) -> string;
     /// Durée relue : 0 intervalle, 1 délai, 2 sonde de suivi, 3 fenêtre des micro-coupures.
@@ -282,7 +313,18 @@ export component WatchDialog inherits Overlay {
         vertical-stretch: 1;
         spacing: 16px;
 
-        ScrollView {
+        // Une explication qui s'ouvre amène son titre en haut de la colonne, dans la limite du
+        // défilement, une fois la colonne remise en page (`reveal`) : elle n'est plus coupée.
+        reveal := Timer {
+            interval: 1ms;
+            running: false;
+            triggered => {
+                self.running = false;
+                settings.content-y = min(0px, max(settings.visible-height - settings.content-height, -(root.help == 2 ? unstable-title.y : root.help == 1 ? delay-title.y : 0px)));
+            }
+        }
+
+        settings := ScrollView {
             width: 46%;
 
             VerticalLayout {
@@ -341,7 +383,7 @@ export component WatchDialog inherits Overlay {
                     reading: root.read-duration(0, root.form.custom-interval);
                 }
 
-                SettingTitle {
+                delay-title := SettingTitle {
                     text: @tr("Délai avant « déconnecté »");
                     index: 1;
                     help <=> root.help;
@@ -357,7 +399,7 @@ export component WatchDialog inherits Overlay {
                     reading: root.read-duration(1, root.form.grace);
                 }
 
-                SettingTitle {
+                unstable-title := SettingTitle {
                     text: @tr("Appareils instables");
                     index: 2;
                     help <=> root.help;

@@ -13,7 +13,9 @@
 //! `portscan=<ip>` lance le scan de ports (1-1024) de cet appareil,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
 //! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
-//! `watch-help=N` l'ouvre avec l'explication N ouverte (comme son bouton « ? »),
+//! `watch-help=N[,P]` l'ouvre avec l'explication N ouverte (comme son bouton « ? »), puis fait
+//! défiler ses réglages de P pixels, `watch-reopen=N` l'ouvre avec l'explication N, la ferme et
+//! la rouvre,
 //! `keys=dialogue:texte` ouvre `diagnose`, `settings`, `watch` ou `history` comme le menu (`main` :
 //! aucun) puis
 //! tape ce texte au clavier (`\\n` : Entrée), pour voir quel champ le reçoit,
@@ -33,7 +35,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use netscout_gui::app::App;
-use netscout_gui::ui::{ActionKind, SortColumn};
+use netscout_gui::ui::{ActionKind, AppWindow, SortColumn};
 use slint::{ComponentHandle, Timer, TimerMode};
 
 fn main() -> Result<()> {
@@ -222,27 +224,7 @@ fn main() -> Result<()> {
             }
             "watch-scroll" => {
                 window.invoke_show_watch();
-                let delta: f32 = value.parse().unwrap_or(0.0);
-                let weak = window.as_weak();
-                Timer::single_shot(Duration::from_millis(500), move || {
-                    let Some(window) = weak.upgrade() else { return };
-                    let size = window
-                        .window()
-                        .size()
-                        .to_logical(window.window().scale_factor());
-                    let position = slint::LogicalPosition::new(size.width * 0.3, size.height * 0.6);
-                    use slint::platform::WindowEvent;
-                    window
-                        .window()
-                        .dispatch_event(WindowEvent::PointerMoved { position });
-                    window
-                        .window()
-                        .dispatch_event(WindowEvent::PointerScrolled {
-                            position,
-                            delta_x: 0.0,
-                            delta_y: -delta,
-                        });
-                });
+                scroll_watch(&window, value.parse().unwrap_or(0.0));
                 return;
             }
             "keys" => {
@@ -272,8 +254,17 @@ fn main() -> Result<()> {
                 return;
             }
             "watch-help" => {
+                let (help, scroll) = value.split_once(',').unwrap_or((value, "0"));
+                window.invoke_show_watch();
+                window.set_watch_help(help.parse().unwrap_or(-1));
+                scroll_watch(&window, scroll.parse().unwrap_or(0.0));
+                return;
+            }
+            "watch-reopen" => {
                 window.invoke_show_watch();
                 window.set_watch_help(value.parse().unwrap_or(-1));
+                window.invoke_close_watch();
+                window.invoke_show_watch();
                 return;
             }
             "watch-interval" => {
@@ -345,4 +336,32 @@ fn main() -> Result<()> {
     app.run()?;
     anyhow::ensure!(!failed.get(), "capture impossible");
     Ok(())
+}
+
+/// Fait défiler de `delta` pixels les réglages de la surveillance, une demi-seconde après son
+/// ouverture.
+fn scroll_watch(window: &AppWindow, delta: f32) {
+    if delta == 0.0 {
+        return;
+    }
+    let weak = window.as_weak();
+    Timer::single_shot(Duration::from_millis(500), move || {
+        let Some(window) = weak.upgrade() else { return };
+        let size = window
+            .window()
+            .size()
+            .to_logical(window.window().scale_factor());
+        let position = slint::LogicalPosition::new(size.width * 0.3, size.height * 0.6);
+        use slint::platform::WindowEvent;
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerMoved { position });
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y: -delta,
+            });
+    });
 }
