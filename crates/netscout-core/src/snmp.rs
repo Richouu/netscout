@@ -20,6 +20,8 @@ pub const UNAVAILABLE: &str = "non disponible (SNMP désactivé ou imprimante US
 const PORT: u16 = 161;
 const TIMEOUT: Duration = Duration::from_millis(1200);
 const TRIES: usize = 2;
+/// Plus grande réponse lue ; au-delà, « réponse trop longue ».
+const MAX_RESPONSE: usize = 4096;
 /// Garde-fou : une imprimante a rarement plus d'une dizaine de consommables.
 const MAX_ROWS: usize = 32;
 
@@ -356,16 +358,28 @@ struct Agent {
 }
 
 impl Agent {
-    async fn get_next(&mut self, oids: &[Vec<u32>]) -> Result<Vec<(Vec<u32>, Value)>, Silent> {
-        let mut buffer = [0u8; 4096];
+    async fn get_next(&mut self, oids: &[Vec<u32>]) -> Result<Vec<(Vec<u32>, Value)>, Failure> {
+        let mut buffer = [0u8; MAX_RESPONSE + 1];
         for _ in 0..TRIES {
             self.request_id = self.request_id.wrapping_add(1) & 0x7fff_ffff;
             let request = get_next(self.version, &self.community, self.request_id, oids);
-            self.socket.send(&request).await.map_err(|_| Silent)?;
+            self.socket
+                .send(&request)
+                .await
+                .map_err(|_| Failure::Silent)?;
             let deadline = tokio::time::Instant::now() + TIMEOUT;
-            while let Ok(Ok(len)) =
+            while let Ok(received) =
                 tokio::time::timeout_at(deadline, self.socket.recv(&mut buffer)).await
             {
+                let len = match received {
+                    Ok(len) if len > MAX_RESPONSE => return Err(Failure::TooLong),
+                    Ok(len) => len,
+                    // Windows refuse un datagramme plus grand que le tampon (WSAEMSGSIZE).
+                    Err(error) if cfg!(windows) && error.raw_os_error() == Some(10040) => {
+                        return Err(Failure::TooLong);
+                    }
+                    Err(_) => break,
+                };
                 if let Some(bindings) = parse_response(&buffer[..len], self.request_id) {
                     return Ok(bindings);
                 }
@@ -375,7 +389,7 @@ impl Agent {
                 }
             }
         }
-        Err(Silent)
+        Err(Failure::Silent)
     }
 }
 
@@ -395,17 +409,33 @@ fn parse_status(data: &[u8], request_id: i32) -> bool {
     .unwrap_or(false)
 }
 
-struct Silent;
+enum Failure {
+    Silent,
+    TooLong,
+}
+
+impl Failure {
+    fn message(self) -> String {
+        match self {
+            Self::Silent => UNAVAILABLE.to_owned(),
+            Self::TooLong => format!("réponse trop longue (plus de {MAX_RESPONSE} octets)"),
+        }
+    }
+}
 
 /// Lit les consommables et le compteur de l'imprimante `ip`.
 pub async fn read(ip: Ipv4Addr, community: &str) -> Result<PrinterReport, String> {
+    read_at(SocketAddrV4::new(ip, PORT), community).await
+}
+
+async fn read_at(address: SocketAddrV4, community: &str) -> Result<PrinterReport, String> {
     let socket = tokio::net::UdpSocket::bind(SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 0))
         .await
         .map_err(|error| format!("socket UDP : {error}"))?;
     socket
-        .connect(SocketAddrV4::new(ip, PORT))
+        .connect(address)
         .await
-        .map_err(|error| format!("{ip} : {error}"))?;
+        .map_err(|error| format!("{} : {error}", address.ip()))?;
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |elapsed| elapsed.subsec_nanos());
@@ -418,11 +448,11 @@ pub async fn read(ip: Ipv4Addr, community: &str) -> Result<PrinterReport, String
     let columns = [COLUMN_CLASS, COLUMN_DESCRIPTION, COLUMN_MAX, COLUMN_LEVEL];
     let mut cursor: Vec<Vec<u32>> = columns.iter().map(|&c| column(&SUPPLIES, c)).collect();
     let mut first = agent.get_next(&cursor).await;
-    if first.is_err() {
+    if matches!(first, Err(Failure::Silent)) {
         agent.version = 0;
         first = agent.get_next(&cursor).await;
     }
-    let mut bindings = first.map_err(|Silent| UNAVAILABLE.to_owned())?;
+    let mut bindings = first.map_err(Failure::message)?;
     let mut rows: BTreeMap<Vec<u32>, BTreeMap<u32, Value>> = BTreeMap::new();
     for _ in 0..MAX_ROWS {
         let mut progressed = false;
@@ -439,10 +469,7 @@ pub async fn read(ip: Ipv4Addr, community: &str) -> Result<PrinterReport, String
         if !progressed {
             break;
         }
-        bindings = agent
-            .get_next(&cursor)
-            .await
-            .map_err(|Silent| UNAVAILABLE.to_owned())?;
+        bindings = agent.get_next(&cursor).await.map_err(Failure::message)?;
     }
     let life = column(&LIFE_COUNT, COLUMN_LIFE);
     let pages = agent
@@ -465,6 +492,7 @@ pub async fn read(ip: Ipv4Addr, community: &str) -> Result<PrinterReport, String
 mod tests {
     use super::*;
     use crate::services::Service;
+    use std::net::SocketAddr;
 
     /// Recette : U+202E passait, et un nom de consommable de 3000 caractères restait entier.
     #[test]
@@ -474,6 +502,27 @@ mod tests {
         assert!(cleaned.starts_with("Tonernoir[2Jxxx"), "{cleaned}");
         assert!(cleaned.chars().count() <= 128);
         assert!(!cleaned.chars().any(crate::names::is_unsafe));
+    }
+
+    /// Recette : une réponse plus grande que le tampon donnait un « non disponible » muet.
+    #[tokio::test]
+    async fn oversized_reply_is_reported() {
+        let agent = tokio::net::UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap();
+        let Ok(SocketAddr::V4(address)) = agent.local_addr() else {
+            panic!("adresse IPv4 attendue");
+        };
+        tokio::spawn(async move {
+            let mut request = [0u8; 1500];
+            while let Ok((_, from)) = agent.recv_from(&mut request).await {
+                let _ = agent.send_to(&[0x30; 5000], from).await;
+            }
+        });
+        let started = std::time::Instant::now();
+        let error = read_at(address, "public").await.unwrap_err();
+        assert!(error.starts_with("réponse trop longue"), "{error}");
+        assert!(started.elapsed() < TIMEOUT, "{:?}", started.elapsed());
     }
 
     #[test]

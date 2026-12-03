@@ -1,5 +1,7 @@
 //! `ports` refuse ce qui n'est pas un appareil du réseau local, avant toute connexion.
 
+#![cfg(unix)]
+
 use std::process::Command;
 
 #[test]

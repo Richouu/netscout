@@ -5,11 +5,14 @@
 //! L'écoute s'arrête après un test, après `LISTEN_LIMIT`, ou après `MAX_FAILURES` codes faux ;
 //! seules des adresses privées peuvent s'y connecter. Le code est comparé à temps constant.
 //! Une connexion qui n'envoie pas le code dans `HELLO_WAIT` est fermée sans compter comme essai.
+//! Les codes sont attendus en parallèle (`MAX_GREETINGS` connexions au plus, la plus ancienne
+//! fermée au-delà) : des connexions muettes ne peuvent pas empêcher un test.
 //!
 //! Protocole : « NETSCOUT-DEBIT 1 <code> » puis « OK » ou « REFUS » ; l'émetteur envoie des
 //! blocs (longueur sur 4 octets, puis les données) pendant `DURATION` et un bloc vide ; le
 //! receveur répond « RECU <octets> <ms> », envoie à son tour, et l'émetteur répond de même.
 
+use std::collections::VecDeque;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hasher};
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -18,6 +21,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 
@@ -36,6 +40,8 @@ const MAX_LINE: u64 = 64;
 const SLACK: Duration = Duration::from_secs(10);
 /// Délai pour recevoir le code : un vrai client l'envoie dès la connexion.
 const HELLO_WAIT: Duration = Duration::from_secs(2);
+/// Connexions dont on attend le code en même temps.
+const MAX_GREETINGS: usize = 16;
 
 /// Quantité transmise dans un sens et le temps qu'elle a pris.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -281,28 +287,39 @@ async fn listen_on(
         .map_err(|error| format!("écoute sur {address}:{port} impossible : {error}"))?;
     let deadline = Instant::now() + limit;
     let mut failures = 0;
+    let mut greetings = JoinSet::new();
+    let mut oldest_first: VecDeque<AbortHandle> = VecDeque::new();
     loop {
-        let accepted = tokio::select! {
+        let greeted = tokio::select! {
             () = cancel.cancelled() => return Err("écoute arrêtée".to_owned()),
             () = tokio::time::sleep_until(deadline) => {
                 return Err("aucun test en 2 minutes : écoute arrêtée".to_owned());
             }
-            accepted = listener.accept() => accepted,
+            accepted = listener.accept() => {
+                let Ok((stream, SocketAddr::V4(peer))) = accepted else {
+                    continue;
+                };
+                let peer = *peer.ip();
+                if !is_local(peer) {
+                    continue;
+                }
+                oldest_first.retain(|task| !task.is_finished());
+                if oldest_first.len() >= MAX_GREETINGS
+                    && let Some(oldest) = oldest_first.pop_front()
+                {
+                    oldest.abort();
+                }
+                oldest_first.push_back(greetings.spawn(async move {
+                    let _ = stream.set_nodelay(true);
+                    let mut stream = BufReader::new(stream);
+                    let hello = timeout(HELLO_WAIT, read_line(&mut stream)).await;
+                    (stream, peer, hello.ok().and_then(Result::ok))
+                }));
+                continue;
+            }
+            Some(greeted) = greetings.join_next(), if !greetings.is_empty() => greeted,
         };
-        let Ok((stream, SocketAddr::V4(peer))) = accepted else {
-            continue;
-        };
-        let peer = *peer.ip();
-        if !is_local(peer) {
-            continue;
-        }
-        let _ = stream.set_nodelay(true);
-        let mut stream = BufReader::new(stream);
-        let hello = tokio::select! {
-            () = cancel.cancelled() => return Err("écoute arrêtée".to_owned()),
-            hello = timeout(HELLO_WAIT, read_line(&mut stream)) => hello,
-        };
-        let Ok(Ok(hello)) = hello else {
+        let Ok((mut stream, peer, Some(hello))) = greeted else {
             continue;
         };
         let given = hello.strip_prefix(HELLO).map(str::trim);
@@ -318,6 +335,7 @@ async fn listen_on(
             }
             continue;
         }
+        greetings.abort_all();
         let _ = events.send(ListenEvent::Testing { peer });
         return tokio::select! {
             () = cancel.cancelled() => Err("test arrêté".to_owned()),
@@ -531,6 +549,36 @@ mod tests {
                 peer: Ipv4Addr::LOCALHOST
             })
         );
+    }
+
+    #[tokio::test]
+    async fn many_silent_connections_cannot_prevent_a_test() {
+        let (task, mut events) = spawn_listener(47196, Duration::from_secs(30));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut silent = Vec::new();
+        for _ in 0..40 {
+            silent.push(
+                TcpStream::connect((Ipv4Addr::LOCALHOST, 47196))
+                    .await
+                    .unwrap(),
+            );
+        }
+        let mine = timeout(
+            Duration::from_secs(3),
+            send_to(Ipv4Addr::LOCALHOST, 47196, "042517", SHORT),
+        )
+        .await
+        .expect("des connexions muettes empêchent le test")
+        .unwrap();
+        assert!(mine.received.bytes > 0);
+        assert!(task.await.unwrap().is_ok());
+        assert_eq!(
+            events.recv().await,
+            Some(ListenEvent::Testing {
+                peer: Ipv4Addr::LOCALHOST
+            })
+        );
+        drop(silent);
     }
 
     #[tokio::test]
