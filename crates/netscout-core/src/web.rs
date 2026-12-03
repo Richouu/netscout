@@ -240,7 +240,12 @@ fn clean(raw: &str) -> String {
     while let Some(at) = rest.find('&') {
         text.push_str(&rest[..at]);
         rest = &rest[at..];
-        let Some(end) = rest[..rest.len().min(10)].find(';') else {
+        // Dix octets au plus, coupés sur une limite de caractère : le titre vient du réseau.
+        let Some(end) = rest
+            .char_indices()
+            .take_while(|&(at, _)| at < 10)
+            .find_map(|(at, character)| (character == ';').then_some(at))
+        else {
             text.push('&');
             rest = &rest[1..];
             continue;
@@ -285,6 +290,18 @@ fn clean(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Recette : « &éééééééé » coupait le texte au milieu d'un « é » et faisait paniquer l'examen.
+    #[test]
+    fn entity_search_cuts_on_character_boundaries() {
+        assert_eq!(clean("&éééééééé"), "&éééééééé");
+        assert_eq!(clean("&ééé;"), "&ééé;");
+        assert_eq!(clean("Caf&eacute; &amp; thé"), "Caf&eacute; & thé");
+        assert_eq!(
+            html_title("<title>Imprimante &€€€€ bureau</title>").as_deref(),
+            Some("Imprimante &€€€€ bureau")
+        );
+    }
 
     fn reply(head: &str, body: &str) -> Vec<u8> {
         format!("{head}\r\n\r\n{body}").into_bytes()
