@@ -1,5 +1,6 @@
-// Surveillance du réseau : modes expliqués, délai avant « déconnecté », notifications,
-// tâche de fond et journal des arrivées et départs.
+// Surveillance du réseau : modes, délai avant « déconnecté », appareils instables,
+// notifications, tâche de fond et journal des arrivées et départs. Sous chaque réglage, une
+// ligne courte ; son explication complète s'ouvre avec le bouton « ? » à côté de son titre.
 
 import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { Theme, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
@@ -73,6 +74,80 @@ component Section inherits Text {
 component Note inherits Text {
     color: Theme.muted;
     wrap: word-wrap;
+}
+
+/// Bouton rond « ? » qui ouvre ou ferme l'explication d'un réglage.
+component HelpButton inherits Rectangle {
+    in property <bool> open;
+
+    callback clicked();
+
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: root.open ? Theme.accent : Theme.muted;
+    background: root.open ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.open ? @tr("Masquer l'explication") : @tr("Explication");
+
+    Text {
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        font-size: 12px;
+        font-weight: 700;
+        color: root.open ? Theme.accent : Theme.muted;
+        text: "?";
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// Titre d'un réglage avec son « ? » : `help` est l'explication ouverte (une seule à la fois).
+component SettingTitle inherits HorizontalLayout {
+    in property <string> text;
+    in property <int> index;
+    in-out property <int> help;
+
+    spacing: 8px;
+    alignment: start;
+
+    Section {
+        vertical-alignment: center;
+        text: root.text;
+    }
+
+    HelpButton {
+        open: root.help == root.index;
+        clicked => {
+            root.help = root.help == root.index ? -1 : root.index;
+        }
+    }
+}
+
+/// Explication complète d'un réglage, ouverte par son « ? ».
+component HelpPanel inherits Rectangle {
+    in property <string> text;
+
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.hover;
+
+    VerticalLayout {
+        padding: 10px;
+
+        Text {
+            color: Palette.foreground;
+            wrap: word-wrap;
+            text: root.text;
+        }
+    }
 }
 
 component NumberField inherits HorizontalLayout {
@@ -149,6 +224,9 @@ export component WatchDialog inherits Overlay {
     in property <int> devices;
     /// Ceux qui ignorent le ping et reçoivent en plus une requête ARP (0 sans mode ARP).
     in property <int> ping-silent;
+    /// Explication ouverte : 0 fréquence, 1 délai, 2 appareils instables, 3 tâche de fond ;
+    /// -1 aucune.
+    in-out property <int> help: -1;
 
     /// « environ 2 paquets par seconde pour 20 appareils », ou l'erreur de saisie.
     pure callback traffic(int, int, string) -> string;
@@ -211,14 +289,20 @@ export component WatchDialog inherits Overlay {
                 spacing: 8px;
                 padding-right: 12px;
 
-                Section {
+                SettingTitle {
                     text: @tr("Fréquence des passages");
+                    index: 0;
+                    help <=> root.help;
+                }
+
+                if root.help == 0: HelpPanel {
+                    text: @tr("Rapide envoie 254 petits paquets toutes les 10 secondes sur un réseau domestique. En mode discret, une arrivée peut mettre jusqu'à 5 minutes à s'afficher. Entre deux passages, NetScout relit aussi la table des voisins du système toutes les 5 secondes, sans rien envoyer sur le réseau.");
                 }
 
                 Choice {
                     selected: root.form.mode == 0;
                     title: @tr("Rapide : toutes les 10 secondes");
-                    explanation: @tr("Les arrivées apparaissent presque tout de suite. Un peu plus de trafic : 254 petits paquets toutes les 10 secondes sur un réseau domestique.");
+                    explanation: @tr("Arrivées vues presque tout de suite, un peu plus de trafic.");
                     clicked => {
                         root.form.mode = 0;
                     }
@@ -236,7 +320,7 @@ export component WatchDialog inherits Overlay {
                 Choice {
                     selected: root.form.mode == 2;
                     title: @tr("Discret : toutes les 5 minutes");
-                    explanation: @tr("Très peu de trafic. Une arrivée peut mettre jusqu'à 5 minutes à s'afficher.");
+                    explanation: @tr("Très peu de trafic, arrivées vues en 5 minutes au plus.");
                     clicked => {
                         root.form.mode = 2;
                     }
@@ -245,7 +329,7 @@ export component WatchDialog inherits Overlay {
                 Choice {
                     selected: root.form.mode == 3;
                     title: @tr("Personnalisé");
-                    explanation: @tr("L'intervalle de votre choix, de 5 secondes à 1 heure.");
+                    explanation: @tr("De 5 secondes à 1 heure.");
                     clicked => {
                         root.form.mode = 3;
                     }
@@ -257,12 +341,14 @@ export component WatchDialog inherits Overlay {
                     reading: root.read-duration(0, root.form.custom-interval);
                 }
 
-                Note {
-                    text: @tr("Entre deux passages, NetScout relit aussi la table des voisins du système toutes les 5 secondes, sans rien envoyer sur le réseau.");
+                SettingTitle {
+                    text: @tr("Délai avant « déconnecté »");
+                    index: 1;
+                    help <=> root.help;
                 }
 
-                Section {
-                    text: @tr("Délai avant « déconnecté »");
+                if root.help == 1: HelpPanel {
+                    text: @tr("Un téléphone en veille ne répond plus pendant quelques minutes sans avoir quitté le réseau : un délai trop court le ferait apparaître parti puis revenu. 5 minutes par défaut, et jamais moins de deux passages.");
                 }
 
                 DurationField {
@@ -271,12 +357,14 @@ export component WatchDialog inherits Overlay {
                     reading: root.read-duration(1, root.form.grace);
                 }
 
-                Note {
-                    text: @tr("Un téléphone en veille ne répond plus pendant quelques minutes sans avoir quitté le réseau : un délai trop court le ferait apparaître parti puis revenu. 5 minutes par défaut, et jamais moins de deux passages.");
+                SettingTitle {
+                    text: @tr("Appareils instables");
+                    index: 2;
+                    help <=> root.help;
                 }
 
-                Section {
-                    text: @tr("Appareils instables");
+                if root.help == 2: HelpPanel {
+                    text: @tr("Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, sans être déclaré parti.\n\nUn téléphone en veille reste muet plusieurs minutes d'affilée : ce n'est pas une micro-coupure, c'est une absence ordinaire (délai de grâce, puis départ).\n\nUne perte isolée de ping ne compte pas si l'appareil répond toujours à l'ARP : en économie d'énergie Wi-Fi, beaucoup de téléphones ignorent des pings mais répondent à l'ARP.\n\nSeuil : 3 micro-coupures en 10 min, réglable. Au-delà, un événement « instable » est écrit dans le journal, avec une notification qui suit les options existantes. L'alerte n'est relancée qu'après 10 min sans coupure.\n\nLa sonde de suivi envoie un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas : {0}.", root.traffic(root.devices, root.ping-silent, root.form.followup));
                 }
 
                 CheckBox {
@@ -285,19 +373,7 @@ export component WatchDialog inherits Overlay {
                 }
 
                 Note {
-                    text: @tr("Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, sans être déclaré parti.");
-                }
-
-                Note {
-                    text: @tr("Un téléphone en veille reste muet plusieurs minutes d'affilée : ce n'est pas une micro-coupure, c'est une absence ordinaire (délai de grâce, puis départ).");
-                }
-
-                Note {
-                    text: @tr("Une perte isolée de ping ne compte pas si l'appareil répond toujours à l'ARP : en économie d'énergie Wi-Fi, beaucoup de téléphones ignorent des pings mais répondent à l'ARP.");
-                }
-
-                Note {
-                    text: @tr("Seuil : 3 micro-coupures en 10 min, réglable. Au-delà, un événement « instable » est écrit dans le journal, avec une notification qui suit les options existantes. L'alerte n'est relancée qu'après 10 min sans coupure.");
+                    text: @tr("Ni ping ni ARP, puis retour en moins de 2 minutes.");
                 }
 
                 if root.form.instability: NumberField {
@@ -317,10 +393,6 @@ export component WatchDialog inherits Overlay {
                     reading: root.read-duration(2, root.form.followup);
                 }
 
-                if root.form.instability: Note {
-                    text: @tr("La sonde de suivi envoie un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas : {0}.", root.traffic(root.devices, root.ping-silent, root.form.followup));
-                }
-
             }
         }
 
@@ -333,7 +405,7 @@ export component WatchDialog inherits Overlay {
             }
 
             Note {
-                text: @tr("Chaque arrivée, départ ou changement d'adresse est toujours noté dans le journal.");
+                text: @tr("Tout est toujours noté dans le journal.");
             }
 
             HorizontalLayout {
@@ -370,8 +442,14 @@ export component WatchDialog inherits Overlay {
                 }
             }
 
-            Section {
+            SettingTitle {
                 text: @tr("Tâche de fond");
+                index: 3;
+                help <=> root.help;
+            }
+
+            if root.help == 3: HelpPanel {
+                text: @tr("Elle démarre aussi à chaque ouverture de session : service de l'utilisateur (systemd) sous Linux, programme de démarrage sous Windows. Décocher puis enregistrer l'arrête et la retire.");
             }
 
             HorizontalLayout {
@@ -400,7 +478,7 @@ export component WatchDialog inherits Overlay {
             }
 
             Note {
-                text: @tr("Elle démarre aussi à chaque ouverture de session : service de l'utilisateur (systemd) sous Linux, programme de démarrage sous Windows. Décocher puis enregistrer l'arrête et la retire.");
+                text: @tr("Elle démarre aussi à chaque ouverture de session.");
             }
 
             Section {

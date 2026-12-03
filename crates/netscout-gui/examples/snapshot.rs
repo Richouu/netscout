@@ -13,6 +13,7 @@
 //! `portscan=<ip>` lance le scan de ports (1-1024) de cet appareil,
 //! `watch-scroll=N` ouvre la surveillance et fait défiler ses réglages de N pixels,
 //! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
+//! `watch-help=N` l'ouvre avec l'explication N ouverte (comme son bouton « ? »),
 //! `keys=dialogue:texte` ouvre `diagnose`, `settings`, `watch` ou `history` comme le menu (`main` :
 //! aucun) puis
 //! tape ce texte au clavier (`\\n` : Entrée), pour voir quel champ le reçoit,
@@ -268,6 +269,11 @@ fn main() -> Result<()> {
                             .dispatch_event(WindowEvent::KeyReleased { text });
                     }
                 });
+                return;
+            }
+            "watch-help" => {
+                window.invoke_show_watch();
+                window.set_watch_help(value.parse().unwrap_or(-1));
                 return;
             }
             "watch-interval" => {

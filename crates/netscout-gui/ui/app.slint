@@ -128,6 +128,8 @@ export component AppWindow inherits Window {
     in property <string> net-shares-table;
     in property <bool> watch-open: false;
     in-out property <WatchForm> watch-form;
+    /// Explication ouverte dans la surveillance (bouton « ? ») ; -1 aucune.
+    in-out property <int> watch-help: -1;
     in property <WatchStatus> watch-status: WatchStatus.stopped;
     in property <int> watch-present;
     in property <[WatchEntry]> watch-entries;
@@ -1269,6 +1271,7 @@ export component AppWindow inherits Window {
         background-active: root.watch-background-active;
         devices: root.watch-devices;
         ping-silent: root.watch-ping-silent;
+        help <=> root.watch-help;
         traffic(devices, silent, followup) => {
             return root.followup-traffic(devices, silent, followup);
         }

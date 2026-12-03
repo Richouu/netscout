@@ -640,6 +640,32 @@ mod tests {
     }
 
     #[test]
+    fn settings_keep_one_short_line_each() {
+        // sous chaque réglage, une ligne courte ; l'explication complète s'ouvre avec
+        // le « ? » de son titre (HelpPanel). La colonne des réglages tient 60 caractères.
+        const UI: &str = include_str!("../ui/watch.slint");
+        let settings = UI.split("Journal des arrivées et départs").next().unwrap();
+        let lines: Vec<&str> = ["Note {", "explanation:"]
+            .iter()
+            .flat_map(|marker| settings.split(marker).skip(1))
+            .filter_map(|rest| {
+                let start = rest.find("@tr(\"")? + 5;
+                let len = rest[start..].find("\")")?;
+                Some(&rest[start..start + len])
+            })
+            .collect();
+        assert!(lines.len() >= 7, "{lines:?}");
+        for line in lines {
+            assert!(
+                line.chars().count() <= 60,
+                "trop long sous un réglage : {line}"
+            );
+        }
+        assert_eq!(UI.matches("SettingTitle {").count(), 4);
+        assert_eq!(UI.matches("HelpPanel {").count(), 4);
+    }
+
+    #[test]
     fn followup_traffic_follows_the_typed_interval() {
         assert_eq!(
             followup_traffic(20, 0, "10"),
