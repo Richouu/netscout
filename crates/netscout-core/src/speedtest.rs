@@ -122,7 +122,11 @@ async fn read_line(stream: &mut BufReader<TcpStream>) -> Result<String, String> 
     if read == 0 {
         return Err("connexion fermée par l'autre PC".to_owned());
     }
-    Ok(line.trim_end().to_owned())
+    Ok(line
+        .trim_end()
+        .chars()
+        .filter(|&c| !crate::names::is_unsafe(c))
+        .collect())
 }
 
 /// Envoie des blocs pendant `duration`, puis le bloc vide de fin.
@@ -527,6 +531,27 @@ mod tests {
                 peer: Ipv4Addr::LOCALHOST
             })
         );
+    }
+
+    #[tokio::test]
+    async fn replies_lose_control_characters() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 47195))
+            .await
+            .unwrap();
+        let peer = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut hello = [0u8; 24];
+            let _ = stream.read(&mut hello).await;
+            stream
+                .write_all("\x1b]0;pwn\x07\u{202e}NON\n".as_bytes())
+                .await
+                .unwrap();
+        });
+        let error = send_to(Ipv4Addr::LOCALHOST, 47195, "042517", SHORT)
+            .await
+            .unwrap_err();
+        peer.await.unwrap();
+        assert_eq!(error, "réponse inattendue : ]0;pwnNON");
     }
 
     #[tokio::test]
