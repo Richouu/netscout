@@ -17,7 +17,7 @@ Version actuelle : **0.6.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la pol
 - Diagnostic d'un appareil (clic droit, panneau de détails ou Outils) : une sonde toutes les 0,5 à 10 s, graphique de latence et de pertes, liste des coupures, disponibilité, export CSV.
 - Fiche du réseau (passerelle, DNS, serveur DHCP, débit du lien, Wi-Fi ; IP publique en option), recherche des serveurs DHCP sans prendre de bail, alerte de conflit d'adresses, adresses libres de la plage.
 - Titre de la page web des appareils, scan de ports d'un appareil, encre et compteur des imprimantes par SNMP (lecture seule).
-- Carnet des réseaux des clients, reconnus par la MAC de leur passerelle, et rapport PDF au nom du client avec les nouveautés depuis la dernière visite.
+- Carnet des réseaux des clients, reconnus par la MAC de leur passerelle, et rapport PDF au nom du client avec les nouveautés depuis la dernière visite (police standard du PDF : les idéogrammes et les emoji y deviennent « ? »).
 - Partages du réseau : inventaire des partages disque des serveurs et NAS, « Analyser avec ScanDisk » (`\\serveur\partage` sous Windows ; sous Linux, le montage existant, sinon `gio mount`).
 - Test de débit entre deux PC du réseau local, dans les deux sens, à la demande et protégé par un code à 6 chiffres.
 
