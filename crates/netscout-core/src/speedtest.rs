@@ -4,6 +4,7 @@
 //! locale (jamais sur toutes les interfaces), avec un code à 6 chiffres à saisir sur l'autre PC.
 //! L'écoute s'arrête après un test, après `LISTEN_LIMIT`, ou après `MAX_FAILURES` codes faux ;
 //! seules des adresses privées peuvent s'y connecter. Le code est comparé à temps constant.
+//! Une connexion qui n'envoie pas le code dans `HELLO_WAIT` est fermée sans compter comme essai.
 //!
 //! Protocole : « NETSCOUT-DEBIT 1 <code> » puis « OK » ou « REFUS » ; l'émetteur envoie des
 //! blocs (longueur sur 4 octets, puis les données) pendant `DURATION` et un bloc vide ; le
@@ -33,6 +34,8 @@ const MAX_BLOCK: usize = 1024 * 1024;
 const MAX_LINE: u64 = 64;
 /// Marge au-delà de `DURATION` avant d'abandonner une phase.
 const SLACK: Duration = Duration::from_secs(10);
+/// Délai pour recevoir le code : un vrai client l'envoie dès la connexion.
+const HELLO_WAIT: Duration = Duration::from_secs(2);
 
 /// Quantité transmise dans un sens et le temps qu'elle a pris.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -291,7 +294,11 @@ async fn listen_on(
         }
         let _ = stream.set_nodelay(true);
         let mut stream = BufReader::new(stream);
-        let Ok(hello) = read_line(&mut stream).await else {
+        let hello = tokio::select! {
+            () = cancel.cancelled() => return Err("écoute arrêtée".to_owned()),
+            hello = timeout(HELLO_WAIT, read_line(&mut stream)) => hello,
+        };
+        let Ok(Ok(hello)) = hello else {
             continue;
         };
         let given = hello.strip_prefix(HELLO).map(str::trim);
@@ -486,6 +493,39 @@ mod tests {
             send_to(Ipv4Addr::LOCALHOST, 47192, "042517", SHORT)
                 .await
                 .is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn silent_connections_neither_block_nor_count() {
+        let (task, mut events) = spawn_listener(47194, Duration::from_secs(30));
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        for _ in 0..MAX_FAILURES {
+            drop(
+                TcpStream::connect((Ipv4Addr::LOCALHOST, 47194))
+                    .await
+                    .unwrap(),
+            );
+        }
+        let _silent = TcpStream::connect((Ipv4Addr::LOCALHOST, 47194))
+            .await
+            .unwrap();
+        let started = Instant::now();
+        let mine = timeout(
+            Duration::from_secs(6),
+            send_to(Ipv4Addr::LOCALHOST, 47194, "042517", SHORT),
+        )
+        .await
+        .expect("une connexion muette bloque l'écoute")
+        .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(6));
+        assert!(mine.sent.bytes > 0);
+        assert!(task.await.unwrap().is_ok());
+        assert_eq!(
+            events.recv().await,
+            Some(ListenEvent::Testing {
+                peer: Ipv4Addr::LOCALHOST
+            })
         );
     }
 
