@@ -212,7 +212,8 @@ pub fn parse_line(line: &str) -> Option<ArpReply> {
     })
 }
 
-/// Balayage ARP, remplaçable dans les tests.
+/// Balayage ARP, remplaçable dans les tests. Rend les balayages menés jusqu'au bout : une
+/// adresse muette de ceux-là n'est pas sur le lien. Un balayage en échec ou annulé n'y est pas.
 pub trait LinkSweeper: Send + Sync + 'static {
     fn sweep(
         &self,
@@ -220,7 +221,7 @@ pub trait LinkSweeper: Send + Sync + 'static {
         timeout: Duration,
         replies: mpsc::Sender<ArpReply>,
         cancel: CancellationToken,
-    ) -> impl Future<Output = ()> + Send;
+    ) -> impl Future<Output = Vec<SweepJob>> + Send;
 }
 
 /// Balayage partagé entre les passages de la surveillance.
@@ -231,7 +232,7 @@ impl<T: LinkSweeper> LinkSweeper for std::sync::Arc<T> {
         timeout: Duration,
         replies: mpsc::Sender<ArpReply>,
         cancel: CancellationToken,
-    ) -> impl Future<Output = ()> + Send {
+    ) -> impl Future<Output = Vec<SweepJob>> + Send {
         (**self).sweep(jobs, timeout, replies, cancel)
     }
 }
@@ -254,7 +255,7 @@ impl LinkSweeper for HelperSweeper {
         timeout: Duration,
         replies: mpsc::Sender<ArpReply>,
         cancel: CancellationToken,
-    ) {
+    ) -> Vec<SweepJob> {
         let mut runs = JoinSet::new();
         for job in jobs {
             let mut command = tokio::process::Command::new(&self.path);
@@ -275,32 +276,40 @@ impl LinkSweeper for HelperSweeper {
             tracing::debug!(interface = %job.interface, ranges = job.ranges.len(), "balayage ARP");
             let replies = replies.clone();
             let cancel = cancel.clone();
-            runs.spawn(async move { run_helper(command, &job.interface, replies, cancel).await });
+            runs.spawn(async move {
+                let complete = run_helper(command, &job.interface, replies, cancel).await;
+                complete.then_some(job)
+            });
         }
-        while runs.join_next().await.is_some() {}
+        let mut complete = Vec::new();
+        while let Some(joined) = runs.join_next().await {
+            complete.extend(joined.ok().flatten());
+        }
+        complete
     }
 }
 
+/// `true` si le helper a balayé toutes ses adresses et s'est terminé sans erreur.
 async fn run_helper(
     mut command: tokio::process::Command,
     interface: &str,
     replies: mpsc::Sender<ArpReply>,
     cancel: CancellationToken,
-) {
+) -> bool {
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
             tracing::warn!(%error, interface, "lancement du helper ARP");
-            return;
+            return false;
         }
     };
     let Some(stdout) = child.stdout.take() else {
-        return;
+        return false;
     };
     let mut lines = BufReader::new(stdout).lines();
     loop {
         let line = tokio::select! {
-            () = cancel.cancelled() => return,
+            () = cancel.cancelled() => return false,
             line = lines.next_line() => line,
         };
         match line {
@@ -308,23 +317,27 @@ async fn run_helper(
                 if let Some(reply) = parse_line(&line)
                     && replies.send(reply).await.is_err()
                 {
-                    return;
+                    return false;
                 }
             }
             Ok(None) => break,
             Err(error) => {
                 tracing::warn!(%error, interface, "sortie du helper ARP");
-                break;
+                return false;
             }
         }
     }
     match child.wait_with_output().await {
-        Ok(output) if !output.status.success() => {
+        Ok(output) if output.status.success() => true,
+        Ok(output) => {
             let error = String::from_utf8_lossy(&output.stderr);
             tracing::warn!(interface, status = %output.status, error = %error.trim(), "helper ARP en échec");
+            false
         }
-        Ok(_) => {}
-        Err(error) => tracing::warn!(%error, interface, "attente du helper ARP"),
+        Err(error) => {
+            tracing::warn!(%error, interface, "attente du helper ARP");
+            false
+        }
     }
 }
 
@@ -340,7 +353,7 @@ mod send_arp {
     use tokio::sync::{Semaphore, mpsc};
     use tokio::task::JoinSet;
     use tokio_util::sync::CancellationToken;
-    use windows_sys::Win32::Foundation::NO_ERROR;
+    use windows_sys::Win32::Foundation::{ERROR_BAD_NET_NAME, NO_ERROR};
     use windows_sys::Win32::NetworkManagement::IpHelper::SendARP;
 
     use super::{ArpReply, LinkSweeper, SweepJob};
@@ -351,7 +364,9 @@ mod send_arp {
     /// threads bloquants, pour que la table des voisins puisse toujours être lue.
     const PARALLEL: usize = 96;
 
-    /// Une requête `SendARP` par adresse, en parallèle sur des threads bloquants.
+    /// Une requête `SendARP` par adresse, en parallèle sur des threads bloquants. Le balayage
+    /// n'est rendu complet que si chaque adresse a répondu ou est restée muette : une autre
+    /// erreur de `SendARP` ne dit rien de l'adresse.
     pub struct SendArpSweeper;
 
     impl LinkSweeper for SendArpSweeper {
@@ -361,38 +376,54 @@ mod send_arp {
             _timeout: Duration,
             replies: mpsc::Sender<ArpReply>,
             cancel: CancellationToken,
-        ) {
+        ) -> Vec<SweepJob> {
             let slots = Arc::new(Semaphore::new(PARALLEL));
             let mut requests = JoinSet::new();
             let targets = jobs
-                .into_iter()
-                .flat_map(|job| job.ranges)
+                .iter()
+                .flat_map(|job| job.ranges.clone())
                 .flat_map(|(start, end)| (u32::from(start)..=u32::from(end)).map(Ipv4Addr::from));
+            let mut clear = true;
             for ip in targets {
                 let permit = tokio::select! {
-                    () = cancel.cancelled() => return,
+                    () = cancel.cancelled() => return Vec::new(),
                     permit = Arc::clone(&slots).acquire_owned() => permit,
                 };
-                let Ok(permit) = permit else { return };
-                while requests.try_join_next().is_some() {}
+                let Ok(permit) = permit else {
+                    return Vec::new();
+                };
+                while let Some(joined) = requests.try_join_next() {
+                    clear &= joined.unwrap_or(false);
+                }
                 let replies = replies.clone();
                 requests.spawn(async move {
                     let answer = tokio::task::spawn_blocking(move || resolve(ip)).await;
                     drop(permit);
-                    if let Ok(Some(reply)) = answer {
-                        let _ = replies.send(reply).await;
+                    match answer {
+                        Ok(Ok(Some(reply))) => {
+                            let _ = replies.send(reply).await;
+                            true
+                        }
+                        Ok(Ok(None)) => true,
+                        _ => false,
                     }
                 });
             }
-            tokio::select! {
-                () = cancel.cancelled() => {}
-                () = async { while requests.join_next().await.is_some() {} } => {}
-            }
+            let finished = tokio::select! {
+                () = cancel.cancelled() => false,
+                () = async {
+                    while let Some(joined) = requests.join_next().await {
+                        clear &= joined.unwrap_or(false);
+                    }
+                } => true,
+            };
+            if finished && clear { jobs } else { Vec::new() }
         }
     }
 
-    /// Bloque le thread : à lancer avec `spawn_blocking`.
-    fn resolve(ip: Ipv4Addr) -> Option<ArpReply> {
+    /// Bloque le thread : à lancer avec `spawn_blocking`. `Ok(None)` : aucune réponse ARP
+    /// (`ERROR_BAD_NET_NAME`) ; `Err` : une autre erreur de `SendARP`.
+    fn resolve(ip: Ipv4Addr) -> Result<Option<ArpReply>, u32> {
         let mut buffer = [0u32; 2];
         let mut length: u32 = 6;
         let started = Instant::now();
@@ -406,13 +437,18 @@ mod send_arp {
                 &raw mut length,
             )
         };
+        if status == ERROR_BAD_NET_NAME {
+            return Ok(None);
+        }
         if status != NO_ERROR || length < 6 {
-            return None;
+            return Err(status);
         }
         let rtt = started.elapsed();
         let bytes: Vec<u8> = buffer.iter().flat_map(|word| word.to_ne_bytes()).collect();
-        let mac = MacAddr::from_slice(bytes.get(..6)?)?;
-        (!mac.is_zero()).then_some(ArpReply { ip, mac, rtt })
+        let Some(mac) = bytes.get(..6).and_then(MacAddr::from_slice) else {
+            return Err(status);
+        };
+        Ok((!mac.is_zero()).then_some(ArpReply { ip, mac, rtt }))
     }
 }
 
@@ -426,7 +462,8 @@ impl LinkSweeper for NoArp {
         _timeout: Duration,
         _replies: mpsc::Sender<ArpReply>,
         _cancel: CancellationToken,
-    ) {
+    ) -> Vec<SweepJob> {
+        Vec::new()
     }
 }
 

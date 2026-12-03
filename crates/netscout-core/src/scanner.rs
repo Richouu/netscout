@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use tokio::sync::{Semaphore, mpsc};
-use tokio::task::{JoinError, JoinSet};
+use tokio::sync::{Semaphore, mpsc, watch};
+use tokio::task::{JoinError, JoinHandle, JoinSet};
 use tokio_util::sync::CancellationToken;
 
 use crate::arp::{self, ArpReply, LinkSweeper, NoArp};
@@ -121,6 +121,11 @@ pub struct ScanSummary {
 ///
 /// Chaque hôte vivant est d'abord publié tel quel, puis une seconde fois avec ses noms et
 /// services une fois examiné : l'examen tourne pendant que les sondes continuent.
+///
+/// Sur le réseau local, un appareil répond forcément à l'ARP : quand le balayage ARP va jusqu'au
+/// bout, une adresse locale qui n'y a pas répondu est déclarée vide sans attendre sa sonde, et
+/// la sonde d'une adresse qui y a répondu s'arrête. Derrière un routeur, sans ARP, ou si le
+/// balayage échoue, la sonde seule décide.
 pub async fn run_scan<P, I, N, A>(
     config: ScanConfig,
     prober: Arc<P>,
@@ -162,6 +167,7 @@ where
 
     let stop = cancel.child_token();
     let LinkLayer { neighbors, arp } = link;
+    let mut sweep: Option<JoinHandle<Vec<arp::SweepJob>>> = None;
     let mut arp_replies = arp.and_then(|sweeper| {
         let jobs = arp::plan(&config.targets, &config.interfaces);
         if jobs.is_empty() {
@@ -169,15 +175,19 @@ where
         }
         let (replies_tx, replies) = mpsc::channel(EVENT_BUFFER);
         let (stop, timeout) = (stop.clone(), config.timeout);
-        tokio::spawn(async move { sweeper.sweep(jobs, timeout, replies_tx, stop).await });
+        sweep = Some(tokio::spawn(async move {
+            sweeper.sweep(jobs, timeout, replies_tx, stop).await
+        }));
         Some(replies)
     });
+    let (settled_tx, settled) = watch::channel(Arc::new(HashSet::new()));
     let (results_tx, mut results) = mpsc::channel(EVENT_BUFFER);
     let feeder = tokio::spawn(feed(
         config.targets.clone(),
         prober,
         context,
         concurrency,
+        settled,
         results_tx,
         stop.clone(),
     ));
@@ -214,7 +224,24 @@ where
             }
             reply = next_reply(&mut arp_replies), if arp_replies.is_some() => match reply {
                 Some(reply) => state.record_arp(reply).await,
-                None => arp_replies = None,
+                None => {
+                    arp_replies = None;
+                    let swept = match sweep.take() {
+                        Some(sweep) => sweep.await.unwrap_or_default(),
+                        None => Vec::new(),
+                    };
+                    // Cet ordinateur ne se répond pas en ARP : sa sonde décide.
+                    let settled: HashSet<Ipv4Addr> = swept
+                        .iter()
+                        .flat_map(|job| &job.ranges)
+                        .flat_map(|&(start, end)| {
+                            (u32::from(start)..=u32::from(end)).map(Ipv4Addr::from)
+                        })
+                        .filter(|ip| !state.local_macs.contains_key(ip))
+                        .collect();
+                    tracing::debug!(adresses = settled.len(), "balayage ARP complet");
+                    let _ = settled_tx.send(Arc::new(settled));
+                }
             },
             _ = poll.tick() => state.refresh_neighbors(&neighbors).await,
         }
@@ -273,11 +300,13 @@ async fn next_reply(replies: &mut Option<mpsc::Receiver<ArpReply>>) -> Option<Ar
 }
 
 /// Lance les sondes sans énumérer d'avance : une adresse n'est prise que si une place est libre.
+/// La sonde d'une adresse de `settled` (tranchée par le balayage ARP) s'arrête sans réponse.
 async fn feed<P: Prober>(
     targets: TargetSet,
     prober: Arc<P>,
     context: ProbeContext,
     concurrency: usize,
+    settled: watch::Receiver<Arc<HashSet<Ipv4Addr>>>,
     results: mpsc::Sender<(Ipv4Addr, Option<Alive>)>,
     stop: CancellationToken,
 ) {
@@ -294,8 +323,12 @@ async fn feed<P: Prober>(
         let prober = Arc::clone(&prober);
         let context = context.clone();
         let results = results.clone();
+        let mut settled = settled.clone();
         tasks.spawn(async move {
-            let alive = prober.probe(ip, &context).await;
+            let alive = tokio::select! {
+                alive = prober.probe(ip, &context) => alive,
+                Ok(_) = settled.wait_for(|settled| settled.contains(&ip)) => None,
+            };
             drop(permit);
             // Récepteur fermé : le scan est terminé, le résultat n'intéresse plus personne.
             let _ = results.send((ip, alive)).await;
@@ -829,7 +862,8 @@ mod tests {
         assert!(summary.cancelled);
     }
 
-    /// Balayage ARP simulé : .1 (déjà vivant) et .7 (muet en ICMP et TCP) répondent.
+    /// Balayage ARP simulé : .1 (déjà vivant) et .7 (muet en ICMP et TCP) répondent. Il ne se
+    /// dit pas complet : seules ses réponses comptent, les sondes décident du reste.
     struct FakeArp;
 
     impl LinkSweeper for FakeArp {
@@ -839,7 +873,7 @@ mod tests {
             _timeout: Duration,
             replies: mpsc::Sender<ArpReply>,
             _cancel: CancellationToken,
-        ) {
+        ) -> Vec<arp::SweepJob> {
             assert_eq!(jobs.len(), 1);
             for (last, mac) in [(1, ALIVE_MAC), (7, SILENT_MAC)] {
                 let reply = ArpReply {
@@ -849,6 +883,7 @@ mod tests {
                 };
                 let _ = replies.send(reply).await;
             }
+            Vec::new()
         }
     }
 
@@ -908,7 +943,7 @@ mod tests {
             _timeout: Duration,
             replies: mpsc::Sender<ArpReply>,
             _cancel: CancellationToken,
-        ) {
+        ) -> Vec<arp::SweepJob> {
             for mac in [SILENT_MAC, OTHER_MAC, OTHER_MAC, SILENT_MAC] {
                 let reply = ArpReply {
                     ip: ip(7),
@@ -917,6 +952,7 @@ mod tests {
                 };
                 let _ = replies.send(reply).await;
             }
+            Vec::new()
         }
     }
 
@@ -963,5 +999,132 @@ mod tests {
         )));
         assert_eq!(hosts[&ip(1)].conflict_note(), None);
         assert!(hosts[&ip(1)].conflict_macs.is_empty());
+    }
+
+    /// Réseau lent : seuls 10.0.0.50 (cet ordinateur) et 10.1.0.5 (derrière un routeur)
+    /// répondent à la sonde, en 300 ms ; les autres sondes ne rendent rien avant 1,5 s.
+    struct SlowProber;
+
+    impl Prober for SlowProber {
+        async fn probe(&self, ip: Ipv4Addr, _ctx: &ProbeContext) -> Option<Alive> {
+            if [Ipv4Addr::new(10, 0, 0, 50), Ipv4Addr::new(10, 1, 0, 5)].contains(&ip) {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                return Some(Alive {
+                    detection: Detection::Icmp,
+                    rtt: Duration::from_millis(1),
+                });
+            }
+            tokio::time::sleep(Duration::from_millis(1500)).await;
+            None
+        }
+    }
+
+    /// Balayage complet en 100 ms : .1 et .7 répondent, comme le helper le rend après ses trois
+    /// passages. Sans ARP (`complete` faux), il ne dit rien des adresses muettes.
+    struct CompleteArp {
+        complete: bool,
+    }
+
+    impl LinkSweeper for CompleteArp {
+        async fn sweep(
+            &self,
+            jobs: Vec<arp::SweepJob>,
+            _timeout: Duration,
+            replies: mpsc::Sender<ArpReply>,
+            _cancel: CancellationToken,
+        ) -> Vec<arp::SweepJob> {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            for (last, mac) in [(1, ALIVE_MAC), (7, SILENT_MAC)] {
+                let reply = ArpReply {
+                    ip: ip(last),
+                    mac,
+                    rtt: Duration::from_micros(300),
+                };
+                let _ = replies.send(reply).await;
+            }
+            if self.complete { jobs } else { Vec::new() }
+        }
+    }
+
+    async fn scan_local(complete: bool) -> (Outcome, Duration) {
+        let (tx, mut rx) = mpsc::channel(16);
+        let mut config = ScanConfig::new(TargetSet::parse("10.0.0.1-10.0.0.60,10.1.0.5").unwrap());
+        config.interfaces = vec![NetInterface {
+            name: "eth0".into(),
+            index: 1,
+            kind: crate::iface::InterfaceKind::Ethernet,
+            mac: Some(MacAddr::new([2, 0, 0, 0, 0, 0x50])),
+            networks: vec!["10.0.0.50/24".parse().unwrap()],
+            gateway: None,
+            is_up: true,
+            is_default: true,
+        }];
+        // Moins de places que d'adresses : une partie des sondes part après le balayage.
+        config.concurrency = 32;
+        let started = Instant::now();
+        let task = tokio::spawn(run_scan(
+            config,
+            Arc::new(SlowProber),
+            Arc::new(FakeInspector),
+            LinkLayer {
+                neighbors: FakeNeighbors(Ok(vec![])),
+                arp: Some(CompleteArp { complete }),
+            },
+            Arc::new(OuiDb::embedded()),
+            tx,
+            CancellationToken::new(),
+        ));
+        let mut hosts = BTreeMap::new();
+        let mut last_progress = None;
+        while let Some(event) = rx.recv().await {
+            match event {
+                ScanEvent::Host(record) => {
+                    hosts.insert(record.ip, *record);
+                }
+                ScanEvent::Progress { done, total } => last_progress = Some((done, total)),
+            }
+        }
+        let summary = task.await.unwrap().unwrap();
+        let outcome = Outcome {
+            summary,
+            hosts,
+            updates: Vec::new(),
+            last_progress,
+        };
+        (outcome, started.elapsed())
+    }
+
+    fn online(outcome: &Outcome) -> Vec<Ipv4Addr> {
+        outcome
+            .hosts
+            .values()
+            .filter(|host| host.status == HostStatus::Online)
+            .map(|host| host.ip)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn complete_arp_sweep_settles_silent_local_addresses() {
+        let (outcome, took) = scan_local(true).await;
+        assert!(took < Duration::from_secs(1), "{took:?}");
+        assert_eq!(
+            online(&outcome),
+            [ip(1), ip(7), ip(50), Ipv4Addr::new(10, 1, 0, 5)]
+        );
+        assert_eq!(outcome.hosts[&ip(7)].detection, Some(Detection::Arp));
+        assert_eq!(outcome.hosts[&ip(3)].status, HostStatus::Offline);
+        assert_eq!(outcome.last_progress, Some((61, 61)));
+        assert!(!outcome.summary.cancelled);
+        assert_eq!(outcome.summary.probed, 61);
+    }
+
+    #[tokio::test]
+    async fn without_a_complete_sweep_probes_decide() {
+        let (outcome, took) = scan_local(false).await;
+        assert!(took >= Duration::from_millis(1500), "{took:?}");
+        assert_eq!(
+            online(&outcome),
+            [ip(1), ip(7), ip(50), Ipv4Addr::new(10, 1, 0, 5)]
+        );
     }
 }

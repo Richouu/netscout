@@ -23,8 +23,6 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_millis(1000);
 const MAX_TIMEOUT: Duration = Duration::from_secs(10);
 /// Une requête par milliseconde : un /24 en un quart de seconde sans inonder le lien.
 const SEND_INTERVAL: Duration = Duration::from_millis(1);
-/// Deux passages : le second ne vise que les adresses restées muettes.
-const PASSES: usize = 2;
 
 struct Request {
     interface: String,
@@ -172,7 +170,27 @@ fn sweep(request: &Request) -> Result<(), Failure> {
     // Plus aucun privilège à partir d'ici : la suite ne lit que des données du réseau.
     sys::drop_privileges().map_err(|error| format!("abandon des privilèges : {error}"))?;
     let targets = targets::expand(&request.ranges, &interface.networks)?;
+    sweep_targets(
+        &socket,
+        interface.mac,
+        &targets,
+        request.timeout,
+        &mut io::stdout().lock(),
+    )
+}
 
+/// Envoie les requêtes ARP de `targets` (adresse, source) et publie chaque réponse, en trois
+/// passages suivis chacun d'une attente de la moitié de `timeout` ; le deuxième et le troisième
+/// ne visent que les adresses restées muettes. Une réponse tardive à un passage précédent compte
+/// toujours. NetScout tient pour vide une adresse muette après les trois : le troisième rattrape
+/// un appareil qui a perdu deux requêtes (économie d'énergie, lien chargé).
+fn sweep_targets(
+    socket: &impl FrameIo,
+    mac: frame::Mac,
+    targets: &[(Ipv4Addr, Ipv4Addr)],
+    timeout: Duration,
+    out: &mut impl Write,
+) -> Result<(), Failure> {
     let mut sources: Vec<Ipv4Addr> = targets.iter().map(|&(_, source)| source).collect();
     sources.sort_unstable();
     sources.dedup();
@@ -180,30 +198,29 @@ fn sweep(request: &Request) -> Result<(), Failure> {
     let mut sent: HashMap<Ipv4Addr, Instant> = HashMap::new();
     let mut answered: HashSet<Ipv4Addr> = HashSet::new();
     let mut published: HashSet<(Ipv4Addr, frame::Mac)> = HashSet::new();
-    let mut out = io::stdout().lock();
     let mut buffer = [0u8; 1514];
-    for _ in 0..PASSES {
-        for &(target, source) in &targets {
+    for _ in 0..3 {
+        for &(target, source) in targets {
             if answered.contains(&target) {
                 continue;
             }
-            let frame = frame::request(interface.mac, source, target);
+            let frame = frame::request(mac, source, target);
             socket
                 .send(&frame)
                 .map_err(|error| format!("envoi ARP : {error}"))?;
             sent.insert(target, Instant::now());
             drain(
-                &socket,
+                socket,
                 &mut buffer,
                 &sources,
                 &sent,
                 &mut answered,
                 &mut published,
-                &mut out,
+                out,
             )?;
             std::thread::sleep(SEND_INTERVAL);
         }
-        let deadline = Instant::now() + request.timeout;
+        let deadline = Instant::now() + timeout / 2;
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
             if answered.len() == targets.len() {
                 break;
@@ -212,13 +229,13 @@ fn sweep(request: &Request) -> Result<(), Failure> {
                 .wait(left)
                 .map_err(|error| format!("attente ARP : {error}"))?;
             drain(
-                &socket,
+                socket,
                 &mut buffer,
                 &sources,
                 &sent,
                 &mut answered,
                 &mut published,
-                &mut out,
+                out,
             )?;
         }
     }
@@ -310,7 +327,7 @@ fn exchange_dhcp(
 /// Lit toutes les trames en attente et publie les réponses nouvelles aux requêtes envoyées.
 /// Une adresse qui répond avec deux MAC est publiée deux fois : c'est un conflit d'adresses.
 fn drain(
-    socket: &ArpSocket,
+    socket: &impl FrameIo,
     buffer: &mut [u8],
     sources: &[Ipv4Addr],
     sent: &HashMap<Ipv4Addr, Instant>,
@@ -357,6 +374,73 @@ mod tests {
     use std::cell::Cell;
 
     use super::*;
+
+    /// Appareil qui ne répond qu'à sa troisième requête ARP (deux requêtes perdues).
+    struct Shy {
+        peer: Ipv4Addr,
+        requests: Cell<usize>,
+        reply: Cell<Option<[u8; frame::FRAME_LEN]>>,
+    }
+
+    impl FrameIo for Shy {
+        fn send(&self, frame: &[u8]) -> io::Result<()> {
+            if frame[38..42] != self.peer.octets() {
+                return Ok(());
+            }
+            self.requests.set(self.requests.get() + 1);
+            if self.requests.get() == 3 {
+                let peer_mac = [0xAA, 0xBB, 0xCC, 0, 0, 2];
+                let mut reply = [0u8; frame::FRAME_LEN];
+                reply[..6].copy_from_slice(&frame[6..12]);
+                reply[6..12].copy_from_slice(&peer_mac);
+                reply[12..14].copy_from_slice(&frame::ETH_P_ARP.to_be_bytes());
+                reply[14..22].copy_from_slice(&[0, 1, 8, 0, 6, 4, 0, 2]);
+                reply[22..28].copy_from_slice(&peer_mac);
+                reply[28..32].copy_from_slice(&self.peer.octets());
+                reply[32..38].copy_from_slice(&frame[22..28]);
+                reply[38..42].copy_from_slice(&frame[28..32]);
+                self.reply.set(Some(reply));
+            }
+            Ok(())
+        }
+
+        fn receive(&self, buffer: &mut [u8]) -> io::Result<Option<usize>> {
+            Ok(self.reply.take().map(|reply| {
+                buffer[..reply.len()].copy_from_slice(&reply);
+                reply.len()
+            }))
+        }
+
+        fn wait(&self, timeout: Duration) -> io::Result<()> {
+            std::thread::sleep(timeout.min(Duration::from_millis(5)));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_third_pass_catches_a_twice_lost_request() {
+        let peer = Ipv4Addr::new(10, 0, 0, 2);
+        let shy = Shy {
+            peer,
+            requests: Cell::new(0),
+            reply: Cell::new(None),
+        };
+        let mut out = Vec::new();
+        sweep_targets(
+            &shy,
+            [2, 0, 0, 0, 0, 1],
+            &[(peer, Ipv4Addr::new(10, 0, 0, 1))],
+            Duration::from_millis(40),
+            &mut out,
+        )
+        .unwrap_or_else(|_| panic!("balayage en échec"));
+        assert_eq!(shy.requests.get(), 3);
+        let out = String::from_utf8(out).unwrap();
+        assert!(
+            out.contains(r#""ip":"10.0.0.2","mac":"aa:bb:cc:00:00:02""#),
+            "{out}"
+        );
+    }
 
     /// Fausse socket : compte les envois, ne reçoit rien.
     struct Counting(Cell<usize>);

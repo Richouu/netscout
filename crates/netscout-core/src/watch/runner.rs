@@ -827,7 +827,7 @@ mod tests {
             _timeout: Duration,
             replies: mpsc::Sender<arp::ArpReply>,
             _cancel: CancellationToken,
-        ) {
+        ) -> Vec<arp::SweepJob> {
             for (ip, mac) in self.answering(|_, arp| arp) {
                 let swept = jobs.iter().any(|job| {
                     job.ranges
@@ -843,6 +843,7 @@ mod tests {
                     let _ = replies.send(reply).await;
                 }
             }
+            jobs
         }
     }
 
