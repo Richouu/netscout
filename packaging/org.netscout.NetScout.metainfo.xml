@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.6.1" date="2026-12-03">
+      <description>
+        <p>Faster scan of the local network with ARP mode: an address still silent after three ARP passes is marked empty without waiting for ping and TCP. Lighter network watch window: one short line per setting, full explanation behind a "?" button.</p>
+        <p xml:lang="fr">Scan plus rapide du réseau local avec le mode ARP : une adresse restée muette après trois passages ARP est déclarée vide sans attendre le ping et le TCP. Fenêtre de surveillance allégée : une ligne courte par réglage, l'explication complète derrière un bouton « ? ».</p>
+      </description>
+    </release>
     <release version="0.6.0" date="2026-12-02">
       <description>
         <p>Network sheet (gateway, DNS, DHCP server, link speed, Wi-Fi), DHCP server search without taking a lease, address conflicts, free addresses, web page titles, port scan of one device, printer ink and page count over SNMP, client network book, PDF report, network shares with "Analyse with ScanDisk", speed test between two PCs.</p>

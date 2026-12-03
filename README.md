@@ -2,7 +2,7 @@
 
 Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP Scanner. Il trouve les appareils d'un réseau local avec leur nom, leur adresse MAC, leur fabricant, leur système et leurs services ouverts, sans droits administrateur.
 
-Version actuelle : **0.6.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
+Version actuelle : **0.6.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
 
 ## Fonctions
 
@@ -29,7 +29,7 @@ Le paquet se construit depuis l'archive des sources, qu'il faut d'abord fabrique
 
 ```bash
 sh packaging/source-tarball.sh
-cp dist/netscout-0.6.0.tar.gz packaging/arch/
+cp dist/netscout-0.6.1.tar.gz packaging/arch/
 cd packaging/arch && makepkg -si
 ```
 
@@ -37,13 +37,13 @@ Le script `netscout.install` du paquet accorde `cap_net_raw` à `netscout-arp-he
 
 ### Fedora
 
-Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.6.0-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
+Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.6.1-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
 
 ### Windows 10 et 11 (64 bits)
 
 Les livrables viennent de `sh packaging/windows/build-windows.sh` (voir plus bas) :
 
-- **Installateur** `netscout-0.6.0-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`. Installé avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation ; sinon Windows pose la question à la première attente d'un test de débit.
+- **Installateur** `netscout-0.6.1-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`. Installé avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation ; sinon Windows pose la question à la première attente d'un test de débit.
 - **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
 - NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
 
@@ -73,11 +73,11 @@ cargo build --release -p netscout-gui -p netscout-cli -p netscout-arp-helper
 sudo setcap cap_net_raw+ep ./target/release/netscout-arp-helper
 ```
 
-Sans cette capacité, NetScout se rabat silencieusement sur ICMP, TCP et la table des voisins ; la fenêtre signale une fois la commande à copier. Les réglages permettent de désactiver l'ARP, la résolution de noms et la détection du système.
+Avec le mode ARP, le scan va plus vite sur le réseau local : le balayage fait trois passages, et une adresse restée muette après eux est déclarée vide sans attendre le ping et le TCP (un appareil présent répond toujours à l'ARP). Derrière un routeur, rien ne change. Sans cette capacité, NetScout se rabat silencieusement sur ICMP, TCP et la table des voisins ; la fenêtre signale une fois la commande à copier. Les réglages permettent de désactiver l'ARP, la résolution de noms et la détection du système.
 
 **Surveillance** (Scan › Surveillance du réseau…) : réglages dans la section `[watch]` de `settings.toml` ; journal `journal.jsonl` (5000 événements au plus), appareils déjà vus `known.json` et verrou `watch.lock` dans le sous-dossier `watch/` du dossier de données. Le verrou garantit qu'une seule surveillance tourne à la fois : fenêtre, commande ou tâche de fond. La tâche de fond est un service de l'utilisateur sous Linux (`~/.config/systemd/user/netscout-watch.service`) et la valeur « NetScout surveillance » de `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sous Windows ; la décocher dans la fenêtre, ou `netscout-cli watch --background off`, l'arrête et la retire.
 
-**Appareils instables** : entre deux passages, une sonde de suivi envoie toutes les 10 s un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas. Cela fait environ 2 paquets par seconde pour 20 appareils qui répondent au ping, et une requête ARP de plus par sonde pour chaque appareil qui l'ignore. Cet ordinateur n'est pas sondé. La fenêtre et `netscout-cli watch` affichent le chiffre réel. Réglages dans `[watch]` : `instability` (`true` par défaut ; `false` coupe aussi la sonde de suivi), `followup_secs` (5 à 60), `unstable_outages` (2 à 20) et `unstable_window_mins` (5 à 60). Sans le mode ARP, la table des voisins remplace la requête ARP : une coupure de moins de 30 s environ peut alors passer inaperçue. Les critères, tels qu'ils s'affichent dans la fenêtre :
+**Appareils instables** : entre deux passages, une sonde de suivi envoie toutes les 10 s un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas. Cela fait environ 2 paquets par seconde pour 20 appareils qui répondent au ping, et une requête ARP de plus par sonde pour chaque appareil qui l'ignore. Cet ordinateur n'est pas sondé. La fenêtre (bouton « ? » des appareils instables) et `netscout-cli watch` affichent le chiffre réel. Réglages dans `[watch]` : `instability` (`true` par défaut ; `false` coupe aussi la sonde de suivi), `followup_secs` (5 à 60), `unstable_outages` (2 à 20) et `unstable_window_mins` (5 à 60). Sans le mode ARP, la table des voisins remplace la requête ARP : une coupure de moins de 30 s environ peut alors passer inaperçue. Les critères, tels qu'ils s'affichent dans la fenêtre avec le bouton « ? » :
 
 > Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, sans être déclaré parti.
 >

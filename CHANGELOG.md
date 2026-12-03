@@ -3,6 +3,11 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement.
 
+## 0.6.1 — 3 décembre 2026
+
+- Scan plus rapide sur le réseau local avec le mode ARP (Linux) : une adresse restée muette après trois passages ARP est déclarée vide sans attendre le ping et le TCP. Sur un réseau de test, un /24 passe de 4 à 2 s et un /22 de 15 à 5 s, avec les mêmes appareils trouvés. Derrière un routeur, sans le mode ARP ou sous Windows, rien ne change.
+- Surveillance du réseau : la fenêtre est allégée. Il reste une ligne courte sous chaque réglage, et l'explication complète s'ouvre avec le bouton « ? » à côté de son titre.
+
 ## 0.6.0 — 2 décembre 2026
 
 - Fiche du réseau sous l'en-tête : passerelle, DNS, serveur DHCP (ou adresse fixe), débit du lien, et pour le Wi-Fi le réseau et la force du signal. L'IP publique s'affiche en option (Réglages, désactivée par défaut : c'est une requête à OpenDNS, sur internet).
