@@ -7,6 +7,10 @@
 //!
 //! Une adresse qui répond avec deux MAC sort deux fois : c'est un conflit d'adresses.
 //!
+//! Le balayage fait de trois à huit passages, selon la perte de requêtes qu'il mesure. Quand le
+//! risque d'avoir manqué un appareil est sous un sur mille, il finit par `{"settled":true}` :
+//! ses adresses muettes sont vides. Sans cette ligne, il n'a rien tranché.
+//!
 //! Avec `--dhcp`, il diffuse le DHCPDISCOVER préparé par NetScout (vérifié : un DISCOVER au
 //! nom de l'interface, rien d'autre) et publie chaque réponse de serveur en hexadécimal :
 //! `{"dhcp":"0201060…"}`. Il n'envoie jamais de DHCPREQUEST : aucun bail n'est pris.

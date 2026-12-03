@@ -23,6 +23,14 @@ const DEFAULT_TIMEOUT: Duration = Duration::from_millis(1000);
 const MAX_TIMEOUT: Duration = Duration::from_secs(10);
 /// Une requête par milliseconde : un /24 en un quart de seconde sans inonder le lien.
 const SEND_INTERVAL: Duration = Duration::from_millis(1);
+/// Passages ARP : au moins trois, au plus huit tant que la perte mesurée laisse un doute.
+const MIN_PASSES: u32 = 3;
+const MAX_PASSES: u32 = 8;
+/// Appareils présents restés muets à tous les passages, en espérance, en dessous de quoi le
+/// balayage tranche : une chance sur mille d'en manquer un.
+const MISSED_LIMIT: f64 = 0.001;
+/// Dernière ligne d'un balayage qui tranche : ses adresses muettes sont vides.
+const SETTLED_LINE: &str = "{\"settled\":true}\n";
 
 struct Request {
     interface: String,
@@ -179,11 +187,13 @@ fn sweep(request: &Request) -> Result<(), Failure> {
     )
 }
 
-/// Envoie les requêtes ARP de `targets` (adresse, source) et publie chaque réponse, en trois
-/// passages suivis chacun d'une attente de la moitié de `timeout` ; le deuxième et le troisième
-/// ne visent que les adresses restées muettes. Une réponse tardive à un passage précédent compte
-/// toujours. NetScout tient pour vide une adresse muette après les trois : le troisième rattrape
-/// un appareil qui a perdu deux requêtes (économie d'énergie, lien chargé).
+/// Envoie les requêtes ARP de `targets` (adresse, source) et publie chaque réponse, par
+/// passages suivis chacun d'une attente de la moitié de `timeout` ; à partir du deuxième, seules
+/// les adresses restées muettes sont visées. Une réponse tardive à un passage précédent compte
+/// toujours. Après le troisième passage, le balayage tranche si `expected_missed` est sous
+/// `MISSED_LIMIT` : il écrit alors `SETTLED_LINE`, et NetScout tient ses adresses muettes pour
+/// vides. Sinon il ajoute un passage, jusqu'au huitième ; s'il doute encore, il s'arrête sans
+/// trancher et les sondes ping et TCP décident, comme sans ARP.
 fn sweep_targets(
     socket: &impl FrameIo,
     mac: frame::Mac,
@@ -195,20 +205,20 @@ fn sweep_targets(
     sources.sort_unstable();
     sources.dedup();
 
-    let mut sent: HashMap<Ipv4Addr, Instant> = HashMap::new();
-    let mut answered: HashSet<Ipv4Addr> = HashSet::new();
+    let mut sent: HashMap<Ipv4Addr, (Instant, u32)> = HashMap::new();
+    let mut answered: HashMap<Ipv4Addr, u32> = HashMap::new();
     let mut published: HashSet<(Ipv4Addr, frame::Mac)> = HashSet::new();
     let mut buffer = [0u8; 1514];
-    for _ in 0..3 {
+    for pass in 1..=MAX_PASSES {
         for &(target, source) in targets {
-            if answered.contains(&target) {
+            if answered.contains_key(&target) {
                 continue;
             }
             let frame = frame::request(mac, source, target);
             socket
                 .send(&frame)
                 .map_err(|error| format!("envoi ARP : {error}"))?;
-            sent.insert(target, Instant::now());
+            sent.insert(target, (Instant::now(), pass));
             drain(
                 socket,
                 &mut buffer,
@@ -238,8 +248,36 @@ fn sweep_targets(
                 out,
             )?;
         }
+        let settled = answered.len() == targets.len()
+            || (pass >= MIN_PASSES && expected_missed(answered.values(), pass) < MISSED_LIMIT);
+        if settled {
+            return out
+                .write_all(SETTLED_LINE.as_bytes())
+                .and_then(|()| out.flush())
+                .map_err(|_| Failure::Other("sortie fermée".into()));
+        }
     }
     Ok(())
+}
+
+/// Appareils présents qui ont pu rester muets aux `passes` passages, en espérance. `answers`
+/// donne, pour chaque adresse qui a répondu, le passage de sa première réponse : les passages
+/// d'avant sont des requêtes perdues, d'où la probabilité de perdre une requête, plus un
+/// écart type par prudence (avec une perte comptée d'office, pour qu'un petit réseau sans perte
+/// visible ne tranche pas trop tôt). Un appareil manqué a perdu les `passes` requêtes. Sans
+/// aucune réponse, rien ne dit que le lien marche : le doute est entier.
+fn expected_missed<'a>(answers: impl Iterator<Item = &'a u32>, passes: u32) -> f64 {
+    let (found, lost) = answers.fold((0u32, 0u32), |(found, lost), &pass| {
+        (found + 1, lost + pass - 1)
+    });
+    if found == 0 {
+        return f64::INFINITY;
+    }
+    let requests = f64::from(found + lost + 1);
+    let rate = f64::from(lost + 1) / requests;
+    let rate = (rate + (rate * (1.0 - rate) / requests).sqrt()).min(0.999);
+    let all_lost = rate.powf(f64::from(passes));
+    f64::from(found) * all_lost / (1.0 - all_lost)
 }
 
 /// Diffuse le DHCPDISCOVER une seule fois et publie chaque réponse :
@@ -330,8 +368,8 @@ fn drain(
     socket: &impl FrameIo,
     buffer: &mut [u8],
     sources: &[Ipv4Addr],
-    sent: &HashMap<Ipv4Addr, Instant>,
-    answered: &mut HashSet<Ipv4Addr>,
+    sent: &HashMap<Ipv4Addr, (Instant, u32)>,
+    answered: &mut HashMap<Ipv4Addr, u32>,
     published: &mut HashSet<(Ipv4Addr, frame::Mac)>,
     out: &mut impl Write,
 ) -> Result<(), Failure> {
@@ -340,14 +378,14 @@ fn drain(
         .map_err(|error| format!("réception ARP : {error}"))?
     {
         let frame = &buffer[..len.min(buffer.len())];
-        let Some((ip, mac, sent_at)) = sources
+        let Some((ip, mac, (sent_at, requests))) = sources
             .iter()
             .find_map(|&source| frame::parse_reply(frame, source))
-            .and_then(|(ip, mac)| sent.get(&ip).map(|&at| (ip, mac, at)))
+            .and_then(|(ip, mac)| sent.get(&ip).map(|&last| (ip, mac, last)))
         else {
             continue;
         };
-        answered.insert(ip);
+        answered.entry(ip).or_insert(requests);
         if !published.insert((ip, mac)) {
             continue;
         }
@@ -440,6 +478,118 @@ mod tests {
             out.contains(r#""ip":"10.0.0.2","mac":"aa:bb:cc:00:00:02""#),
             "{out}"
         );
+    }
+
+    /// Réseau de `count` appareils (10.0.0.10 et suivants) : `answers(n, k)` dit si l'appareil
+    /// `n` répond à sa requête `k` (à partir de 1).
+    struct Network {
+        count: u8,
+        answers: fn(u8, usize) -> bool,
+        requests: std::cell::RefCell<HashMap<Ipv4Addr, usize>>,
+        replies: std::cell::RefCell<Vec<[u8; frame::FRAME_LEN]>>,
+    }
+
+    impl Network {
+        fn new(count: u8, answers: fn(u8, usize) -> bool) -> Self {
+            Self {
+                count,
+                answers,
+                requests: std::cell::RefCell::new(HashMap::new()),
+                replies: std::cell::RefCell::new(Vec::new()),
+            }
+        }
+
+        fn sweep(&self) -> (String, usize) {
+            let targets: Vec<(Ipv4Addr, Ipv4Addr)> = (1..=254)
+                .map(|n| (Ipv4Addr::new(10, 0, 0, n), Ipv4Addr::new(10, 0, 0, 1)))
+                .collect();
+            let mut out = Vec::new();
+            sweep_targets(
+                self,
+                [2, 0, 0, 0, 0, 1],
+                &targets,
+                Duration::from_millis(4),
+                &mut out,
+            )
+            .unwrap_or_else(|_| panic!("balayage en échec"));
+            let out = String::from_utf8(out).unwrap();
+            let found = out.matches("\"ip\"").count();
+            (out, found)
+        }
+    }
+
+    impl FrameIo for Network {
+        fn send(&self, frame: &[u8]) -> io::Result<()> {
+            let last = frame[41];
+            let peer = Ipv4Addr::new(frame[38], frame[39], frame[40], last);
+            let mut requests = self.requests.borrow_mut();
+            let request = requests.entry(peer).or_insert(0);
+            *request += 1;
+            if last < 10 || last >= 10 + self.count || !(self.answers)(last - 10, *request) {
+                return Ok(());
+            }
+            let peer_mac = [0xAA, 0xBB, 0xCC, 0, 0, last];
+            let mut reply = [0u8; frame::FRAME_LEN];
+            reply[..6].copy_from_slice(&frame[6..12]);
+            reply[6..12].copy_from_slice(&peer_mac);
+            reply[12..14].copy_from_slice(&frame::ETH_P_ARP.to_be_bytes());
+            reply[14..22].copy_from_slice(&[0, 1, 8, 0, 6, 4, 0, 2]);
+            reply[22..28].copy_from_slice(&peer_mac);
+            reply[28..32].copy_from_slice(&peer.octets());
+            reply[32..38].copy_from_slice(&frame[22..28]);
+            reply[38..42].copy_from_slice(&frame[28..32]);
+            self.replies.borrow_mut().push(reply);
+            Ok(())
+        }
+
+        fn receive(&self, buffer: &mut [u8]) -> io::Result<Option<usize>> {
+            Ok(self.replies.borrow_mut().pop().map(|reply| {
+                buffer[..reply.len()].copy_from_slice(&reply);
+                reply.len()
+            }))
+        }
+
+        fn wait(&self, _timeout: Duration) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_clean_link_settles_in_four_passes() {
+        let network = Network::new(40, |_, _| true);
+        let (out, found) = network.sweep();
+        assert_eq!(found, 40);
+        assert!(out.ends_with(SETTLED_LINE), "{out}");
+        let requests = network.requests.borrow();
+        assert_eq!(requests[&Ipv4Addr::new(10, 0, 0, 10)], 1);
+        assert_eq!(requests[&Ipv4Addr::new(10, 0, 0, 200)], 4);
+    }
+
+    /// la recette (banc netem à 30 % dans chaque sens) : une requête sur deux se perdait et la 0.6.1
+    /// tenait pour vides, après trois passages, des appareils que les sondes de la 0.6.0
+    /// trouvaient. Ici, les appareils ne répondent qu'à leur requête 1, 2, 3 ou 4, et deux
+    /// jamais à l'ARP : le balayage pousse jusqu'au huitième passage et ne tranche pas.
+    #[test]
+    fn heavy_loss_settles_nothing() {
+        let network = Network::new(40, |n, request| n >= 2 && request == usize::from(n % 4) + 1);
+        let (out, found) = network.sweep();
+        assert_eq!(found, 38);
+        assert!(!out.contains("settled"), "{out}");
+        let requests = network.requests.borrow();
+        assert_eq!(requests[&Ipv4Addr::new(10, 0, 0, 10)], MAX_PASSES as usize);
+        assert_eq!(requests[&Ipv4Addr::new(10, 0, 0, 200)], MAX_PASSES as usize);
+    }
+
+    #[test]
+    fn missed_devices_follow_the_measured_loss() {
+        let clean = [1; 50];
+        assert!(expected_missed(clean.iter(), 3) > MISSED_LIMIT);
+        assert!(expected_missed(clean.iter(), 4) < MISSED_LIMIT);
+        let lossy: Vec<u32> = [1; 25].into_iter().chain([2; 13]).chain([3; 7]).collect();
+        assert!(expected_missed(lossy.iter(), 3) > 1.0);
+        assert!(expected_missed(lossy.iter(), MAX_PASSES) > MISSED_LIMIT);
+        assert!(expected_missed([].iter(), MAX_PASSES).is_infinite());
+        assert!(expected_missed([1, 1].iter(), 3) > MISSED_LIMIT);
     }
 
     /// Fausse socket : compte les envois, ne reçoit rien.

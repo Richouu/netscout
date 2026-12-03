@@ -239,7 +239,7 @@ where
                         })
                         .filter(|ip| !state.local_macs.contains_key(ip))
                         .collect();
-                    tracing::debug!(adresses = settled.len(), "balayage ARP complet");
+                    tracing::debug!(adresses = settled.len(), "balayage ARP tranché");
                     let _ = settled_tx.send(Arc::new(settled));
                 }
             },
@@ -1019,8 +1019,8 @@ mod tests {
         }
     }
 
-    /// Balayage complet en 100 ms : .1 et .7 répondent, comme le helper le rend après ses trois
-    /// passages. Sans ARP (`complete` faux), il ne dit rien des adresses muettes.
+    /// Balayage complet en 100 ms : .1 et .7 répondent, comme le helper qui a tranché le rend.
+    /// Sans ARP (`complete` faux), il ne dit rien des adresses muettes.
     struct CompleteArp {
         complete: bool,
     }
