@@ -416,10 +416,9 @@ mod sys {
                         let attributes = &*data.cast::<WLAN_CONNECTION_ATTRIBUTES>();
                         let association = &attributes.wlanAssociationAttributes;
                         let length = (association.dot11Ssid.uSSIDLength as usize).min(32);
-                        let ssid = String::from_utf8_lossy(&association.dot11Ssid.ucSSID[..length])
-                            .into_owned();
+                        let ssid = String::from_utf8_lossy(&association.dot11Ssid.ucSSID[..length]);
                         found = Some(WifiLink {
-                            ssid: (!ssid.is_empty()).then_some(ssid),
+                            ssid: crate::names::clean(&ssid),
                             signal_dbm: None,
                             signal_percent: u8::try_from(association.wlanSignalQuality.min(100))
                                 .ok(),
@@ -532,7 +531,7 @@ fn parse_iw_link(text: &str) -> Option<(WifiLink, Option<u64>)> {
     let mut bps = None;
     for line in text.lines().map(str::trim) {
         if let Some(ssid) = line.strip_prefix("SSID: ") {
-            wifi.ssid = Some(ssid.to_owned());
+            wifi.ssid = crate::names::clean(ssid);
         } else if let Some(signal) = line.strip_prefix("signal: ") {
             wifi.signal_dbm = signal
                 .split_whitespace()
@@ -698,5 +697,10 @@ mod tests {
             wlan0: 0000   54.  -56.  -256        0      0      0      0     12        0\n";
         assert_eq!(parse_proc_wireless(proc, "wlan0"), Some(-56));
         assert_eq!(parse_proc_wireless(proc, "wlan1"), None);
+        // Le nom du réseau Wi-Fi est choisi par n'importe quel point d'accès voisin.
+        let hostile =
+            "Connected to aa:bb:cc:dd:ee:ff (on wlan0)\n\tSSID: Box\u{1b}[31m\u{202E}Wifi\n";
+        let (wifi, _) = parse_iw_link(hostile).unwrap();
+        assert_eq!(wifi.ssid.as_deref(), Some("Box[31mWifi"));
     }
 }

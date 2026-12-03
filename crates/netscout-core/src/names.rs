@@ -44,17 +44,29 @@ pub struct NameLookup {
     pub mac: Option<MacAddr>,
 }
 
-/// Nettoie un nom reçu du réseau : sans caractères de contrôle, sans point final, borné.
-/// `None` s'il ne reste rien.
+/// Caractère à retirer d'un texte venu du réseau : les contrôles (ESC des séquences de
+/// terminal compris), et ceux qui changent le sens ou la visibilité du texte affiché : marques
+/// et isolats bidirectionnels (U+202E retourne la ligne), largeur nulle, séparateurs de ligne.
+pub fn is_unsafe(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+        )
+}
+
+/// Nettoie un nom reçu du réseau : sans caractères de contrôle ni bidirectionnels, sans point
+/// final, borné. `None` s'il ne reste rien.
 pub fn clean(raw: &str) -> Option<String> {
     let name: String = raw
         .trim_matches(|c: char| c.is_whitespace() || c == '\0')
         .trim_end_matches('.')
         .chars()
-        .filter(|c| !c.is_control())
+        .filter(|&c| !is_unsafe(c))
         .take(MAX_NAME_CHARS)
         .collect();
-    (!name.is_empty()).then_some(name)
+    let name = name.trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// Identifiant de transaction peu prévisible, sans dépendre d'un générateur aléatoire.
@@ -210,6 +222,12 @@ mod tests {
         assert_eq!(clean("nas.lan.").as_deref(), Some("nas.lan"));
         assert_eq!(clean("  BUREAU\0\0 ").as_deref(), Some("BUREAU"));
         assert_eq!(clean("a\u{1b}[31mb\n").as_deref(), Some("a[31mb"));
+        // Recette : U+202E (« RLO ») et les autres caractères bidirectionnels passaient.
+        assert_eq!(
+            clean("facture\u{202E}fdp.exe\u{2066}\u{200F}\u{FEFF}").as_deref(),
+            Some("facturefdp.exe")
+        );
+        assert_eq!(clean("\u{202E}\u{200B}"), None);
         assert_eq!(clean(" . "), None);
         assert_eq!(clean(&"x".repeat(500)).map(|name| name.len()), Some(128));
     }

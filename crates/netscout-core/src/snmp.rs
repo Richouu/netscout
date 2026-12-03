@@ -315,12 +315,9 @@ fn column(table: &[u32], column: u32) -> Vec<u32> {
     arcs
 }
 
+/// Texte d'un agent : nettoyé et borné comme un nom reçu du réseau.
 fn text(bytes: &[u8]) -> String {
-    let text: String = String::from_utf8_lossy(bytes)
-        .chars()
-        .filter(|c| !c.is_control())
-        .collect();
-    text.trim().to_owned()
+    crate::names::clean(&String::from_utf8_lossy(bytes)).unwrap_or_default()
 }
 
 /// Assemble les lignes de la table des consommables, par index.
@@ -468,6 +465,16 @@ pub async fn read(ip: Ipv4Addr, community: &str) -> Result<PrinterReport, String
 mod tests {
     use super::*;
     use crate::services::Service;
+
+    /// Recette : U+202E passait, et un nom de consommable de 3000 caractères restait entier.
+    #[test]
+    fn agent_text_is_cleaned_and_bounded() {
+        let long = format!("Toner\u{202E}noir\u{1b}[2J{}", "x".repeat(3000));
+        let cleaned = text(long.as_bytes());
+        assert!(cleaned.starts_with("Tonernoir[2Jxxx"), "{cleaned}");
+        assert!(cleaned.chars().count() <= 128);
+        assert!(!cleaned.chars().any(crate::names::is_unsafe));
+    }
 
     #[test]
     fn encodes_a_get_next_like_net_snmp() {

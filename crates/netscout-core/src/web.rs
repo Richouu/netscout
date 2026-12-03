@@ -277,8 +277,13 @@ fn clean(raw: &str) -> String {
         }
     }
     text.push_str(rest);
+    // Après le décodage : « &#27; » donne un ESC, à retirer comme les autres.
     let words: Vec<&str> = text.split_whitespace().collect();
-    let joined = words.join(" ");
+    let joined: String = words
+        .join(" ")
+        .chars()
+        .filter(|&c| !crate::names::is_unsafe(c))
+        .collect();
     if joined.chars().count() <= MAX_TITLE {
         return joined;
     }
@@ -301,6 +306,16 @@ mod tests {
             html_title("<title>Imprimante &€€€€ bureau</title>").as_deref(),
             Some("Imprimante &€€€€ bureau")
         );
+    }
+
+    /// Recette : un titre gardait ses séquences de terminal, que la CLI écrivait telles quelles.
+    #[test]
+    fn titles_lose_control_and_bidirectional_characters() {
+        let title =
+            html_title("<title>Box\u{1b}]0;pwn\u{7} &#27;[2J\u{202E}Fibre\u{2067}&#x202e;</title>")
+                .unwrap();
+        assert_eq!(title, "Box]0;pwn [2JFibre");
+        assert!(!title.chars().any(crate::names::is_unsafe));
     }
 
     fn reply(head: &str, body: &str) -> Vec<u8> {
