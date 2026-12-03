@@ -225,9 +225,9 @@ fn sweep(request: &Request) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Diffuse le DHCPDISCOVER (deux fois, à une seconde d'écart, contre une perte) et publie
-/// chaque réponse : `{"dhcp":"<message en hexadécimal>"}`. Aucun bail n'est pris : l'helper
-/// n'envoie jamais de DHCPREQUEST.
+/// Diffuse le DHCPDISCOVER une seule fois et publie chaque réponse :
+/// `{"dhcp":"<message en hexadécimal>"}`. Aucun bail n'est pris : l'helper n'envoie jamais de
+/// DHCPREQUEST.
 fn dhcp_discover(request: &DhcpRequest) -> Result<(), Failure> {
     let interface = sys::interface(&request.interface)?;
     let socket = ArpSocket::open(Some(interface.index), frame::ETH_P_IP).map_err(|error| {
@@ -240,21 +240,49 @@ fn dhcp_discover(request: &DhcpRequest) -> Result<(), Failure> {
     sys::drop_privileges().map_err(|error| format!("abandon des privilèges : {error}"))?;
     let xid = dhcp::check_request(&request.message, interface.mac)?;
     let frame = dhcp::request_frame(interface.mac, &request.message);
-    let mut out = io::stdout().lock();
+    exchange_dhcp(
+        &socket,
+        &frame,
+        xid,
+        request.timeout,
+        &mut io::stdout().lock(),
+    )
+}
+
+/// Trames envoyées et reçues : la socket brute, ou une fausse dans les tests.
+trait FrameIo {
+    fn send(&self, frame: &[u8]) -> io::Result<()>;
+    fn receive(&self, buffer: &mut [u8]) -> io::Result<Option<usize>>;
+    fn wait(&self, timeout: Duration) -> io::Result<()>;
+}
+
+impl FrameIo for ArpSocket {
+    fn send(&self, frame: &[u8]) -> io::Result<()> {
+        ArpSocket::send(self, frame)
+    }
+
+    fn receive(&self, buffer: &mut [u8]) -> io::Result<Option<usize>> {
+        ArpSocket::receive(self, buffer)
+    }
+
+    fn wait(&self, timeout: Duration) -> io::Result<()> {
+        ArpSocket::wait(self, timeout)
+    }
+}
+
+fn exchange_dhcp(
+    socket: &impl FrameIo,
+    frame: &[u8],
+    xid: u32,
+    timeout: Duration,
+    out: &mut impl Write,
+) -> Result<(), Failure> {
     let mut buffer = [0u8; 2048];
-    let started = Instant::now();
-    let deadline = started + request.timeout;
-    let mut resend = Some(started + Duration::from_secs(1));
+    let deadline = Instant::now() + timeout;
     socket
-        .send(&frame)
+        .send(frame)
         .map_err(|error| format!("envoi DHCP : {error}"))?;
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
-        if resend.is_some_and(|at| Instant::now() >= at) {
-            resend = None;
-            socket
-                .send(&frame)
-                .map_err(|error| format!("envoi DHCP : {error}"))?;
-        }
         socket
             .wait(left.min(Duration::from_millis(200)))
             .map_err(|error| format!("attente DHCP : {error}"))?;
@@ -326,7 +354,40 @@ fn drain(
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+
+    /// Fausse socket : compte les envois, ne reçoit rien.
+    struct Counting(Cell<usize>);
+
+    impl FrameIo for Counting {
+        fn send(&self, _frame: &[u8]) -> io::Result<()> {
+            self.0.set(self.0.get() + 1);
+            Ok(())
+        }
+
+        fn receive(&self, _buffer: &mut [u8]) -> io::Result<Option<usize>> {
+            Ok(None)
+        }
+
+        fn wait(&self, timeout: Duration) -> io::Result<()> {
+            std::thread::sleep(timeout.min(Duration::from_millis(20)));
+            Ok(())
+        }
+    }
+
+    /// Recette : le DISCOVER partait deux fois, alors que la fenêtre, la CLI et --help annoncent
+    /// un seul message.
+    #[test]
+    fn dhcp_discover_is_sent_once() {
+        let socket = Counting(Cell::new(0));
+        let mut out = Vec::new();
+        let result = exchange_dhcp(&socket, &[0; 300], 7, Duration::from_millis(1300), &mut out);
+        assert!(result.is_ok());
+        assert_eq!(socket.0.get(), 1);
+        assert!(out.is_empty());
+    }
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| (*arg).to_owned()).collect()

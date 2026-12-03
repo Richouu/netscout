@@ -1,9 +1,8 @@
 //! Recherche des serveurs DHCP du réseau (R2) : un second serveur (box ou routeur branché par
 //! erreur) distribue des adresses fausses et provoque des pannes « aléatoires ».
 //!
-//! Ce qui est envoyé : un seul message DHCPDISCOVER, diffusé deux fois à une seconde d'écart,
-//! au nom de la carte réseau de cet ordinateur (sa MAC), qui demande « quels serveurs sont
-//! là ? ». Chaque serveur répond par une offre (DHCPOFFER), qu'on lit pendant 3 secondes.
+//! Ce qui est envoyé : un seul message DHCPDISCOVER, diffusé une fois, au nom de la carte réseau
+//! de cet ordinateur (sa MAC), qui demande « quels serveurs sont là ? ». Chaque serveur répond par une offre (DHCPOFFER), qu'on lit pendant 3 secondes.
 //! NetScout n'envoie jamais de DHCPREQUEST : aucune offre n'est acceptée, aucun bail n'est pris,
 //! et l'adresse de cet ordinateur ne change pas. Un serveur garde au plus l'adresse offerte
 //! réservée quelques secondes, comme pour tout appareil qui hésite.
@@ -171,7 +170,7 @@ pub fn parse_offer(message: &[u8], xid: u32) -> Option<DhcpServer> {
     })
 }
 
-/// Ajoute un serveur s'il n'a pas déjà répondu (le DISCOVER part deux fois).
+/// Ajoute un serveur s'il n'a pas déjà répondu (un serveur peut envoyer deux offres).
 fn add(servers: &mut Vec<DhcpServer>, found: DhcpServer) {
     if !servers.iter().any(|known| known.server == found.server) {
         servers.push(found);
@@ -288,7 +287,6 @@ mod sys {
 mod sys {
     use std::net::{Ipv4Addr, SocketAddrV4};
     use std::path::Path;
-    use std::time::Duration;
 
     use super::LISTEN;
     use crate::iface::NetInterface;
@@ -325,31 +323,33 @@ mod sys {
         let socket = tokio::net::UdpSocket::from_std(socket.into())
             .map_err(|error| format!("socket UDP : {error}"))?;
         let target = SocketAddrV4::new(Ipv4Addr::BROADCAST, 67);
-        socket
-            .send_to(message, target)
-            .await
-            .map_err(|error| format!("envoi DHCP : {error}"))?;
-        let mut replies = Vec::new();
-        let mut buffer = [0u8; 1500];
-        let deadline = tokio::time::Instant::now() + LISTEN;
-        let mut resent = false;
-        loop {
-            let now = tokio::time::Instant::now();
-            if now >= deadline {
-                break;
-            }
-            if !resent && now + Duration::from_secs(2) >= deadline {
-                resent = true;
-                let _ = socket.send_to(message, target).await;
-            }
-            let received =
-                tokio::time::timeout(Duration::from_millis(250), socket.recv(&mut buffer)).await;
-            if let Ok(Ok(len)) = received {
-                replies.push(buffer[..len].to_vec());
-            }
-        }
-        Ok(replies)
+        super::send_and_listen(&socket, message, target, LISTEN).await
     }
+}
+
+/// Envoie le message une fois, puis garde les datagrammes reçus pendant `listen`.
+#[cfg_attr(not(windows), allow(dead_code))]
+async fn send_and_listen(
+    socket: &tokio::net::UdpSocket,
+    message: &[u8],
+    target: std::net::SocketAddrV4,
+    listen: Duration,
+) -> Result<Vec<Vec<u8>>, String> {
+    socket
+        .send_to(message, target)
+        .await
+        .map_err(|error| format!("envoi DHCP : {error}"))?;
+    let mut replies = Vec::new();
+    let mut buffer = [0u8; 1500];
+    let deadline = tokio::time::Instant::now() + listen;
+    while tokio::time::Instant::now() < deadline {
+        let received =
+            tokio::time::timeout(Duration::from_millis(250), socket.recv(&mut buffer)).await;
+        if let Ok(Ok(len)) = received {
+            replies.push(buffer[..len].to_vec());
+        }
+    }
+    Ok(replies)
 }
 
 #[cfg(test)]
@@ -357,6 +357,34 @@ mod tests {
     use super::*;
 
     const MAC: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 1]);
+
+    /// Recette : le DISCOVER partait deux fois (envoi de Windows), alors que la fenêtre, la CLI et
+    /// --help annoncent un seul message.
+    #[tokio::test]
+    async fn discover_is_sent_once() {
+        let local = |socket: &std::net::UdpSocket| match socket.local_addr() {
+            Ok(std::net::SocketAddr::V4(address)) => address,
+            other => panic!("{other:?}"),
+        };
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let client = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let replies = send_and_listen(
+            &client,
+            &discover(7, MAC),
+            local(&server),
+            Duration::from_millis(600),
+        )
+        .await
+        .unwrap();
+        assert!(replies.is_empty());
+        let mut buffer = [0u8; 1500];
+        let mut received = 0;
+        while server.recv(&mut buffer).is_ok() {
+            received += 1;
+        }
+        assert_eq!(received, 1);
+    }
 
     fn offer(xid: u32, server: [u8; 4], kind: u8) -> Vec<u8> {
         let mut message = vec![0u8; BOOTP_LEN];
