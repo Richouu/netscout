@@ -5,7 +5,7 @@ puis une ligne « - » par changement.
 
 ## 0.6.1 — 3 décembre 2026
 
-- Scan plus rapide sur le réseau local avec le mode ARP (Linux) : quand le balayage ARP ne laisse pas de doute, une adresse restée muette est déclarée vide sans attendre le ping et le TCP. Il fait au moins trois passages et mesure combien de requêtes se perdent ; sur un lien qui en perd, il ajoute des passages, jusqu'à huit. S'il doute encore, le ping et le TCP décident comme avant, sans perdre d'appareil. Sur un réseau de test, un /24 passe de 7 à 3 s et un /22 de 28 à 6 s, avec les mêmes appareils trouvés. Derrière un routeur, sans le mode ARP ou sous Windows, rien ne change.
+- Scan plus rapide sur le réseau local avec le mode ARP (Linux) : quand le balayage ARP ne laisse pas de doute, une adresse restée muette est déclarée vide sans attendre le ping et le TCP. Il fait au moins trois passages et mesure combien de requêtes se perdent ; sur un lien qui en perd, il ajoute des passages, jusqu'à huit. S'il doute encore, le ping et le TCP décident comme avant : le gain ne s'applique que sur un réseau sans perte, et le scan ne perd pas plus d'appareils que la 0.6.0. Sur un réseau de test, un /24 passe de 7 à 3 s et un /22 de 28 à 6 s, avec les mêmes appareils trouvés. Derrière un routeur, sans le mode ARP ou sous Windows, rien ne change.
 - Surveillance du réseau : la fenêtre est allégée. Il reste une ligne courte sous chaque réglage, et l'explication complète s'ouvre avec le bouton « ? » à côté de son titre.
 
 ## 0.6.0 — 2 décembre 2026
