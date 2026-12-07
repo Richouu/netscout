@@ -3,8 +3,8 @@
 # makepkg.conf réglé sur `-C target-cpu=native` (CachyOS) produit un binaire qui plante (SIGILL)
 # sur un autre processeur.
 pkgname=netscout
-pkgver=0.6.1
-pkgrel=2
+pkgver=0.7.0
+pkgrel=1
 pkgdesc="Scanner réseau graphique pour Linux, équivalent d'Advanced IP Scanner"
 arch=('x86_64' 'aarch64')
 license=('GPL-3.0-or-later' 'OFL-1.1')

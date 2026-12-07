@@ -2,7 +2,7 @@
 
 Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP Scanner. Il trouve les appareils d'un réseau local avec leur nom, leur adresse MAC, leur fabricant, leur système et leurs services ouverts, sans droits administrateur.
 
-Version actuelle : **0.6.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
+Version actuelle : **0.7.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
 
 ## Fonctions
 
@@ -12,12 +12,12 @@ Version actuelle : **0.6.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la pol
 - NAS Synology, Ugreen et QNAP reconnus, avec lien vers leur interface (DSM, UGOS, QTS).
 - Favoris, historique avec comparaison entre deux scans, exports (CSV, JSON, HTML, import d'une liste d'adresses), réglages, zoom (Ctrl +, Ctrl -, Ctrl 0).
 - Mode ARP optionnel sous Linux, par un petit programme privilégié séparé.
-- Surveillance du réseau : journal des arrivées, départs et changements d'IP, notifications du bureau, et en option une tâche de fond qui continue NetScout fermé.
+- Surveillance du réseau : journal des arrivées, départs et changements d'IP, notifications du bureau, et en option une tâche de fond qui continue NetScout fermé. Un appareil qui ne répond plus depuis 10 s (réglable) passe « Hors-ligne », en rouge ; une pastille dit si la surveillance tourne.
 - Appareils instables : la surveillance signale un appareil qui fait des micro-coupures (3 en 10 minutes par défaut).
 - Diagnostic d'un appareil (clic droit, panneau de détails ou Outils) : une sonde toutes les 0,5 à 10 s, graphique de latence et de pertes, liste des coupures, disponibilité, export CSV.
 - Fiche du réseau (passerelle, DNS, serveur DHCP, débit du lien, Wi-Fi ; IP publique en option), recherche des serveurs DHCP sans prendre de bail, alerte de conflit d'adresses, adresses libres de la plage.
 - Titre de la page web des appareils, scan de ports d'un appareil, encre et compteur des imprimantes par SNMP (lecture seule).
-- Carnet des réseaux des clients, reconnus par la MAC de leur passerelle, et rapport PDF au nom du client avec les nouveautés depuis la dernière visite (police standard du PDF : les idéogrammes et les emoji y deviennent « ? »).
+- Carnet des réseaux des clients, reconnus par la MAC de leur passerelle, et rapport de réseau (PDF, HTML ou CSV) au nom du client : résumé, fiche du réseau et second serveur DHCP, nouveautés depuis la dernière visite, bilan de la surveillance (chronologie, appareils instables, hors-ligne), conflits et adresses libres (police standard du PDF : les idéogrammes et les emoji y deviennent « ? »).
 - Partages du réseau : inventaire des partages disque des serveurs et NAS, « Analyser avec ScanDisk » (`\\serveur\partage` sous Windows ; sous Linux, le montage existant, sinon `gio mount`).
 - Test de débit entre deux PC du réseau local, dans les deux sens, à la demande et protégé par un code à 6 chiffres.
 
@@ -29,7 +29,7 @@ Le paquet se construit depuis l'archive des sources, qu'il faut d'abord fabrique
 
 ```bash
 sh packaging/source-tarball.sh
-cp dist/netscout-0.6.1.tar.gz packaging/arch/
+cp dist/netscout-0.7.0.tar.gz packaging/arch/
 cd packaging/arch && makepkg -si
 ```
 
@@ -37,13 +37,13 @@ Le script `netscout.install` du paquet accorde `cap_net_raw` à `netscout-arp-he
 
 ### Fedora
 
-Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.6.1-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
+Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.7.0-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
 
 ### Windows 10 et 11 (64 bits)
 
 Les livrables viennent de `sh packaging/windows/build-windows.sh` (voir plus bas) :
 
-- **Installateur** `netscout-0.6.1-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`. Installé avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation ; sinon Windows pose la question à la première attente d'un test de débit.
+- **Installateur** `netscout-0.7.0-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`. Installé avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation ; sinon Windows pose la question à la première attente d'un test de débit.
 - **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
 - NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
 
@@ -77,11 +77,13 @@ Avec le mode ARP, le scan va plus vite sur le réseau local : le balayage fait a
 
 **Surveillance** (Scan › Surveillance du réseau…) : réglages dans la section `[watch]` de `settings.toml` ; journal `journal.jsonl` (5000 événements au plus), appareils déjà vus `known.json` et verrou `watch.lock` dans le sous-dossier `watch/` du dossier de données. Le verrou garantit qu'une seule surveillance tourne à la fois : fenêtre, commande ou tâche de fond. La tâche de fond est un service de l'utilisateur sous Linux (`~/.config/systemd/user/netscout-watch.service`) et la valeur « NetScout surveillance » de `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sous Windows ; la décocher dans la fenêtre, ou `netscout-cli watch --background off`, l'arrête et la retire.
 
-**Appareils instables** : entre deux passages, une sonde de suivi envoie toutes les 10 s un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas. Cela fait environ 2 paquets par seconde pour 20 appareils qui répondent au ping, et une requête ARP de plus par sonde pour chaque appareil qui l'ignore. Cet ordinateur n'est pas sondé. La fenêtre (bouton « ? » des appareils instables) et `netscout-cli watch` affichent le chiffre réel. Réglages dans `[watch]` : `instability` (`true` par défaut ; `false` coupe aussi la sonde de suivi), `followup_secs` (5 à 60), `unstable_outages` (2 à 20) et `unstable_window_mins` (5 à 60). Sans le mode ARP, la table des voisins remplace la requête ARP : une coupure de moins de 30 s environ peut alors passer inaperçue. Les critères, tels qu'ils s'affichent dans la fenêtre avec le bouton « ? » :
+**Délai avant « hors ligne »** : `grace_secs` dans `[watch]`, 10 s par défaut, de 10 s à 24 h. Le départ n'est déclaré qu'après deux sondes de suivi sans réponse : le délai n'est jamais plus court que deux sondes (ni que deux passages sans la sonde de suivi). Un départ suivi d'un retour en moins de 2 minutes compte comme une micro-coupure. Pendant 60 s après un départ, seule une réponse au ping ou à l'ARP le dit revenu : la table des voisins du système garde l'appareil « confirmé » une trentaine de secondes. Les réglages d'avant la 0.7.0 (`version` absente) passent de 5 min à 10 s si c'était l'ancien défaut.
 
-> Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, sans être déclaré parti.
+**Appareils instables** : entre deux passages, une sonde de suivi envoie toutes les 5 s un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas. Cela fait environ 2 paquets par seconde pour 20 appareils qui répondent au ping, et une requête ARP de plus par sonde pour chaque appareil qui l'ignore. Cet ordinateur n'est pas sondé. La fenêtre (bouton « ? » des appareils instables) et `netscout-cli watch` affichent le chiffre réel. Réglages dans `[watch]` : `instability` (`true` par défaut ; `false` coupe aussi la sonde de suivi), `followup_secs` (5 à 60), `unstable_outages` (2 à 20) et `unstable_window_mins` (5 à 60). Sans le mode ARP, la table des voisins remplace la requête ARP : une coupure de moins de 30 s environ peut alors passer inaperçue. Les critères, tels qu'ils s'affichent dans la fenêtre avec le bouton « ? » :
+
+> Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, qu'il ait été déclaré hors ligne entre-temps ou non.
 >
-> Un téléphone en veille reste muet plusieurs minutes d'affilée : ce n'est pas une micro-coupure, c'est une absence ordinaire (délai de grâce, puis départ).
+> Un silence de plus de 2 minutes n'est pas une micro-coupure, c'est une absence ordinaire (hors ligne, puis retour).
 >
 > Une perte isolée de ping ne compte pas si l'appareil répond toujours à l'ARP : en économie d'énergie Wi-Fi, beaucoup de téléphones ignorent des pings mais répondent à l'ARP.
 >
@@ -96,7 +98,7 @@ netscout-cli                              # réseau de l'interface active
 netscout-cli 192.168.1.0/24 --json
 netscout-cli --interfaces
 netscout-cli watch                        # surveillance : arrivées, départs, changements d'IP
-netscout-cli watch --mode discret --grace 10m
+netscout-cli watch --mode discret --grace 5m
 netscout-cli watch --journal
 netscout-cli watch --background on        # continuer fenêtre fermée (off pour retirer)
 netscout-cli watch --unstable 4 --unstable-window 15m --followup 20s
@@ -104,7 +106,8 @@ netscout-cli monitor 192.168.1.20         # diagnostic d'un appareil, jusqu'à C
 netscout-cli monitor 192.168.1.20 --interval 500ms --duration 10m --csv sondes.csv
 netscout-cli --network --public-ip           # fiche du réseau, avec l'IP publique
 netscout-cli --dhcp                          # serveurs DHCP du réseau, sans prendre de bail
-netscout-cli 192.168.1.0/24 --free --pdf rapport.pdf
+netscout-cli 192.168.1.0/24 --free --report rapport.pdf   # ou .html, .csv
+netscout-cli watch --report rapport.html     # bilan de la surveillance en cours ou de la dernière
 netscout-cli ports 192.168.1.20 --ports 3389,8080-8090   # réseau local ; sinon --outside-lan
 netscout-cli printer 192.168.1.30 --community public
 netscout-cli shares 192.168.1.10 192.168.1.11 --json

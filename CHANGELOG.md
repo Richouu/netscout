@@ -3,6 +3,16 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement.
 
+## 0.7.0 — 7 décembre 2026
+
+- Surveillance : le délai avant « hors ligne » se règle en secondes, 10 s par défaut (de 10 s à 24 h). La sonde de suivi passe toutes les 5 s et décide du départ après deux sondes sans réponse. À la première ouverture de la 0.7.0, l'ancien défaut de 5 minutes devient 10 s ; une valeur que vous aviez choisie est gardée. Un départ suivi d'un retour en moins de 2 minutes compte comme une micro-coupure.
+- « Hors-ligne » en rouge pour un appareil connu qui ne répond plus (départ pendant la surveillance, favori absent) : dans la liste, même avec « En ligne seulement », dans la fiche, le journal, les notifications, les exports et la ligne de commande. Une adresse sans appareil s'affiche « Libre », en gris.
+- Rapport de réseau (Fichier › Rapport de réseau…, bouton « Rapport… » de la surveillance, `netscout-cli --report` et `netscout-cli watch --report`) en PDF, HTML ou CSV : résumé en mots simples, fiche du réseau et second serveur DHCP, nouveautés, chronologie des connexions et déconnexions, appareils instables (coupures, temps hors ligne, pertes et temps de réponse) avec le critère, conflits d'adresses, appareils en ligne et adresses libres. Il lit le journal : il marche aussi pendant une surveillance en tâche de fond. Il remplace le rapport PDF du client.
+- L'alerte « appareil instable » donne les pertes et le temps de réponse relevés par la sonde de suivi.
+- Une pastille « Surveillance active » (ou « tâche de fond ») ou « Surveillance arrêtée » est toujours visible dans la fenêtre, et le titre de la fenêtre l'indique. Un clic ouvre la surveillance.
+- Réglages : la barre de progression bleue peut aller en bas de la fenêtre, au-dessus de la barre d'état (en haut par défaut).
+- Correctif : fermer NetScout pendant une surveillance ne provoque plus d'erreur.
+
 ## 0.6.1 — 3 décembre 2026
 
 - Scan plus rapide sur le réseau local avec le mode ARP (Linux) : quand le balayage ARP ne laisse pas de doute, une adresse restée muette est déclarée vide sans attendre le ping et le TCP. Il fait au moins trois passages et mesure combien de requêtes se perdent ; sur un lien qui en perd, il ajoute des passages, jusqu'à huit. S'il doute encore, le ping et le TCP décident comme avant : le gain ne s'applique que sur un réseau sans perte, et le scan ne perd pas plus d'appareils que la 0.6.0. Sur un réseau de test, un /24 passe de 7 à 3 s et un /22 de 28 à 6 s, avec les mêmes appareils trouvés. Derrière un routeur, sans le mode ARP ou sous Windows, rien ne change.

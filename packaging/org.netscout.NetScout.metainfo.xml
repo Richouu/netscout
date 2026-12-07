@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.7.0" date="2026-12-07">
+      <description>
+        <p>Watch: the delay before "offline" is set in seconds, 10 s by default. A known device that stops answering is shown "Offline" in red, an empty address "Free" in grey. Full network report in PDF, HTML or CSV, also during a background watch. The main window shows whether the watch is running; the blue progress bar can move to the bottom.</p>
+        <p xml:lang="fr">Surveillance : le délai avant « hors ligne » se règle en secondes, 10 s par défaut. Un appareil connu qui ne répond plus s'affiche « Hors-ligne » en rouge, une adresse vide « Libre » en gris. Rapport de réseau complet en PDF, HTML ou CSV, même pendant une surveillance en tâche de fond. La fenêtre indique si la surveillance tourne ; la barre de progression bleue peut aller en bas.</p>
+      </description>
+    </release>
     <release version="0.6.1" date="2026-12-03">
       <description>
         <p>Faster scan of the local network with ARP mode: when the ARP sweep leaves no doubt (three to eight passes, depending on the measured loss), a silent address is marked empty without waiting for ping and TCP. Lighter network watch window: one short line per setting, full explanation behind a "?" button.</p>

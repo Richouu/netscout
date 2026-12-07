@@ -3,7 +3,7 @@
 # Les crates sont embarquées (archive vendor) : la construction se fait hors ligne.
 
 Name:           netscout
-Version:        0.6.1
+Version:        0.7.0
 Release:        1%{?dist}
 Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
 Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
@@ -105,6 +105,12 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
+* Mon Dec 07 2026 NetScout <netscout@localhost> - 0.7.0-1
+- Délai avant « hors ligne » en secondes, 10 s par défaut
+- « Hors-ligne » en rouge, adresses libres en gris
+- Rapport de réseau PDF, HTML et CSV
+- Pastille de surveillance active, barre de progression en haut ou en bas
+
 * Thu Dec 03 2026 NetScout <netscout@localhost> - 0.6.1-1
 - Scan plus rapide sur le réseau local grâce à l'ARP
 - Fenêtre de surveillance allégée, explications derrière « ? »
