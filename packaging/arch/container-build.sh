@@ -1,0 +1,20 @@
+#!/bin/sh
+# Exécuté dans un conteneur archlinux par build-in-container.sh : construit le paquet en
+# utilisateur non root avec le makepkg.conf d'Arch (x86-64 générique), le copie dans /out,
+# l'installe, puis vérifie avec check-portable.sh qu'il tourne sur un x86-64 de base.
+set -eu
+version=$1
+pacman -Syu --noconfirm --needed base-devel rust qemu-user binutils >/dev/null
+# Bibliothèques liées à la construction : celles du `depends` du PKGBUILD.
+depends=$(bash -c '. /src/packaging/arch/PKGBUILD; echo "${depends[@]}"')
+pacman -S --noconfirm --needed $depends >/dev/null
+grep -q 'native' /etc/makepkg.conf /etc/makepkg.conf.d/*.conf 2>/dev/null && { echo "makepkg.conf du conteneur réglé sur native"; exit 1; }
+useradd -m builder
+mkdir /home/builder/b
+cp /src/packaging/arch/PKGBUILD /src/packaging/arch/netscout.install "/src/dist/netscout-$version.tar.gz" /home/builder/b/
+chown -R builder /home/builder/b
+su builder -c 'cd ~/b && makepkg --noconfirm > makepkg.log 2>&1 || { tail -60 makepkg.log; exit 1; }'
+pkg=$(ls /home/builder/b/netscout-[0-9]*-x86_64.pkg.tar.zst)
+cp "$pkg" /out/
+pacman -U --noconfirm "$pkg" >/dev/null
+sh /src/packaging/arch/check-portable.sh "$pkg"
