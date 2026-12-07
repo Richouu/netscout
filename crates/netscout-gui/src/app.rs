@@ -141,6 +141,7 @@ impl App {
         let seen_changed = help::announce(&window, &mut settings, existing_user);
         window.set_online_only(settings.online_only);
         window.set_columns(library::column_visibility(&settings.hidden_columns));
+        window.set_progress_at_bottom(settings.progress_at_bottom);
         if let Some(range) = &settings.last_range {
             window.set_range_text(range.as_str().into());
         }

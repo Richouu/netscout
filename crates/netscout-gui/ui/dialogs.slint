@@ -353,6 +353,17 @@ export component SettingsDialog inherits Overlay {
                     }
                 }
             }
+
+            Text {
+                color: Palette.foreground;
+                font-weight: 600;
+                text: @tr("Barre de progression bleue");
+            }
+
+            CheckBox {
+                text: @tr("En bas de la fenêtre, au-dessus de la barre d'état");
+                checked <=> root.form.progress-at-bottom;
+            }
         }
     }
 

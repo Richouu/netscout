@@ -68,6 +68,9 @@ pub struct Settings {
     pub recent_ranges: Vec<String>,
     /// Zoom de l'interface en pourcentage (voir `ZOOM_STEPS`).
     pub zoom_percent: u16,
+    /// Barre de progression bleue en bas de la fenêtre, au-dessus de la barre d'état, plutôt
+    /// que sous l'en-tête.
+    pub progress_at_bottom: bool,
     /// Dernière version dont l'utilisateur a vu les nouveautés.
     pub seen_version: Option<String>,
     /// Surveillance des arrivées et départs.
@@ -95,6 +98,7 @@ impl Default for Settings {
             last_range: None,
             recent_ranges: Vec::new(),
             zoom_percent: 100,
+            progress_at_bottom: false,
             seen_version: None,
             watch: WatchSettings::default(),
         }
@@ -311,6 +315,22 @@ mod tests {
         assert_eq!(settings.timeout_ms, 300);
         assert_eq!(settings.concurrency, scanner::DEFAULT_CONCURRENCY);
         assert_eq!(settings.watch, WatchSettings::default());
+        assert!(
+            !settings.progress_at_bottom,
+            "barre de progression en haut par défaut"
+        );
+    }
+
+    #[test]
+    fn progress_bar_position_is_kept() {
+        let dir = TempDir::new("progress");
+        let path = dir.0.join("settings.toml");
+        let settings = Settings {
+            progress_at_bottom: true,
+            ..Settings::default()
+        };
+        settings.save(&path).unwrap();
+        assert!(Settings::load(&path).unwrap().progress_at_bottom);
     }
 
     #[test]

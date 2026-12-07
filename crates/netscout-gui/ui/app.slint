@@ -41,6 +41,26 @@ component Banner inherits Rectangle {
     }
 }
 
+/// Fine barre de progression bleue du scan, sous l'en-tête ou au-dessus de la barre d'état.
+component ProgressLine inherits Rectangle {
+    in property <float> progress;
+    in property <bool> stopping;
+
+    height: 3px;
+    background: Theme.border;
+
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.progress, 0, 1);
+        background: Theme.accent;
+        animate width { duration: 150ms; }
+    }
+
+    if root.stopping: ProgressIndicator {
+        indeterminate: true;
+    }
+}
+
 /// Pastille de la surveillance, toujours visible : active (vert) ou arrêtée (gris). Un clic
 /// ouvre la surveillance.
 component WatchBadge inherits Rectangle {
@@ -177,6 +197,8 @@ export component AppWindow inherits Window {
     /// Explication ouverte dans la surveillance (bouton « ? ») ; -1 aucune.
     in-out property <int> watch-help: -1;
     in property <WatchStatus> watch-status: WatchStatus.stopped;
+    /// Barre de progression en bas de la fenêtre plutôt que sous l'en-tête (Réglages).
+    in property <bool> progress-at-bottom: false;
     in property <int> watch-present;
     in property <[WatchEntry]> watch-entries;
     in property <string> watch-error;
@@ -666,21 +688,16 @@ export component AppWindow inherits Window {
             }
         }
 
-        // Fine barre de progression, à la jonction de l'en-tête.
-        Rectangle {
-            height: 3px;
+        // Fine barre de progression, à la jonction de l'en-tête (sinon en bas, Réglages).
+        if !root.progress-at-bottom: ProgressLine {
+            progress: root.progress;
+            stopping: root.phase == Phase.stopping;
+        }
+
+        // Sans la barre de progression en haut, un trait sépare l'en-tête du reste.
+        if root.progress-at-bottom: Rectangle {
+            height: 1px;
             background: Theme.border;
-
-            Rectangle {
-                x: 0;
-                width: parent.width * clamp(root.progress, 0, 1);
-                background: Theme.accent;
-                animate width { duration: 150ms; }
-            }
-
-            if root.phase == Phase.stopping: ProgressIndicator {
-                indeterminate: true;
-            }
         }
 
         if root.network-line != "": HorizontalLayout {
@@ -973,6 +990,11 @@ export component AppWindow inherits Window {
                     root.save-favorite();
                 }
             }
+        }
+
+        if root.progress-at-bottom: ProgressLine {
+            progress: root.progress;
+            stopping: root.phase == Phase.stopping;
         }
 
         // Barre d'état : résumé du scan à gauche, zoom à droite.

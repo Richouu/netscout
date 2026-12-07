@@ -546,6 +546,7 @@ pub fn save_settings(window: &AppWindow, state: &mut UiState) {
             }
             state.settings = settings;
             window.set_columns(column_visibility(&state.settings.hidden_columns));
+            window.set_progress_at_bottom(state.settings.progress_at_bottom);
             save_settings_file(window, state);
             window.set_settings_open(false);
         }
@@ -594,6 +595,7 @@ fn settings_form(settings: &Settings) -> SettingsForm {
             .unwrap_or_default()
             .into(),
         columns: column_visibility(&settings.hidden_columns),
+        progress_at_bottom: settings.progress_at_bottom,
     }
 }
 
@@ -634,6 +636,7 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
         wol_port: number(&form.wol_port, "Port Wake-on-LAN")?,
         wol_broadcast: settings::parse_broadcast(&form.wol_broadcast).map_err(|e| e.to_string())?,
         hidden_columns: hidden,
+        progress_at_bottom: form.progress_at_bottom,
         ..current.clone()
     };
     settings.validate().map_err(|error| error.to_string())?;
@@ -729,6 +732,15 @@ mod tests {
         let form = settings_form(&settings);
         assert!(!form.columns.mac);
         assert_eq!(read_form(&form, &settings), Ok(settings));
+    }
+
+    #[test]
+    fn progress_bar_position_is_read_from_the_form() {
+        let settings = Settings::default();
+        let mut form = settings_form(&settings);
+        assert!(!form.progress_at_bottom, "en haut par défaut");
+        form.progress_at_bottom = true;
+        assert!(read_form(&form, &settings).unwrap().progress_at_bottom);
     }
 
     #[test]
