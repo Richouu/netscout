@@ -100,6 +100,7 @@ pub fn export(window: &AppWindow, state: &UiState) {
                 note: annotation
                     .map(|a| a.note.clone())
                     .filter(|note| !note.is_empty()),
+                known: state.table.is_known(record.ip),
             }
         })
         .collect();
@@ -141,6 +142,7 @@ pub fn report(window: &AppWindow, state: &UiState) {
                 note: annotation
                     .map(|a| a.note.clone())
                     .filter(|note| !note.is_empty()),
+                known: state.table.is_known(record.ip),
             }
         })
         .collect();
@@ -702,6 +704,7 @@ mod tests {
                 record,
                 label: None,
                 note: None,
+                known: false,
             })
             .collect();
         let html = String::from_utf8(

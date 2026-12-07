@@ -390,6 +390,7 @@ mod tests {
                 record,
                 label: (record.ip.octets()[3] == 5).then_some("NAS du cabinet"),
                 note: (record.ip.octets()[3] == 5).then_some("sauvegarde chaque nuit"),
+                known: false,
             })
             .collect();
         let summary = ScanSummary {
@@ -447,6 +448,7 @@ mod tests {
                 record,
                 label: None,
                 note: None,
+                known: false,
             })
             .collect();
         let report = Report {

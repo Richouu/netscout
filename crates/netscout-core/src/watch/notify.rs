@@ -71,9 +71,9 @@ pub fn notices(events: &[Event], settings: &WatchSettings) -> Vec<Notice> {
                     device,
                     absent_secs,
                 } => (
-                    "Appareil déconnecté",
+                    "Appareil hors-ligne",
                     format!(
-                        "{}\nPlus vu depuis {}",
+                        "{}\nPlus de réponse depuis {}",
                         device.label(),
                         format_duration(std::time::Duration::from_secs(*absent_secs))
                     ),
@@ -375,8 +375,8 @@ mod tests {
                     sound: false,
                 },
                 Notice {
-                    title: "Appareil déconnecté".into(),
-                    body: "tv (192.168.1.3)\nPlus vu depuis 5 min".into(),
+                    title: "Appareil hors-ligne".into(),
+                    body: "tv (192.168.1.3)\nPlus de réponse depuis 5 min".into(),
                     sound: false,
                 },
             ]

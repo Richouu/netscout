@@ -153,6 +153,8 @@ pub struct ExportRow {
     pub record: HostRecord,
     pub label: Option<String>,
     pub note: Option<String>,
+    /// Appareil connu : hors ligne, il est « Hors-ligne » et non « Libre ».
+    pub known: bool,
 }
 
 /// Outil de diagnostic du panneau de détails.
@@ -607,6 +609,7 @@ pub fn spawn_export(handle: &Handle, rows: Vec<ExportRow>, title: String, ui: Ui
                 record: &row.record,
                 label: row.label.as_deref(),
                 note: row.note.as_deref(),
+                known: row.known,
             })
             .collect();
         let message = match export::export(&hosts, format, &title) {
@@ -679,6 +682,7 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
                 record: &row.record,
                 label: row.label.as_deref(),
                 note: row.note.as_deref(),
+                known: row.known,
             })
             .collect();
         let report = Report {

@@ -19,6 +19,26 @@ pub enum HostStatus {
     Offline,
 }
 
+/// Ce que dit la pastille d'état d'un hôte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    Online,
+    /// Un appareil connu (MAC relevée, favori, départ pendant la surveillance) qui ne répond plus.
+    Offline,
+    /// Une adresse où rien ne répond et où aucun appareil n'est connu.
+    Free,
+}
+
+impl Presence {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Online => "En ligne",
+            Self::Offline => "Hors-ligne",
+            Self::Free => "Libre",
+        }
+    }
+}
+
 /// Comment l'hôte a été détecté.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", rename_all = "snake_case")]
@@ -81,6 +101,16 @@ impl Default for HostRecord {
 }
 
 impl HostRecord {
+    /// État affiché : `known` dit que l'adresse représente un appareil connu (favori, départ
+    /// pendant la surveillance) ; une MAC relevée suffit aussi.
+    pub fn presence(&self, known: bool) -> Presence {
+        match self.status {
+            HostStatus::Online => Presence::Online,
+            HostStatus::Offline if known || self.mac.is_some() => Presence::Offline,
+            HostStatus::Offline => Presence::Free,
+        }
+    }
+
     /// Clé d'appareil pour comparer deux scans : la MAC si elle est connue, sinon l'IP.
     pub fn device_key(&self) -> DeviceKey {
         match self.mac {

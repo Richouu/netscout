@@ -1,4 +1,4 @@
-// Surveillance du réseau : modes, délai avant « déconnecté », appareils instables,
+// Surveillance du réseau : modes, délai avant « Hors-ligne », appareils instables,
 // notifications, tâche de fond et journal des arrivées et départs. Sous chaque réglage, une
 // ligne courte ; son explication complète s'ouvre avec le bouton « ? » à côté de son titre.
 
@@ -384,7 +384,7 @@ export component WatchDialog inherits Overlay {
                 }
 
                 delay-title := SettingTitle {
-                    text: @tr("Délai avant « déconnecté »");
+                    text: @tr("Délai avant « Hors-ligne »");
                     index: 1;
                     help <=> root.help;
                 }

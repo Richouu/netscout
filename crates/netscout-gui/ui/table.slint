@@ -64,16 +64,18 @@ component Cell inherits Text {
     overflow: elide;
 }
 
-/// Pastille d'état : « En ligne », « Hors ligne » ou « Nouveau ».
+/// Pastille d'état : « En ligne », « Nouveau », « Hors-ligne » (appareil connu, en rouge) ou
+/// « Libre » (adresse sans appareil, en gris).
 component StatusBadge inherits Rectangle {
     in property <bool> online;
     in property <bool> is-new;
+    in property <bool> known;
 
-    property <brush> ink: root.is-new ? Theme.accent : root.online ? Theme.online : Theme.offline;
+    property <brush> ink: root.is-new ? Theme.accent : root.online ? Theme.online : root.known ? Theme.danger : Theme.offline;
 
     height: 22px;
     border-radius: 11px;
-    background: root.is-new ? Theme.new-soft : root.online ? Theme.online-soft : Theme.offline-soft;
+    background: root.is-new ? Theme.new-soft : root.online ? Theme.online-soft : root.known ? Theme.danger-soft : Theme.offline-soft;
 
     HorizontalLayout {
         padding-left: 8px;
@@ -93,7 +95,7 @@ component StatusBadge inherits Rectangle {
             font-size: 12px;
             font-weight: 600;
             color: root.ink;
-            text: root.is-new ? @tr("Nouveau") : root.online ? @tr("En ligne") : @tr("Hors ligne");
+            text: root.is-new ? @tr("Nouveau") : root.online ? @tr("En ligne") : root.known ? @tr("Hors-ligne") : @tr("Libre");
         }
     }
 }
@@ -270,6 +272,7 @@ export component HostRowView inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 online: root.host.online;
                 is-new: root.host.is-new;
+                known: root.host.known;
             }
         }
 

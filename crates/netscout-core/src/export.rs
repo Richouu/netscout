@@ -8,7 +8,7 @@ use std::path::Path;
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::host::{Detection, HostRecord, HostStatus};
+use crate::host::{Detection, HostRecord, Presence};
 use crate::osdetect::OsGuess;
 use crate::services;
 
@@ -60,6 +60,16 @@ pub struct ExportHost<'a> {
     pub label: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<&'a str>,
+    /// Appareil connu (favori, départ pendant la surveillance) : hors ligne, l'adresse n'est
+    /// pas « libre ».
+    #[serde(skip)]
+    pub known: bool,
+}
+
+impl ExportHost<'_> {
+    pub fn presence(&self) -> Presence {
+        self.record.presence(self.known)
+    }
 }
 
 /// `title` : sous-titre du document HTML (date, plage).
@@ -93,10 +103,7 @@ const HEADERS: [&str; 12] = [
 fn cells(host: &ExportHost<'_>) -> [String; 12] {
     let record = host.record;
     [
-        match record.status {
-            HostStatus::Online => "En ligne".to_owned(),
-            HostStatus::Offline => "Hors ligne".to_owned(),
-        },
+        host.presence().label().to_owned(),
         record.ip.to_string(),
         record.hostname.clone().unwrap_or_default(),
         host.label.unwrap_or_default().to_owned(),
@@ -173,7 +180,8 @@ fn html_document(hosts: &[ExportHost<'_>], title: &str) -> String {
          table { border-collapse: collapse; width: 100%; }\n\
          th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #8884; }\n\
          th { position: sticky; top: 0; background: Canvas; }\n\
-         .online { color: #2ea043; } .offline { color: #8b949e; }\n\
+         .online { color: #2ea043; } .offline { color: #cf222e; font-weight: 600; }\n\
+         .free { color: #8b949e; }\n\
          </style>\n</head>\n<body>\n<h1>NetScout</h1>\n",
     );
     html.push_str(&format!(
@@ -186,9 +194,10 @@ fn html_document(hosts: &[ExportHost<'_>], title: &str) -> String {
     }
     html.push_str("</tr></thead>\n<tbody>\n");
     for host in hosts {
-        let class = match host.record.status {
-            HostStatus::Online => "online",
-            HostStatus::Offline => "offline",
+        let class = match host.presence() {
+            Presence::Online => "online",
+            Presence::Offline => "offline",
+            Presence::Free => "free",
         };
         html.push_str("<tr>");
         for (index, cell) in cells(host).iter().enumerate() {
@@ -229,6 +238,7 @@ mod tests {
             record,
             label: Some("=HYPERLINK(\"x\")"),
             note: Some("salon, étage"),
+            known: false,
         }]
     }
 

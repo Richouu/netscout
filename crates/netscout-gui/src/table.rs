@@ -10,10 +10,10 @@ use std::net::Ipv4Addr;
 use netscout_core::export::detection_label;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, Snapshot};
-use netscout_core::host::{HostRecord, HostStatus};
+use netscout_core::host::{Detection, HostRecord, HostStatus, Presence};
 use netscout_core::iface::NetInterface;
 use netscout_core::services;
-use netscout_core::watch::FollowupLoad;
+use netscout_core::watch::{FollowupLoad, Sighting};
 
 /// Changement à reporter sur le modèle affiché.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -66,6 +66,8 @@ pub struct HostTable {
     favorite_records: BTreeMap<Ipv4Addr, HostRecord>,
     /// Favoris absents du scan, affichés depuis `favorite_records`.
     placeholders: HashSet<Ipv4Addr>,
+    /// Appareils partis pendant la surveillance : « Hors-ligne », pas « Libre ».
+    departed: HashSet<Ipv4Addr>,
     scan_identity: Option<(u64, String)>,
 }
 
@@ -78,6 +80,7 @@ impl HostTable {
             favorites: HashMap::new(),
             favorite_records: BTreeMap::new(),
             placeholders: HashSet::new(),
+            departed: HashSet::new(),
             scan_identity: None,
         }
     }
@@ -121,8 +124,54 @@ impl HostTable {
     pub fn clear(&mut self) {
         self.hosts.clear();
         self.placeholders.clear();
+        self.departed.clear();
         self.add_placeholders();
         self.rebuild();
+    }
+
+    /// Appareil connu à cette adresse (favori, départ pendant la surveillance) : éteint, il est
+    /// « Hors-ligne » et reste affiché même avec « En ligne seulement ».
+    pub fn is_known(&self, ip: Ipv4Addr) -> bool {
+        self.favorites.contains_key(&ip) || self.departed.contains(&ip)
+    }
+
+    pub fn presence(&self, record: &HostRecord) -> Presence {
+        record.presence(self.is_known(record.ip))
+    }
+
+    /// Départ annoncé par la surveillance : la ligne passe « Hors-ligne » et garde ses données.
+    /// Sans scan affiché, le tableau n'est pas touché.
+    pub fn watch_left(&mut self, device: &Sighting) -> Vec<RowChange> {
+        if self.scan_identity.is_none() {
+            return Vec::new();
+        }
+        self.departed.insert(device.ip);
+        let mut record = self
+            .hosts
+            .get(&device.ip)
+            .filter(|known| device.mac.is_none() || known.mac == device.mac)
+            .cloned()
+            .unwrap_or_else(|| watched_record(device));
+        record.status = HostStatus::Offline;
+        record.rtt_ms = None;
+        self.replace(record)
+    }
+
+    /// Arrivée annoncée par la surveillance : la ligne repasse « En ligne », ou s'ajoute.
+    pub fn watch_arrived(&mut self, device: &Sighting) -> Vec<RowChange> {
+        if self.scan_identity.is_none() {
+            return Vec::new();
+        }
+        self.departed.remove(&device.ip);
+        let mut record = self
+            .hosts
+            .get(&device.ip)
+            .filter(|known| device.mac.is_none() || known.mac == device.mac)
+            .cloned()
+            .unwrap_or_else(|| watched_record(device));
+        record.status = HostStatus::Online;
+        record.detection.get_or_insert(Detection::Neighbor);
+        self.replace(record)
     }
 
     /// Ajoute ou remplace un hôte et indique ce qui change à l'écran.
@@ -133,6 +182,11 @@ impl HostTable {
             return Vec::new();
         }
         self.placeholders.remove(&ip);
+        self.replace(record)
+    }
+
+    fn replace(&mut self, record: HostRecord) -> Vec<RowChange> {
+        let ip = record.ip;
         let old_index = self.visible_index(ip);
         if let Some(index) = old_index {
             self.visible.remove(index);
@@ -276,7 +330,9 @@ impl HostTable {
         let status_ok = if self.view.favorites_only {
             self.favorites.contains_key(&record.ip)
         } else {
-            !self.view.online_only || record.status == HostStatus::Online
+            !self.view.online_only
+                || record.status == HostStatus::Online
+                || self.is_known(record.ip)
         };
         status_ok && self.matches(record)
     }
@@ -352,6 +408,16 @@ impl HostTable {
         };
         primary.then_with(|| a.ip.cmp(&b.ip))
     }
+}
+
+/// Ligne d'un appareil que seule la surveillance a vu.
+fn watched_record(device: &Sighting) -> HostRecord {
+    let mut record = HostRecord::offline(device.ip);
+    record.mac = device.mac;
+    record.vendor.clone_from(&device.vendor);
+    record.hostname.clone_from(&device.name);
+    record.inspected = true;
+    record
 }
 
 #[cfg(test)]
@@ -518,6 +584,46 @@ mod tests {
             ..View::default()
         });
         assert_eq!(visible_ips(&table), [2]);
+    }
+
+    #[test]
+    fn watch_departure_turns_the_row_offline_even_with_online_only() {
+        let mut table = table(true);
+        table.begin_scan(1, "10.0.0.0/24".into());
+        let mut phone = online(7);
+        phone.mac = Some(MacAddr::new([0xAA, 0, 0, 0, 0, 7]));
+        table.upsert(phone.clone());
+        table.upsert(online(8));
+        assert!(table.upsert(offline(9)).is_empty());
+        assert_eq!(table.presence(table.record(ip(9)).unwrap()), Presence::Free);
+        let device = Sighting {
+            ip: ip(7),
+            mac: phone.mac,
+            name: None,
+            vendor: None,
+        };
+        assert_eq!(table.watch_left(&device), [RowChange::Update(0)]);
+        let row = table.record(ip(7)).unwrap();
+        assert_eq!(row.status, HostStatus::Offline);
+        assert_eq!(table.presence(row), Presence::Offline);
+        assert_eq!(visible_ips(&table), [7, 8]);
+        assert_eq!(table.watch_arrived(&device), [RowChange::Update(0)]);
+        assert_eq!(
+            table.presence(table.record(ip(7)).unwrap()),
+            Presence::Online
+        );
+        // Un appareil sans MAC, parti : hors ligne aussi, pas « libre ».
+        table.watch_left(&Sighting {
+            ip: ip(8),
+            mac: None,
+            name: None,
+            vendor: None,
+        });
+        assert_eq!(
+            table.presence(table.record(ip(8)).unwrap()),
+            Presence::Offline
+        );
+        assert_eq!(visible_ips(&table), [7, 8]);
     }
 
     #[test]

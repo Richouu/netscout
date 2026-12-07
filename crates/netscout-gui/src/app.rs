@@ -12,7 +12,7 @@ use netscout_core::actions;
 use netscout_core::arp::ArpStatus;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, Baseline};
-use netscout_core::host::{Detection, HostRecord, HostStatus};
+use netscout_core::host::{Detection, HostRecord, HostStatus, Presence};
 use netscout_core::nas;
 use netscout_core::netinfo::NetworkSheet;
 use netscout_core::networks::Networks;
@@ -23,6 +23,7 @@ use netscout_core::services;
 use netscout_core::settings::Settings;
 use netscout_core::store::Paths;
 use netscout_core::tools::Toolbox;
+use netscout_core::watch::Event;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel, Weak};
 use tokio::runtime::{Handle, Runtime};
 use tokio::sync::mpsc;
@@ -819,6 +820,24 @@ fn apply_batch(window: &AppWindow, state: &mut UiState, batch: Batch) {
     }
 }
 
+/// Départs et arrivées vus par la surveillance, reportés sur le scan affiché.
+pub(crate) fn apply_watch_event(window: &AppWindow, state: &mut UiState, event: &Event) {
+    let (device, changes) = match event {
+        Event::Left { device, .. } => (device, state.table.watch_left(device)),
+        Event::Arrived { device, .. } | Event::IpChanged { device, .. } => {
+            (device, state.table.watch_arrived(device))
+        }
+        _ => return,
+    };
+    for change in changes {
+        apply_change(state, change);
+    }
+    if state.details.selected == Some(device.ip) {
+        details::refresh(window, state);
+    }
+    window.set_online(i32::try_from(state.table.online_count()).unwrap_or(i32::MAX));
+}
+
 fn apply_change(state: &UiState, change: RowChange) {
     match change {
         RowChange::Insert(index) => {
@@ -889,6 +908,7 @@ pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow
     HostRow {
         ip: record.ip.to_string().into(),
         online: record.status == HostStatus::Online,
+        known: context.table.presence(record) != Presence::Free,
         mac: record
             .mac
             .map(|mac| mac.to_string())

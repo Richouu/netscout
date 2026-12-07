@@ -1,5 +1,6 @@
 //! `netscout-cli watch` : surveillance des arrivées, départs et changements d'IP.
 
+use std::io::IsTerminal;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -12,7 +13,8 @@ use netscout_core::watch::background::{self, Background};
 use netscout_core::watch::notify::{DesktopNotifier, Notice, Notifier};
 use netscout_core::watch::system::{SystemWatch, run_service, run_system};
 use netscout_core::watch::{
-    self, JournalEntry, WatchMode, WatchSettings, WatchUpdate, format_duration, parse_duration,
+    self, Event, JournalEntry, WatchMode, WatchSettings, WatchUpdate, format_duration,
+    parse_duration,
 };
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -337,13 +339,20 @@ fn print_entry(entry: &JournalEntry, json: bool) -> Result<()> {
     if json {
         println!("{}", serde_json::to_string(entry)?);
     } else {
-        println!(
-            "{}  {}",
-            history::format_timestamp(entry.at_ms),
-            entry.event.describe()
-        );
+        let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
+        println!("{}", entry_line(entry, color));
     }
     Ok(())
+}
+
+/// Ligne du journal ; un passage hors ligne en rouge dans un terminal.
+fn entry_line(entry: &JournalEntry, color: bool) -> String {
+    let text = entry.event.describe();
+    let text = match entry.event {
+        Event::Left { .. } if color => format!("\x1b[1;31m{text}\x1b[0m"),
+        _ => text,
+    };
+    format!("{}  {text}", history::format_timestamp(entry.at_ms))
 }
 
 fn print_journal(paths: &Paths, json: bool) -> Result<()> {
@@ -360,6 +369,35 @@ fn print_journal(paths: &Paths, json: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn departures_are_red_in_a_terminal() {
+        let device = watch::Sighting {
+            ip: std::net::Ipv4Addr::new(10, 0, 0, 9),
+            mac: None,
+            name: None,
+            vendor: None,
+        };
+        let left = JournalEntry {
+            at_ms: 0,
+            event: Event::Left {
+                device: device.clone(),
+                absent_secs: 10,
+            },
+        };
+        let line = entry_line(&left, true);
+        assert!(line.contains("\x1b[1;31mHors-ligne : "), "{line}");
+        assert!(line.ends_with("10 s\x1b[0m"), "{line}");
+        assert!(!entry_line(&left, false).contains('\x1b'));
+        let arrived = JournalEntry {
+            at_ms: 0,
+            event: Event::Arrived {
+                device,
+                unknown: false,
+            },
+        };
+        assert!(!entry_line(&arrived, true).contains('\x1b'));
+    }
 
     #[test]
     fn options_override_saved_settings_only_when_given() {

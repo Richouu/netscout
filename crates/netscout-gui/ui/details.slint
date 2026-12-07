@@ -89,13 +89,13 @@ export component DetailsPanel inherits Rectangle {
                 width: 40px;
                 height: 40px;
                 border-radius: 10px;
-                background: root.details.row.online ? Theme.online-soft : Theme.offline-soft;
+                background: root.details.row.online ? Theme.online-soft : root.details.row.known ? Theme.danger-soft : Theme.offline-soft;
 
                 Icon {
                     width: 20px;
                     height: 20px;
                     source: root.details.row.nas != "" ? Icons.server : Icons.action(ActionKind.rdp);
-                    tint: root.details.row.online ? Theme.online : Theme.offline;
+                    tint: root.details.row.online ? Theme.online : root.details.row.known ? Theme.danger : Theme.offline;
                 }
             }
 
@@ -112,10 +112,20 @@ export component DetailsPanel inherits Rectangle {
                     text: root.details.row.name != "" ? root.details.row.name : root.details.row.ip;
                 }
 
-                Text {
-                    color: Theme.muted;
-                    overflow: elide;
-                    text: (root.details.row.online ? @tr("En ligne") : @tr("Hors ligne")) + (root.details.row.name != "" ? " · " + root.details.row.ip : "");
+                HorizontalLayout {
+                    spacing: 0px;
+
+                    Text {
+                        color: root.details.row.online ? Theme.muted : root.details.row.known ? Theme.danger : Theme.muted;
+                        font-weight: !root.details.row.online && root.details.row.known ? 600 : 400;
+                        text: root.details.row.online ? @tr("En ligne") : root.details.row.known ? @tr("Hors-ligne") : @tr("Libre");
+                    }
+
+                    Text {
+                        color: Theme.muted;
+                        overflow: elide;
+                        text: root.details.row.name != "" ? " · " + root.details.row.ip : "";
+                    }
                 }
             }
 

@@ -23,7 +23,7 @@ use netscout_core::diagnose::count;
 use netscout_core::export::ExportHost;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, History};
-use netscout_core::host::{Detection, HostRecord, HostStatus};
+use netscout_core::host::{Detection, HostRecord, HostStatus, Presence};
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
 use netscout_core::neighbor::SystemNeighbors;
@@ -428,6 +428,7 @@ async fn write_report(
                 record,
                 label: favorite.map(|f| f.label.as_str()).filter(|l| !l.is_empty()),
                 note: favorite.map(|f| f.note.as_str()).filter(|n| !n.is_empty()),
+                known: favorite.is_some(),
             }
         })
         .collect();
@@ -513,7 +514,17 @@ fn print_json(
     Ok(())
 }
 
+/// Colonne d'état sur 10 caractères ; « hors-ligne » en rouge dans un terminal.
+fn status_cell(presence: Presence, color: bool) -> String {
+    let cell = format!("{:<10}", presence.label().to_lowercase());
+    match presence {
+        Presence::Offline if color => format!("\x1b[1;31m{cell}\x1b[0m"),
+        _ => cell,
+    }
+}
+
 fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) -> Result<()> {
+    let color = std::io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
     let mut out = std::io::stdout().lock();
     writeln!(
         out,
@@ -521,10 +532,7 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
         "STATUT", "IP", "NOM", "MAC", "TEMPS", "DÉTECTION", "SERVICES", "SYSTÈME"
     )?;
     for host in hosts.values() {
-        let status = match host.status {
-            HostStatus::Online => "en ligne",
-            HostStatus::Offline => "hors ligne",
-        };
+        let status = status_cell(host.presence(false), color);
         let mac = host
             .mac
             .map_or_else(|| "-".to_owned(), |mac| mac.to_string());
@@ -552,7 +560,7 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
             .map_or_else(|| "-".to_owned(), OsGuess::label);
         writeln!(
             out,
-            "{status:<10} {:<16} {name:<24} {mac:<18} {rtt:<10} {:<16} {services:<22} {os:<28} {vendor}",
+            "{status} {:<16} {name:<24} {mac:<18} {rtt:<10} {:<16} {services:<22} {os:<28} {vendor}",
             host.ip.to_string(),
             detection_label(host.detection),
         )?;
@@ -745,5 +753,16 @@ mod tests {
         assert_eq!(fit("nas.lan", 24), "nas.lan");
         assert_eq!(fit("abcdef", 4), "abc…");
         assert_eq!(fit("éèàù", 4), "éèàù");
+    }
+
+    #[test]
+    fn offline_status_is_red_and_keeps_its_width() {
+        assert_eq!(status_cell(Presence::Online, true), "en ligne  ");
+        assert_eq!(status_cell(Presence::Free, true), "libre     ");
+        assert_eq!(status_cell(Presence::Offline, false), "hors-ligne");
+        assert_eq!(
+            status_cell(Presence::Offline, true),
+            "\x1b[1;31mhors-ligne\x1b[0m"
+        );
     }
 }

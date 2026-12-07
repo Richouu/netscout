@@ -789,7 +789,7 @@ mod tests {
             titles,
             [
                 "Appareil jamais vu sur le réseau",
-                "Appareil déconnecté",
+                "Appareil hors-ligne",
                 "Changement d'adresse IP",
                 "Appareil connecté",
             ]

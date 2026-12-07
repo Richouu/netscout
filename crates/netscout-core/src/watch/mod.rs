@@ -28,7 +28,7 @@ use crate::store::StoreError;
 
 /// Intervalle autorisé pour le mode personnalisé, en secondes.
 pub const CUSTOM_INTERVAL_RANGE_SECS: (u64, u64) = (5, 3600);
-/// Délai autorisé avant de déclarer un appareil déconnecté, en secondes.
+/// Délai autorisé avant de déclarer un appareil hors ligne, en secondes.
 pub const GRACE_RANGE_SECS: (u64, u64) = (10, 86_400);
 /// Un appareil doit manquer au moins ce nombre de relevés de suite (sondes de suivi, ou
 /// passages sans elles) avant d'être déclaré parti : une seule réponse perdue ne suffit pas.
@@ -223,7 +223,7 @@ impl Event {
                 device,
                 absent_secs,
             } => format!(
-                "Départ : {}, plus vu depuis {}",
+                "Hors-ligne : {}, plus de réponse depuis {}",
                 device.label(),
                 format_duration(Duration::from_secs(*absent_secs))
             ),
@@ -390,7 +390,7 @@ pub struct WatchSettings {
     pub mode: WatchMode,
     /// Intervalle du mode personnalisé, en secondes.
     pub custom_interval_secs: u64,
-    /// Absence au-delà de laquelle un appareil est déclaré déconnecté, en secondes.
+    /// Absence au-delà de laquelle un appareil est déclaré hors ligne, en secondes.
     pub grace_secs: u64,
     /// Notification du bureau pour chaque événement ; le journal reçoit toujours sa ligne.
     pub notify: bool,
@@ -659,7 +659,7 @@ mod tests {
                 absent_secs: 300
             }
             .describe(),
-            "Départ : Apple, Inc. (192.168.1.30, 3A:00:00:00:00:01), plus vu depuis 5 min"
+            "Hors-ligne : Apple, Inc. (192.168.1.30, 3A:00:00:00:00:01), plus de réponse depuis 5 min"
         );
         assert_eq!(
             Event::Started {

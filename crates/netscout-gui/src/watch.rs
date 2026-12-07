@@ -441,6 +441,7 @@ fn show_followup_load(window: &AppWindow, load: FollowupLoad) {
 pub fn update(window: &AppWindow, state: &mut UiState, update: WatchUpdate) {
     match update {
         WatchUpdate::Entry(entry) => {
+            crate::app::apply_watch_event(window, state, &entry.event);
             state.watch.entries.push(entry);
             if window.get_watch_open() {
                 show_entries(window, &state.watch.entries);
