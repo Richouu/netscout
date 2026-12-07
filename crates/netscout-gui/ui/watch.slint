@@ -390,11 +390,11 @@ export component WatchDialog inherits Overlay {
                 }
 
                 if root.help == 1: HelpPanel {
-                    text: @tr("Un téléphone en veille ne répond plus pendant quelques minutes sans avoir quitté le réseau : un délai trop court le ferait apparaître parti puis revenu. 5 minutes par défaut, et jamais moins de deux passages.");
+                    text: @tr("Un appareil qui ne répond plus depuis ce délai passe « Hors-ligne », en rouge. Il se règle en secondes : 10 s par défaut, de 10 s à 24 h (« 30 », « 2 min » ou « 1 h » sont acceptés).\n\nLe départ n'est déclaré qu'après deux sondes de suivi manquées de suite (une toutes les 5 s par défaut) : le délai n'est jamais plus court que deux sondes. Sans la détection des appareils instables, il n'est jamais plus court que deux passages.\n\nUn téléphone en veille peut se taire plusieurs minutes : avec un délai court, il apparaît parti puis revenu, et un retour en moins de 2 minutes compte comme une micro-coupure. Allongez le délai (5 min par exemple) pour ne voir que les vrais départs.");
                 }
 
                 DurationField {
-                    label: @tr("Absent depuis");
+                    label: @tr("Absent depuis (secondes)");
                     value <=> root.form.grace;
                     reading: root.read-duration(1, root.form.grace);
                 }
@@ -406,7 +406,7 @@ export component WatchDialog inherits Overlay {
                 }
 
                 if root.help == 2: HelpPanel {
-                    text: @tr("Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, sans être déclaré parti.\n\nUn téléphone en veille reste muet plusieurs minutes d'affilée : ce n'est pas une micro-coupure, c'est une absence ordinaire (délai de grâce, puis départ).\n\nUne perte isolée de ping ne compte pas si l'appareil répond toujours à l'ARP : en économie d'énergie Wi-Fi, beaucoup de téléphones ignorent des pings mais répondent à l'ARP.\n\nSeuil : 3 micro-coupures en 10 min, réglable. Au-delà, un événement « instable » est écrit dans le journal, avec une notification qui suit les options existantes. L'alerte n'est relancée qu'après 10 min sans coupure.\n\nLa sonde de suivi envoie un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas : {0}.", root.traffic(root.devices, root.ping-silent, root.form.followup));
+                    text: @tr("Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, qu'il ait été déclaré hors ligne entre-temps ou non.\n\nUn silence de plus de 2 minutes n'est pas une micro-coupure, c'est une absence ordinaire (hors ligne, puis retour).\n\nUne perte isolée de ping ne compte pas si l'appareil répond toujours à l'ARP : en économie d'énergie Wi-Fi, beaucoup de téléphones ignorent des pings mais répondent à l'ARP.\n\nSeuil : 3 micro-coupures en 10 min, réglable. Au-delà, un événement « instable » est écrit dans le journal, avec une notification qui suit les options existantes. L'alerte n'est relancée qu'après 10 min sans coupure.\n\nLa sonde de suivi envoie un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas : {0}.", root.traffic(root.devices, root.ping-silent, root.form.followup));
                 }
 
                 CheckBox {

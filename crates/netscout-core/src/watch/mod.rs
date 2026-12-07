@@ -29,9 +29,13 @@ use crate::store::StoreError;
 /// Intervalle autorisé pour le mode personnalisé, en secondes.
 pub const CUSTOM_INTERVAL_RANGE_SECS: (u64, u64) = (5, 3600);
 /// Délai autorisé avant de déclarer un appareil déconnecté, en secondes.
-pub const GRACE_RANGE_SECS: (u64, u64) = (60, 86_400);
-/// Un appareil doit manquer au moins ce nombre de passages avant d'être déclaré parti.
+pub const GRACE_RANGE_SECS: (u64, u64) = (10, 86_400);
+/// Un appareil doit manquer au moins ce nombre de relevés de suite (sondes de suivi, ou
+/// passages sans elles) avant d'être déclaré parti : une seule réponse perdue ne suffit pas.
 pub const MISSED_PASSES_BEFORE_LEAVING: u32 = 2;
+/// Version des réglages de la surveillance : 0 avant la 0.7.0 (délai par défaut de 5 min,
+/// sonde toutes les 10 s), 1 depuis (10 s, sonde toutes les 5 s).
+pub const WATCH_SETTINGS_VERSION: u32 = 1;
 /// Relecture de la table des voisins entre deux passages : passive, aucun paquet émis.
 pub const NEIGHBOR_POLL: Duration = Duration::from_secs(5);
 /// Intervalle autorisé pour la sonde de suivi des appareils présents, en secondes.
@@ -115,8 +119,8 @@ pub enum WatchError {
     )]
     Interval,
     #[error(
-        "le délai avant déconnexion doit être compris entre {} min et {} h",
-        GRACE_RANGE_SECS.0 / 60,
+        "le délai avant déconnexion doit être compris entre {} s et {} h",
+        GRACE_RANGE_SECS.0,
         GRACE_RANGE_SECS.1 / 3600
     )]
     Grace,
@@ -404,6 +408,9 @@ pub struct WatchSettings {
     /// … dans cette fenêtre, en minutes ; l'alerte n'est relancée qu'après autant de temps
     /// sans coupure.
     pub unstable_window_mins: u64,
+    /// `WATCH_SETTINGS_VERSION` à l'enregistrement ; absent (0) dans un fichier d'avant la 0.7.0.
+    #[serde(default)]
+    pub version: u32,
 }
 
 impl Default for WatchSettings {
@@ -411,19 +418,35 @@ impl Default for WatchSettings {
         Self {
             mode: WatchMode::Normal,
             custom_interval_secs: 30,
-            grace_secs: 300,
+            grace_secs: 10,
             notify: true,
             unknown_only: false,
             sound: false,
             instability: true,
-            followup_secs: 10,
+            followup_secs: 5,
             unstable_outages: 3,
             unstable_window_mins: 10,
+            version: WATCH_SETTINGS_VERSION,
         }
     }
 }
 
 impl WatchSettings {
+    /// Réglages d'avant la 0.7.0 : les anciens défauts (5 min, sonde toutes les 10 s) deviennent
+    /// les nouveaux (10 s, 5 s). Une valeur choisie autrement est gardée telle quelle.
+    pub fn upgrade(&mut self) {
+        if self.version >= WATCH_SETTINGS_VERSION {
+            return;
+        }
+        if self.grace_secs == 300 {
+            self.grace_secs = 10;
+        }
+        if self.followup_secs == 10 {
+            self.followup_secs = 5;
+        }
+        self.version = WATCH_SETTINGS_VERSION;
+    }
+
     pub fn validate(&self) -> Result<(), WatchError> {
         if !(CUSTOM_INTERVAL_RANGE_SECS.0..=CUSTOM_INTERVAL_RANGE_SECS.1)
             .contains(&self.custom_interval_secs)
@@ -483,17 +506,22 @@ impl WatchSettings {
         })
     }
 
-    /// Délai réellement appliqué : jamais moins de deux passages, sinon un appareil présent
-    /// pourrait être déclaré parti entre deux relevés.
+    /// Temps entre deux relevés de présence : la sonde de suivi, ou les passages sans elle.
+    pub fn presence_check(&self) -> Duration {
+        self.followup().unwrap_or_else(|| self.interval())
+    }
+
+    /// Délai réellement appliqué : jamais moins de deux relevés de présence, sinon un appareil
+    /// présent pourrait être déclaré parti pour une seule réponse perdue.
     pub fn grace(&self) -> Duration {
         let chosen = Duration::from_secs(
             self.grace_secs
                 .clamp(GRACE_RANGE_SECS.0, GRACE_RANGE_SECS.1),
         );
-        chosen.max(self.interval() * MISSED_PASSES_BEFORE_LEAVING)
+        chosen.max(self.presence_check() * MISSED_PASSES_BEFORE_LEAVING)
     }
 
-    /// Le délai choisi est plus court que deux passages et a été allongé.
+    /// Le délai choisi est plus court que deux relevés et a été allongé.
     pub fn grace_raised(&self) -> bool {
         self.grace() > Duration::from_secs(self.grace_secs)
     }
@@ -504,11 +532,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_normal_mode_and_five_minutes() {
+    fn defaults_are_normal_mode_and_ten_seconds() {
         let settings = WatchSettings::default();
         settings.validate().unwrap();
         assert_eq!(settings.interval(), Duration::from_secs(60));
-        assert_eq!(settings.grace(), Duration::from_secs(300));
+        assert_eq!(settings.grace(), Duration::from_secs(10));
+        assert!(!settings.grace_raised());
         assert!(settings.notify);
         assert!(!settings.unknown_only && !settings.sound);
     }
@@ -516,7 +545,7 @@ mod tests {
     #[test]
     fn instability_is_on_by_default_with_three_outages_in_ten_minutes() {
         let mut settings = WatchSettings::default();
-        assert_eq!(settings.followup(), Some(Duration::from_secs(10)));
+        assert_eq!(settings.followup(), Some(Duration::from_secs(5)));
         assert_eq!(settings.unstable_outages(), 3);
         assert_eq!(settings.unstable_window(), Duration::from_secs(600));
         settings.instability = false;
@@ -535,10 +564,20 @@ mod tests {
     }
 
     #[test]
-    fn grace_covers_at_least_two_passes() {
+    fn grace_covers_at_least_two_presence_checks() {
+        // Avec la sonde de suivi : deux sondes.
+        let settings = WatchSettings {
+            mode: WatchMode::Discreet,
+            followup_secs: 30,
+            ..WatchSettings::default()
+        };
+        assert_eq!(settings.grace(), Duration::from_secs(60));
+        assert!(settings.grace_raised());
+        // Sans elle : deux passages, comme avant la 0.7.0.
         let settings = WatchSettings {
             mode: WatchMode::Discreet,
             grace_secs: 120,
+            instability: false,
             ..WatchSettings::default()
         };
         assert_eq!(settings.grace(), Duration::from_secs(600));
@@ -546,10 +585,34 @@ mod tests {
         let settings = WatchSettings {
             mode: WatchMode::Fast,
             grace_secs: 120,
+            instability: false,
             ..WatchSettings::default()
         };
         assert_eq!(settings.grace(), Duration::from_secs(120));
         assert!(!settings.grace_raised());
+    }
+
+    /// les réglages d'avant la 0.7.0 gardaient 5 min ; l'ancien défaut devient 10 s,
+    /// une valeur choisie reste.
+    #[test]
+    fn old_defaults_become_ten_seconds() {
+        let old: WatchSettings = toml::from_str("grace_secs = 300\nfollowup_secs = 10\n").unwrap();
+        assert_eq!(old.version, 0);
+        let mut upgraded = old.clone();
+        upgraded.upgrade();
+        assert_eq!((upgraded.grace_secs, upgraded.followup_secs), (10, 5));
+        assert_eq!(upgraded.version, WATCH_SETTINGS_VERSION);
+        let mut chosen: WatchSettings =
+            toml::from_str("grace_secs = 900\nfollowup_secs = 20\n").unwrap();
+        chosen.upgrade();
+        assert_eq!((chosen.grace_secs, chosen.followup_secs), (900, 20));
+        // Choisi après la mise à jour : 5 min reste 5 min.
+        let mut kept = WatchSettings {
+            grace_secs: 300,
+            ..WatchSettings::default()
+        };
+        kept.upgrade();
+        assert_eq!(kept.grace_secs, 300);
     }
 
     #[test]
@@ -564,8 +627,10 @@ mod tests {
         settings.custom_interval_secs = 45;
         settings.validate().unwrap();
         assert_eq!(settings.interval(), Duration::from_secs(45));
-        settings.grace_secs = 10;
+        settings.grace_secs = 9;
         assert_eq!(settings.validate(), Err(WatchError::Grace));
+        settings.grace_secs = 10;
+        settings.validate().unwrap();
     }
 
     #[test]

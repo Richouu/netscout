@@ -1,7 +1,7 @@
 //! Machine d'états de la surveillance : qui est présent, qui arrive, qui part.
 //! Sans réseau ni horloge : l'instant est passé à chaque appel, ce qui rend les tests exacts.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
@@ -89,12 +89,20 @@ struct Present {
     /// Dernière vraie réponse à une sonde : la table des voisins garde une entrée confirmée
     /// une trentaine de secondes après le départ de l'appareil.
     last_answer: Option<Instant>,
+    /// Sondes de suivi restées sans réponse depuis la dernière réponse.
+    missed: u32,
 }
+
+/// Après un départ, la table des voisins peut garder l'appareil « confirmé » jusqu'à 45 s
+/// environ (Linux) : pendant ce temps, elle ne suffit pas à le dire revenu.
+pub const NEIGHBOR_DOUBT: Duration = Duration::from_secs(60);
 
 /// Appareils présents et dernière fois qu'ils ont été vus.
 pub struct Tracker {
     grace: Duration,
     present: HashMap<DeviceKey, Present>,
+    /// Départs récents, avec leur instant : la sonde de suivi les interroge encore.
+    departed: HashMap<DeviceKey, (Sighting, Instant)>,
 }
 
 impl Tracker {
@@ -102,7 +110,45 @@ impl Tracker {
         Self {
             grace,
             present: HashMap::new(),
+            departed: HashMap::new(),
         }
+    }
+
+    /// Appareils partis depuis moins de `NEIGHBOR_DOUBT` : leur retour se vérifie par la
+    /// sonde de suivi, la table des voisins ne suffit pas.
+    pub fn recently_departed(&mut self, now: Instant) -> Vec<Sighting> {
+        self.departed
+            .retain(|_, (_, at)| now.saturating_duration_since(*at) < NEIGHBOR_DOUBT);
+        let mut devices: Vec<Sighting> = self
+            .departed
+            .values()
+            .map(|(device, _)| device.clone())
+            .collect();
+        devices.sort_by_key(|device| device.ip);
+        devices
+    }
+
+    /// Comme `see`, pour des relevés tirés en partie de la table des voisins : un appareil
+    /// parti depuis moins de `NEIGHBOR_DOUBT` y est ignoré, sauf si son IP est dans
+    /// `confirmed` (réponse à une sonde).
+    pub fn see_passive(
+        &mut self,
+        sightings: &[Sighting],
+        confirmed: &[Ipv4Addr],
+        now: Instant,
+    ) -> Vec<Change> {
+        let trusted: Vec<Sighting> = sightings
+            .iter()
+            .filter(|sighting| {
+                confirmed.contains(&sighting.ip)
+                    || !self.departed.iter().any(|(key, (device, at))| {
+                        now.saturating_duration_since(*at) < NEIGHBOR_DOUBT
+                            && (*key == sighting.key() || device.ip == sighting.ip)
+                    })
+            })
+            .cloned()
+            .collect();
+        self.see(&trusted, now)
     }
 
     pub fn set_grace(&mut self, grace: Duration) {
@@ -162,17 +208,57 @@ impl Tracker {
         }
     }
 
+    /// Résultat d'une sonde de suivi des appareils aux IP `probed` : `answered` a répondu (ping
+    /// ou ARP), les autres comptent une sonde manquée de plus.
+    pub fn probed(&mut self, probed: &[Ipv4Addr], answered: &HashSet<Ipv4Addr>, now: Instant) {
+        for present in self.present.values_mut() {
+            if !probed.contains(&present.device.ip) {
+                continue;
+            }
+            if answered.contains(&present.device.ip) {
+                present.last_answer = Some(now);
+                present.last_seen = now;
+                present.missed = 0;
+            } else {
+                present.missed += 1;
+            }
+        }
+    }
+
+    /// Départs décidés entre deux passages par la sonde de suivi : au moins `missed` sondes
+    /// de suite sans réponse, et plus de réponse depuis le délai de grâce. La table des voisins
+    /// n'y compte pas : elle garde l'appareil une trentaine de secondes après son départ.
+    pub fn expire_silent(&mut self, now: Instant, missed: u32) -> Vec<Change> {
+        let grace = self.grace;
+        self.leave(
+            |p| {
+                p.missed >= missed
+                    && now.saturating_duration_since(p.last_answer.unwrap_or(p.last_seen)) >= grace
+            },
+            now,
+        )
+    }
+
     /// Départs des appareils absents depuis au moins le délai de grâce, par IP croissante.
     /// À appeler après un passage complet seulement : après une mise en veille de
     /// l'ordinateur, ce passage revoit d'abord les appareils toujours là.
     pub fn expire(&mut self, now: Instant) -> Vec<Change> {
         let grace = self.grace;
+        self.leave(|p| now.saturating_duration_since(p.last_seen) >= grace, now)
+    }
+
+    fn leave(&mut self, gone: impl Fn(&Present) -> bool, now: Instant) -> Vec<Change> {
         let gone: Vec<DeviceKey> = self
             .present
             .iter()
-            .filter(|(_, p)| now.saturating_duration_since(p.last_seen) >= grace)
+            .filter(|(_, p)| gone(p))
             .map(|(key, _)| *key)
             .collect();
+        for key in &gone {
+            if let Some(p) = self.present.get(key) {
+                self.departed.insert(*key, (p.device.clone(), now));
+            }
+        }
         let mut changes: Vec<Change> = gone
             .into_iter()
             .filter_map(|key| self.present.remove(&key))
@@ -193,6 +279,7 @@ impl Tracker {
             DeviceKey::Ip(ip) => self.key_at(ip).unwrap_or(DeviceKey::Ip(ip)),
             key => key,
         };
+        self.departed.remove(&key);
         // MAC apprise pour un appareil connu jusque-là par sa seule IP : le même appareil.
         if !self.present.contains_key(&key)
             && let Some(mut known) = self.present.remove(&DeviceKey::Ip(sighting.ip))
@@ -219,6 +306,7 @@ impl Tracker {
                         device: sighting.clone(),
                         last_seen: now,
                         last_answer: None,
+                        missed: 0,
                     },
                 );
                 Some(Change {
@@ -285,6 +373,78 @@ mod tests {
         let changes = tracker.see(&[device(1, Some(1)), phone.clone()], start);
         assert_eq!(kinds(&changes), [(ChangeKind::Arrived, phone.ip)]);
         assert!(tracker.see(&[phone], start).is_empty());
+    }
+
+    /// entre deux passages, la sonde de suivi décide d'un départ en 10 s ; une seule
+    /// sonde perdue ne suffit pas, et la table des voisins ne retient pas l'appareil.
+    #[test]
+    fn followup_decides_a_departure_after_two_missed_probes() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(Duration::from_secs(10));
+        let phone = device(30, Some(0x30));
+        let laptop = device(31, Some(0x31));
+        tracker.inventory(&[phone.clone(), laptop.clone()], start);
+        let probed = [phone.ip, laptop.ip];
+        let step = Duration::from_secs(5);
+        tracker.probed(&probed, &[phone.ip, laptop.ip].into(), start);
+        // Le téléphone se tait ; l'entrée confirmée de la table des voisins le revoit encore.
+        for n in 1..=2 {
+            let now = start + step * n;
+            tracker.probed(&probed, &[laptop.ip].into(), now);
+            let _ = tracker.see(std::slice::from_ref(&phone), now);
+            if n == 1 {
+                assert!(
+                    tracker.expire_silent(now, 2).is_empty(),
+                    "une seule sonde manquée"
+                );
+            }
+        }
+        let changes = tracker.expire_silent(start + step * 2, 2);
+        assert_eq!(
+            kinds(&changes),
+            [(
+                ChangeKind::Left {
+                    absent_for: Duration::from_secs(10)
+                },
+                phone.ip
+            )]
+        );
+        assert_eq!(tracker.present().len(), 1);
+    }
+
+    #[test]
+    fn stale_neighbor_entry_does_not_bring_a_departed_device_back() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(Duration::from_secs(10));
+        let phone = device(30, Some(0x30));
+        tracker.inventory(std::slice::from_ref(&phone), start);
+        for n in 1..=2 {
+            tracker.probed(
+                &[phone.ip],
+                &HashSet::new(),
+                start + Duration::from_secs(5 * n),
+            );
+        }
+        let left = start + Duration::from_secs(10);
+        assert_eq!(tracker.expire_silent(left, 2).len(), 1);
+        assert_eq!(
+            tracker.recently_departed(left),
+            std::slice::from_ref(&phone)
+        );
+        let later = left + Duration::from_secs(20);
+        let seen = std::slice::from_ref(&phone);
+        assert!(tracker.see_passive(seen, &[], later).is_empty());
+        assert!(tracker.present().is_empty());
+        let changes = tracker.see_passive(seen, &[phone.ip], later);
+        assert_eq!(kinds(&changes), [(ChangeKind::Arrived, phone.ip)]);
+        assert!(tracker.recently_departed(later).is_empty());
+        let _ = tracker.expire(later + Duration::from_secs(10));
+        let after_doubt = later + Duration::from_secs(10) + NEIGHBOR_DOUBT;
+        assert!(tracker.recently_departed(after_doubt).is_empty());
+        assert_eq!(
+            kinds(&tracker.see_passive(seen, &[], after_doubt)),
+            [(ChangeKind::Arrived, phone.ip)]
+        );
     }
 
     #[test]

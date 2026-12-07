@@ -1,8 +1,9 @@
 //! Appareils instables : micro-coupures relevées par la sonde de suivi.
 //!
 //! Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis
-//! revient en moins de 2 minutes, sans être déclaré parti. Un silence plus long est une absence
-//! ordinaire (téléphone en veille), qui suit le délai de grâce. Sans réseau ni horloge, comme
+//! revient en moins de 2 minutes, qu'il ait été déclaré parti entre-temps ou non : avec un délai
+//! de 10 s, une coupure de 30 s est un départ suivi d'un retour, et elle compte. Un silence plus
+//! long est une absence ordinaire (téléphone en veille). Sans réseau ni horloge, comme
 //! le suivi des présences : l'instant est passé à chaque appel.
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -53,7 +54,8 @@ impl Instability {
     }
 
     /// Résultat d'une sonde de suivi des appareils `present` : `answered` contient les IP qui
-    /// ont répondu au ping ou à l'ARP. Les appareils qui ne sont plus présents sont oubliés.
+    /// ont répondu au ping ou à l'ARP. Un appareil parti est gardé tant que son silence peut
+    /// encore finir en micro-coupure, puis oublié.
     /// Renvoie les appareils qui atteignent le seuil, une seule fois tant qu'ils ne sont pas
     /// restés une fenêtre entière sans coupure.
     pub fn observe(
@@ -63,7 +65,12 @@ impl Instability {
         now: Instant,
     ) -> Vec<Change> {
         let keys: HashSet<DeviceKey> = present.iter().map(Sighting::key).collect();
-        self.follows.retain(|key, _| keys.contains(key));
+        self.follows.retain(|key, follow| {
+            keys.contains(key)
+                || follow
+                    .silent_since
+                    .is_some_and(|since| now.saturating_duration_since(since) < MICRO_OUTAGE_MAX)
+        });
         let mut changes = Vec::new();
         for device in present {
             let follow = self.follows.entry(device.key()).or_default();
@@ -211,6 +218,26 @@ mod tests {
         assert!(instability.observe(&[], &HashSet::new(), later).is_empty());
         assert!(run(&mut instability, later, "o.o").is_empty());
         assert_eq!(run(&mut instability, later + STEP * 3, ".o"), [1]);
+    }
+
+    /// avec un délai de 10 s, une coupure de 30 s fait sortir l'appareil de la liste
+    /// des présents (départ), puis il revient. Ce retour en moins de 2 min compte.
+    #[test]
+    fn a_short_departure_and_return_counts_as_an_outage() {
+        let start = Instant::now();
+        let mut instability = Instability::new(2, WINDOW);
+        let mut alerts = Vec::new();
+        for round in 0..2u32 {
+            let base = start + STEP * (6 * round);
+            assert!(run(&mut instability, base, "o.").is_empty());
+            // Déclaré parti : deux sondes sans lui dans la liste des présents.
+            for gone in 2..4 {
+                let now = base + STEP * gone;
+                assert!(instability.observe(&[], &HashSet::new(), now).is_empty());
+            }
+            alerts.extend(run(&mut instability, base + STEP * 4, "oo"));
+        }
+        assert_eq!(alerts, [0]);
     }
 
     #[test]

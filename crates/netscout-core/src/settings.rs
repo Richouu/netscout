@@ -133,6 +133,7 @@ impl Settings {
                 if settings.service_ports == PREVIOUS_DEFAULT_SERVICE_PORTS {
                     settings.service_ports = DEFAULT_SERVICE_PORTS.to_vec();
                 }
+                settings.watch.upgrade();
                 Ok(settings)
             }
             None => Ok(Self::default()),
@@ -321,7 +322,9 @@ mod tests {
         let mut settings = Settings::load(&path).unwrap();
         assert_eq!(settings.watch.mode, WatchMode::Discreet);
         assert!(settings.watch.sound && settings.watch.notify);
-        assert_eq!(settings.watch.grace_secs, 300);
+        assert_eq!(settings.watch.grace_secs, 10);
+        std::fs::write(&path, "[watch]\ngrace_secs = 300\n").unwrap();
+        assert_eq!(Settings::load(&path).unwrap().watch.grace_secs, 10);
         settings.watch.grace_secs = 5;
         assert_eq!(
             settings.validate(),

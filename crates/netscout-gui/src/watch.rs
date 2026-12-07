@@ -194,6 +194,7 @@ pub(crate) fn read_form(
         followup_secs,
         unstable_outages,
         unstable_window_mins,
+        version: watch::WATCH_SETTINGS_VERSION,
     };
     settings
         .validate()
@@ -608,7 +609,7 @@ mod tests {
                 shown.unstable_outages.as_str(),
                 shown.unstable_window.as_str()
             ),
-            ("10 s", "3", "10 min")
+            ("5 s", "3", "10 min")
         );
         shown.instability = false;
         shown.followup = " 20 ".into();

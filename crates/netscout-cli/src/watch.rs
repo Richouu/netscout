@@ -31,8 +31,9 @@ pub struct WatchArgs {
     #[arg(long, value_parser = parse_duration, conflicts_with = "mode")]
     interval: Option<Duration>,
 
-    /// Absence avant de déclarer un appareil déconnecté, de 1 min à 24 h (5m par défaut).
-    /// Un téléphone en veille ne répond plus pendant quelques minutes sans avoir quitté le réseau.
+    /// Absence avant de déclarer un appareil hors ligne, en secondes ou avec une unité, de 10 s à
+    /// 24 h (10 par défaut), jamais moins de deux sondes de suivi. Un téléphone en veille peut se
+    /// taire quelques minutes : un délai plus long (5m) ne garde que les vrais départs.
     #[arg(long, value_parser = parse_duration)]
     grace: Option<Duration>,
 
@@ -56,7 +57,7 @@ pub struct WatchArgs {
     #[arg(long)]
     no_instability: bool,
 
-    /// Sonde de suivi des appareils présents, de 5 à 60 s (10s par défaut) : un ping, puis
+    /// Sonde de suivi des appareils présents, de 5 à 60 s (5s par défaut) : un ping, puis
     /// l'ARP s'il reste sans réponse
     #[arg(long, value_parser = parse_duration)]
     followup: Option<Duration>,
