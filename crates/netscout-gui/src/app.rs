@@ -213,14 +213,18 @@ impl App {
         // La surveillance de la fenêtre note son arrêt dans le journal avant de partir.
         let watch = self.state.borrow_mut().watch.stop_for_exit();
         if let Some(watch) = watch {
-            let _ = self.runtime.block_on(tokio::time::timeout(
-                std::time::Duration::from_secs(2),
-                watch,
-            ));
+            wait_for_watch(&self.runtime, watch);
         }
         self.runtime.shutdown_background();
         Ok(())
     }
+}
+
+/// Laisse 2 s au plus à la surveillance pour noter son arrêt. Le délai se crée dans le
+/// runtime : construit hors de lui, il paniquait (« no reactor running ») à la fermeture.
+fn wait_for_watch(runtime: &Runtime, watch: tokio::task::JoinHandle<()>) {
+    let _ = runtime
+        .block_on(async { tokio::time::timeout(std::time::Duration::from_secs(2), watch).await });
 }
 
 /// Sous Windows, le rendu logiciel : OpenGL manque souvent (machine virtuelle, bureau à distance)
@@ -997,6 +1001,24 @@ mod tests {
     use netscout_core::mac::MacAddr;
     use netscout_core::names::{HostName, NameLookup, NameSource};
     use std::time::Duration;
+
+    /// Fermeture pendant une surveillance : l'attente de son arrêt ne panique plus hors du
+    /// runtime, et ne dure pas plus de 2 s.
+    #[test]
+    fn closing_while_watching_waits_without_panicking() {
+        let runtime = Runtime::new().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let watch = runtime.spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            tx.send(()).unwrap();
+        });
+        wait_for_watch(&runtime, watch);
+        assert!(rx.try_recv().is_ok(), "arrêt de la surveillance attendu");
+        let stuck = runtime.spawn(std::future::pending::<()>());
+        let started = std::time::Instant::now();
+        wait_for_watch(&runtime, stuck);
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    }
 
     #[test]
     fn network_line_joins_the_sheet() {
