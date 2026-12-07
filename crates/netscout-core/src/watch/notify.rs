@@ -86,6 +86,7 @@ pub fn notices(events: &[Event], settings: &WatchSettings) -> Vec<Notice> {
                     device,
                     outages,
                     window_secs,
+                    ..
                 } => (
                     "Appareil instable",
                     format!(
@@ -408,6 +409,7 @@ mod tests {
             device: device(7, "box"),
             outages: 3,
             window_secs: 600,
+            quality: None,
         }];
         assert_eq!(
             notices(&events, &WatchSettings::default()),

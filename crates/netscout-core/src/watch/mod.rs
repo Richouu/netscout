@@ -195,12 +195,57 @@ pub enum Event {
         device: Sighting,
         previous: Ipv4Addr,
     },
-    /// `outages` micro-coupures dans les `window_secs` dernières secondes.
+    /// `outages` micro-coupures dans les `window_secs` dernières secondes. `quality` : sondes
+    /// de suivi de la fenêtre (absente dans les journaux d'avant la 0.7.0).
     Unstable {
         device: Sighting,
         outages: u32,
         window_secs: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quality: Option<LinkQuality>,
     },
+}
+
+/// Pertes et latence d'un appareil, d'après les sondes de suivi d'une fenêtre.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkQuality {
+    /// Sondes de suivi envoyées à l'appareil.
+    pub probes: u32,
+    /// Sondes restées sans réponse, ni au ping ni à l'ARP.
+    pub lost: u32,
+    /// Temps de réponse à la sonde (ping, sinon TCP), en microsecondes ; absent si l'appareil
+    /// n'a répondu qu'à l'ARP.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rtt_avg_us: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rtt_max_us: Option<u64>,
+}
+
+impl LinkQuality {
+    /// « pertes 4/60 (7 %), réponse en 12,3 ms en moyenne, 80,1 ms au plus »
+    pub fn describe(&self) -> String {
+        let percent = if self.probes == 0 {
+            0
+        } else {
+            (u64::from(self.lost) * 100 + u64::from(self.probes) / 2) / u64::from(self.probes)
+        };
+        let mut text = format!("pertes {}/{} ({percent} %)", self.lost, self.probes);
+        if let (Some(avg), Some(max)) = (self.rtt_avg_us, self.rtt_max_us) {
+            let ms = |us: u64| {
+                if us < 100 {
+                    "moins de 0,1".to_owned()
+                } else {
+                    format!("{:.1}", us as f64 / 1000.0).replace('.', ",")
+                }
+            };
+            text.push_str(&format!(
+                ", réponse en {} ms en moyenne, {} ms au plus",
+                ms(avg),
+                ms(max)
+            ));
+        }
+        text
+    }
 }
 
 impl Event {
@@ -236,10 +281,14 @@ impl Event {
                 device,
                 outages,
                 window_secs,
+                quality,
             } => format!(
-                "Appareil instable : {}, {outages} micro-coupures en {}",
+                "Appareil instable : {}, {outages} micro-coupures en {}{}",
                 device.label(),
-                format_duration(Duration::from_secs(*window_secs))
+                format_duration(Duration::from_secs(*window_secs)),
+                quality
+                    .map(|quality| format!(" ; {}", quality.describe()))
+                    .unwrap_or_default()
             ),
         }
     }
@@ -673,11 +722,28 @@ mod tests {
             Event::Unstable {
                 device: phone.clone(),
                 outages: 3,
-                window_secs: 600
+                window_secs: 600,
+                quality: None,
             }
             .describe(),
             "Appareil instable : iphone.lan (192.168.1.30, 3A:00:00:00:00:01), 3 micro-coupures \
              en 10 min"
+        );
+        assert_eq!(
+            Event::Unstable {
+                device: phone.clone(),
+                outages: 3,
+                window_secs: 600,
+                quality: Some(LinkQuality {
+                    probes: 60,
+                    lost: 4,
+                    rtt_avg_us: Some(12_340),
+                    rtt_max_us: Some(80_060),
+                }),
+            }
+            .describe(),
+            "Appareil instable : iphone.lan (192.168.1.30, 3A:00:00:00:00:01), 3 micro-coupures \
+             en 10 min ; pertes 4/60 (7 %), réponse en 12,3 ms en moyenne, 80,1 ms au plus"
         );
         assert_eq!(format_duration(Duration::from_secs(45)), "45 s");
         assert_eq!(format_duration(Duration::from_secs(90)), "1 min 30 s");

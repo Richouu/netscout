@@ -68,10 +68,12 @@ pub enum ChangeKind {
     IpChanged {
         previous: Ipv4Addr,
     },
-    /// `outages` micro-coupures dans la fenêtre `window`.
+    /// `outages` micro-coupures dans la fenêtre `window`, avec la qualité du lien relevée par
+    /// la sonde de suivi pendant cette fenêtre.
     Unstable {
         outages: u32,
         window: Duration,
+        quality: super::LinkQuality,
     },
 }
 

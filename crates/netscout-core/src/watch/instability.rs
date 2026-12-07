@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::Ipv4Addr;
 use std::time::{Duration, Instant};
 
-use super::{Change, ChangeKind, Sighting};
+use super::{Change, ChangeKind, LinkQuality, Sighting};
 use crate::host::DeviceKey;
 
 /// Silence au-delà duquel un retour n'est plus une micro-coupure.
@@ -24,6 +24,29 @@ struct Follow {
     outages: VecDeque<Instant>,
     /// Instabilité déjà signalée : pas de nouvelle alerte avant une fenêtre sans coupure.
     alerted: bool,
+    /// Sondes de la fenêtre : instant, réponse (ping ou ARP), temps de réponse au ping.
+    samples: VecDeque<(Instant, bool, Option<Duration>)>,
+}
+
+impl Follow {
+    fn quality(&self) -> LinkQuality {
+        let rtts: Vec<Duration> = self.samples.iter().filter_map(|(_, _, rtt)| *rtt).collect();
+        let micros = |duration: Duration| u64::try_from(duration.as_micros()).unwrap_or(u64::MAX);
+        LinkQuality {
+            probes: u32::try_from(self.samples.len()).unwrap_or(u32::MAX),
+            lost: u32::try_from(
+                self.samples
+                    .iter()
+                    .filter(|(_, answered, _)| !answered)
+                    .count(),
+            )
+            .unwrap_or(u32::MAX),
+            rtt_avg_us: (!rtts.is_empty()).then(|| {
+                micros(rtts.iter().sum::<Duration>()) / u64::try_from(rtts.len()).unwrap_or(1)
+            }),
+            rtt_max_us: rtts.iter().max().map(|rtt| micros(*rtt)),
+        }
+    }
 }
 
 /// Micro-coupures récentes de chaque appareil présent.
@@ -31,6 +54,8 @@ pub struct Instability {
     threshold: u32,
     window: Duration,
     follows: HashMap<DeviceKey, Follow>,
+    /// Temps de réponse au ping de la dernière sonde de suivi.
+    rtts: HashMap<Ipv4Addr, Duration>,
 }
 
 impl Instability {
@@ -39,6 +64,7 @@ impl Instability {
             threshold,
             window,
             follows: HashMap::new(),
+            rtts: HashMap::new(),
         }
     }
 
@@ -51,6 +77,12 @@ impl Instability {
     /// Détection coupée : tout est oublié.
     pub fn clear(&mut self) {
         self.follows.clear();
+    }
+
+    /// Temps de réponse au ping de la sonde de suivi qui va être observée : ils accompagnent
+    /// l'alerte (latence et pertes de la fenêtre).
+    pub fn note_rtts(&mut self, rtts: HashMap<Ipv4Addr, Duration>) {
+        self.rtts = rtts;
     }
 
     /// Résultat d'une sonde de suivi des appareils `present` : `answered` contient les IP qui
@@ -81,6 +113,18 @@ impl Instability {
             {
                 follow.outages.pop_front();
             }
+            while follow
+                .samples
+                .front()
+                .is_some_and(|(at, _, _)| now.saturating_duration_since(*at) >= self.window)
+            {
+                follow.samples.pop_front();
+            }
+            follow.samples.push_back((
+                now,
+                answered.contains(&device.ip),
+                self.rtts.get(&device.ip).copied(),
+            ));
             if !answered.contains(&device.ip) {
                 follow.silent_since.get_or_insert(now);
                 continue;
@@ -100,11 +144,13 @@ impl Instability {
                     kind: ChangeKind::Unstable {
                         outages: count,
                         window: self.window,
+                        quality: follow.quality(),
                     },
                     device: device.clone(),
                 });
             }
         }
+        self.rtts.clear();
         changes.sort_by_key(|change| change.device.ip);
         changes
     }

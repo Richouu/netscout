@@ -1,7 +1,7 @@
 //! Boucle de surveillance : un passage complet à chaque intervalle et, entre deux, la table
 //! des voisins relue sans émettre de paquet.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -187,8 +187,9 @@ where
                     .collect();
                 let doubtful: HashSet<Ipv4Addr> = departed.iter().map(|device| device.ip).collect();
                 present.extend(departed.iter().cloned());
-                let (answered, load) =
+                let (answered, rtts, load) =
                     followup_round(&present, &doubtful, &setup.scan, &sources, &cancel).await;
+                instability.note_rtts(rtts);
                 let _ = updates.send(WatchUpdate::Followup(load)).await;
                 let now = Instant::now().into_std();
                 let probed: Vec<Ipv4Addr> = present.iter().map(|device| device.ip).collect();
@@ -305,7 +306,7 @@ async fn followup_round<P, I, N, A>(
     config: &ScanConfig,
     sources: &Sources<P, I, N, A>,
     cancel: &CancellationToken,
-) -> (HashSet<Ipv4Addr>, FollowupLoad)
+) -> (HashSet<Ipv4Addr>, HashMap<Ipv4Addr, Duration>, FollowupLoad)
 where
     P: Prober,
     N: NeighborSource,
@@ -323,10 +324,11 @@ where
             .prober
             .probe(device.ip, ctx)
             .await
-            .map(|_| device.ip)
+            .map(|alive| (device.ip, alive.rtt))
     }))
     .await;
-    let mut answered: HashSet<Ipv4Addr> = pinged.into_iter().flatten().collect();
+    let rtts: HashMap<Ipv4Addr, Duration> = pinged.into_iter().flatten().collect();
+    let mut answered: HashSet<Ipv4Addr> = rtts.keys().copied().collect();
     let silent: Vec<String> = devices
         .iter()
         .filter(|device| !answered.contains(&device.ip))
@@ -338,13 +340,13 @@ where
         arp: false,
     };
     let Ok(targets) = TargetSet::parse(&silent.join(",")) else {
-        return (answered, load);
+        return (answered, rtts, load);
     };
     match &sources.arp {
         Some(sweeper) => {
             let jobs = arp::plan(&targets, &config.interfaces);
             if jobs.is_empty() {
-                return (answered, load);
+                return (answered, rtts, load);
             }
             load.arp = true;
             let (replies_tx, mut replies) = mpsc::channel(64);
@@ -373,7 +375,7 @@ where
         },
     }
     tracing::debug!(?silent, ?answered, "sonde de suivi");
-    (answered, load)
+    (answered, rtts, load)
 }
 
 /// Entrées confirmées de la table des voisins, dans la plage surveillée.
@@ -480,10 +482,15 @@ async fn report<P, I, N, A>(
                 device: change.device,
                 previous,
             },
-            ChangeKind::Unstable { outages, window } => Event::Unstable {
+            ChangeKind::Unstable {
+                outages,
+                window,
+                quality,
+            } => Event::Unstable {
                 device: change.device,
                 outages,
                 window_secs: window.as_secs(),
+                quality: Some(quality),
             },
         };
         if let Event::Arrived { device, .. } | Event::IpChanged { device, .. } = &event {
@@ -986,6 +993,12 @@ mod tests {
                 },
                 outages: 3,
                 window_secs: 600,
+                quality: Some(crate::watch::LinkQuality {
+                    probes: 10,
+                    lost: 3,
+                    rtt_avg_us: Some(1000),
+                    rtt_max_us: Some(1000),
+                }),
             }
         );
         // Troisième retour vers 1 min 25 s (coupures à 15, 45 et 75 s).
