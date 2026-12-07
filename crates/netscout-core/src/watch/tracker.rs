@@ -45,7 +45,7 @@ impl Sighting {
     }
 
     /// Complète ce qui est connu de l'appareil par ce relevé, sans rien oublier.
-    fn merge(&mut self, newer: &Sighting) {
+    pub(crate) fn merge(&mut self, newer: &Sighting) {
         self.ip = newer.ip;
         self.mac = newer.mac.or(self.mac);
         if newer.name.is_some() {

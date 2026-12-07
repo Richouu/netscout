@@ -10,16 +10,18 @@ use netscout_core::history::{self, Baseline, History, Snapshot};
 use netscout_core::host::{HostRecord, HostStatus};
 use netscout_core::iface;
 use netscout_core::networks::Networks;
-use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX};
+use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX, TargetSet};
 use netscout_core::scanner::ScanSummary;
 use netscout_core::settings::{self, Column, Settings};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{UiState, capitalize, rebuild_rows};
 use crate::details;
 use crate::engine::{self, ExportRow, HistoryResult};
 use crate::table::{SortColumn, View};
-use crate::ui::{AppWindow, ColumnVisibility, HistoryEntry, SettingsForm, SortColumn as UiSort};
+use crate::ui::{
+    AppWindow, ColumnVisibility, HistoryEntry, Phase, SettingsForm, SortColumn as UiSort,
+};
 
 /// IP des appareils disparus citées dans le bas de la fenêtre.
 const GONE_LISTED: usize = 3;
@@ -116,13 +118,27 @@ pub fn export(window: &AppWindow, state: &UiState) {
     );
 }
 
-/// Fichier › Rapport PDF du client… : appareils en ligne du dernier scan, au nom du réseau du
-/// carnet, comparés au scan de la dernière visite (sinon au scan précédent de la plage).
-pub fn report(window: &AppWindow, state: &UiState) {
+/// Fichier › Rapport de réseau… (et bouton de la surveillance) : appareils en ligne du dernier
+/// scan, au nom du réseau du carnet, comparés au scan de la dernière visite (sinon au scan
+/// précédent de la plage), avec le bilan de la surveillance lu dans son journal. Sans scan
+/// affiché, un scan de la plage est lancé d'abord et le rapport suit.
+pub fn report(window: &AppWindow, state: &mut UiState) {
     let Some((scanned_ms, range)) = state.table.scan_identity() else {
-        window.set_notice("Lancez un scan avant de faire le rapport.".into());
+        if window.get_phase() != Phase::Idle {
+            window.set_notice("Attendez la fin du scan pour faire le rapport.".into());
+            return;
+        }
+        state.report_after_scan = true;
+        window.set_notice("Scan du réseau avant le rapport…".into());
+        let weak = window.as_weak();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(window) = weak.upgrade() {
+                window.invoke_start_scan(window.get_range_text());
+            }
+        });
         return;
     };
+    let scanned = TargetSet::parse(range).ok();
     let network = state
         .networks
         .as_ref()
@@ -158,6 +174,12 @@ pub fn report(window: &AppWindow, state: &UiState) {
             compare_before: network
                 .and_then(|network| network.previous_visit)
                 .map_or(scanned_ms, |visit| visit + 1),
+            paths: state.paths.clone(),
+            interface: iface::pick_active(&state.details.interfaces).cloned(),
+            helper: state.arp.helper().map(Path::to_path_buf),
+            watch_settings: state.settings.watch.clone(),
+            scanned,
+            interfaces: state.details.interfaces.clone(),
         },
         state.ui_tx.clone(),
     );

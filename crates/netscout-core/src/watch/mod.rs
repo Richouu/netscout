@@ -5,6 +5,7 @@ pub mod files;
 mod instability;
 pub mod notify;
 mod runner;
+pub mod summary;
 pub mod system;
 mod tracker;
 

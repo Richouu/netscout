@@ -148,7 +148,7 @@ fn csv_document(hosts: &[ExportHost<'_>]) -> Result<Vec<u8>, ExportError> {
         .map_err(|error| ExportError::Csv(error.into_error().into()))
 }
 
-fn neutralize_formula(cell: &str) -> String {
+pub(crate) fn neutralize_formula(cell: &str) -> String {
     match cell.chars().next() {
         // Un temps ou une IP ne commencent jamais par ces caractères : seul le texte libre est visé.
         Some('=' | '+' | '-' | '@' | '\t' | '\r') => format!("'{cell}"),
@@ -156,7 +156,7 @@ fn neutralize_formula(cell: &str) -> String {
     }
 }
 
-fn escape_html(text: &str) -> String {
+pub(crate) fn escape_html(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

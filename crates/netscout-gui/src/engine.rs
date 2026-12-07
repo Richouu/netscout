@@ -12,7 +12,7 @@ use netscout_core::diagnose::{self, DiagnoseConfig, Sample, SystemPinger};
 use netscout_core::export::{self, ExportFormat, ExportHost};
 use netscout_core::history::{History, Snapshot, SnapshotInfo};
 use netscout_core::host::HostRecord;
-use netscout_core::report::{Report, write_pdf};
+use netscout_core::report::{self, Report, ReportFormat};
 
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
@@ -30,8 +30,10 @@ use netscout_core::settings::Settings;
 use netscout_core::smb::{self, Credentials, Share, ShareLister, SmbError};
 use netscout_core::snmp::{self, PrinterReport};
 use netscout_core::speedtest;
+use netscout_core::store::Paths;
 use netscout_core::tools::Toolbox;
-use netscout_core::watch::{JournalEntry, WatchUpdate};
+use netscout_core::watch::summary;
+use netscout_core::watch::{JournalEntry, WatchSettings, WatchUpdate};
 use netscout_core::wol;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
@@ -633,6 +635,15 @@ pub struct ReportJob {
     pub history_dir: Option<PathBuf>,
     /// Le scan de comparaison a commencé avant cet instant.
     pub compare_before: u64,
+    /// Dossier des données : journal de la surveillance (même en tâche de fond).
+    pub paths: Option<Paths>,
+    /// Interface du réseau, pour chercher un second serveur DHCP.
+    pub interface: Option<NetInterface>,
+    pub helper: Option<PathBuf>,
+    pub watch_settings: WatchSettings,
+    /// Plage scannée, pour les adresses libres.
+    pub scanned: Option<TargetSet>,
+    pub interfaces: Vec<NetInterface>,
 }
 
 /// Demande le fichier de destination, retrouve le scan de comparaison, puis écrit le rapport.
@@ -653,9 +664,11 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
                 .replace('/', "-")
         );
         let Some(file) = rfd::AsyncFileDialog::new()
-            .set_title("Rapport PDF du client")
+            .set_title("Rapport de réseau")
             .set_file_name(file_name)
             .add_filter("PDF", &["pdf"])
+            .add_filter("Page web (HTML)", &["html", "htm"])
+            .add_filter("Tableur (CSV)", &["csv"])
             .save_file()
             .await
         else {
@@ -665,6 +678,36 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
         if path.extension().is_none() {
             path.set_extension("pdf");
         }
+        let _ = ui.send(UiMessage::Notice(
+            "Rapport en préparation : recherche des serveurs DHCP…".to_owned(),
+        ));
+        let dhcp_text = match &job.interface {
+            Some(interface) => {
+                let result = dhcp::find_servers(interface, job.helper.as_deref()).await;
+                let known = job.sheet.as_ref().map_or(Dhcp::Unknown, |sheet| sheet.dhcp);
+                Some(dhcp::report(&result, known))
+            }
+            None => None,
+        };
+        let watch = match job.paths.clone() {
+            Some(paths) => tokio::task::spawn_blocking(move || {
+                report::recent_watch(&paths, netscout_core::history::now_millis())
+            })
+            .await
+            .ok()
+            .flatten(),
+            None => None,
+        };
+        let criterion = summary::unstable_criterion(&job.watch_settings);
+        let computer = report::computer_name();
+        let free = job.scanned.as_ref().and_then(|scanned| {
+            report::free_text(
+                scanned,
+                job.rows.iter().map(|row| &row.record),
+                watch.as_ref(),
+                &job.interfaces,
+            )
+        });
         let (range, before) = (job.range.clone(), job.compare_before);
         let previous = match job.history_dir.clone() {
             Some(dir) => tokio::task::spawn_blocking(move || {
@@ -692,9 +735,15 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
             sheet: job.sheet.as_ref(),
             hosts: &hosts,
             previous: previous.as_ref(),
+            computer: computer.as_deref(),
+            watch: watch.as_ref(),
+            criterion: watch.as_ref().map(|_| criterion.as_str()),
+            dhcp: dhcp_text.as_deref(),
+            free: free.as_deref(),
         };
         let mut bytes = Vec::new();
-        let message = match write_pdf(&report, &mut bytes) {
+        let format = ReportFormat::from_path(&path);
+        let message = match report::write_report(&report, format, &mut bytes) {
             Ok(()) => match tokio::fs::write(&path, bytes).await {
                 Ok(()) => format!("Rapport enregistré : {}", path.display()),
                 Err(error) => format!("Rapport impossible vers {} : {error}", path.display()),

@@ -268,6 +268,7 @@ export component WatchDialog inherits Overlay {
     callback stop();
     callback save();
     callback test-notification();
+    callback report();
 
     title: @tr("Surveillance du réseau");
     card-width: min(980px, self.width - 40px);
@@ -305,6 +306,13 @@ export component WatchDialog inherits Overlay {
             text: @tr("Arrêter");
             clicked => {
                 root.stop();
+            }
+        }
+
+        Button {
+            text: @tr("Rapport…");
+            clicked => {
+                root.report();
             }
         }
     }

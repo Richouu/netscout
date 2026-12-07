@@ -1,6 +1,7 @@
 //! `netscout-cli watch` : surveillance des arrivées, départs et changements d'IP.
 
 use std::io::IsTerminal;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -95,6 +96,23 @@ pub struct WatchArgs {
     /// surveille déjà (lancée par l'unité systemd)
     #[arg(long, hide = true)]
     service: bool,
+
+    /// Écrit le rapport de réseau (.pdf, .html ou .csv) de la surveillance en cours ou de la
+    /// dernière (son journal), avec un scan du réseau surveillé, puis quitte sans surveiller
+    #[arg(long, value_name = "FICHIER", conflicts_with_all = ["journal", "test_notification", "background"])]
+    report: Option<PathBuf>,
+}
+
+impl WatchArgs {
+    /// `watch --report F [plages]` : la même chose que `netscout-cli --report F [plages]`, qui
+    /// joint le bilan de la surveillance au rapport.
+    pub fn report_command(&self) -> Option<Vec<std::ffi::OsString>> {
+        let path = self.report.as_ref()?;
+        let mut argv: Vec<std::ffi::OsString> =
+            vec!["netscout-cli".into(), "--report".into(), path.into()];
+        argv.extend(self.ranges.iter().map(Into::into));
+        Some(argv)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]

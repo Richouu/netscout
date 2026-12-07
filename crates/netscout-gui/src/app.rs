@@ -81,6 +81,8 @@ pub(crate) struct UiState {
     pub(crate) arp: ArpStatus,
     zoom: Zoom,
     pub(crate) watch: WatchState,
+    /// Rapport demandé sans scan affiché : il suit la fin du scan lancé pour lui.
+    pub(crate) report_after_scan: bool,
     pub(crate) diagnose: DiagnoseState,
     pub(crate) ports: PortsState,
     pub(crate) speed: SpeedState,
@@ -177,6 +179,7 @@ impl App {
             arp: ArpStatus::Missing,
             zoom,
             watch: WatchState::default(),
+            report_after_scan: false,
             diagnose: DiagnoseState::default(),
             ports: PortsState::default(),
             speed: SpeedState::default(),
@@ -889,8 +892,14 @@ fn finish_scan(window: &AppWindow, state: &mut UiState, result: Result<ScanSumma
                 );
             }
             library::after_scan(window, state, &summary);
+            if std::mem::take(&mut state.report_after_scan) && !summary.cancelled {
+                library::report(window, state);
+            }
         }
-        Err(error) => window.set_error(capitalize(&error).into()),
+        Err(error) => {
+            state.report_after_scan = false;
+            window.set_error(capitalize(&error).into());
+        }
     }
 }
 

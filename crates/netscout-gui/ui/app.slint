@@ -400,8 +400,8 @@ export component AppWindow inherits Window {
                 }
             }
             MenuItem {
-                title: @tr("Rapport PDF du client…");
-                enabled: root.phase == Phase.idle && root.finished;
+                title: @tr("Rapport de réseau (PDF, HTML, CSV)…");
+                enabled: root.phase == Phase.idle;
                 activated => {
                     root.export-report();
                 }
@@ -1356,6 +1356,9 @@ export component AppWindow inherits Window {
         }
         start => {
             root.start-watch();
+        }
+        report => {
+            root.export-report();
         }
         stop => {
             root.stop-watch();

@@ -33,10 +33,12 @@ use netscout_core::osdetect::OsGuess;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
 use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX, LARGE_SCAN_THRESHOLD, TargetSet};
-use netscout_core::report::{Report, write_pdf};
+use netscout_core::report::{self, Report, ReportFormat};
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
 use netscout_core::services;
+use netscout_core::settings::Settings;
 use netscout_core::store::Paths;
+use netscout_core::watch::summary;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
@@ -132,10 +134,11 @@ struct Args {
     #[arg(long, conflicts_with_all = ["interfaces", "network"])]
     dhcp: bool,
 
-    /// Écrit aussi le rapport PDF du client : nom du réseau du carnet, nouveautés depuis la
-    /// dernière visite (historique de l'interface graphique, lu sans être modifié), appareils
-    #[arg(long, value_name = "FICHIER")]
-    pdf: Option<PathBuf>,
+    /// Écrit aussi le rapport de réseau (.pdf, .html ou .csv) : résumé, fiche du réseau et second
+    /// serveur DHCP, nouveautés depuis la dernière visite, bilan de la dernière surveillance
+    /// (journal, moins de 24 h), appareils instables, conflits, appareils et adresses libres
+    #[arg(long, visible_alias = "pdf", value_name = "FICHIER")]
+    report: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -184,7 +187,12 @@ async fn run() -> Result<ExitCode> {
         .with_writer(std::io::stderr)
         .init();
 
-    let args = Args::parse();
+    let mut args = Args::parse();
+    if let Some(Command::Watch(watch)) = &args.command
+        && let Some(argv) = watch.report_command()
+    {
+        args = Args::parse_from(argv);
+    }
     match args.command {
         Some(Command::Watch(watch)) => return watch::run(watch).await,
         Some(Command::Monitor(monitor)) => return monitor::run(monitor).await,
@@ -360,16 +368,16 @@ async fn run() -> Result<ExitCode> {
             );
         }
     }
-    if let Some(path) = &args.pdf {
+    if let Some(path) = &args.report {
         if summary.cancelled {
-            eprintln!("Scan interrompu : pas de rapport PDF.");
+            eprintln!("Scan interrompu : pas de rapport.");
         } else {
             let range = if args.ranges.is_empty() {
                 scanned.to_text()
             } else {
                 args.ranges.join(", ")
             };
-            write_report(path, &hosts, &interfaces, &range, started_ms).await?;
+            write_report(path, &hosts, &interfaces, &range, &scanned, started_ms).await?;
         }
     }
     Ok(if summary.cancelled {
@@ -379,16 +387,28 @@ async fn run() -> Result<ExitCode> {
     })
 }
 
-/// Rapport PDF : le carnet, les favoris et l'historique sont lus, jamais modifiés.
+/// Rapport de réseau : le carnet, les favoris, l'historique et le journal de la surveillance
+/// sont lus, jamais modifiés. Le second serveur DHCP est cherché par un DHCPDISCOVER.
 async fn write_report(
     path: &Path,
     hosts: &BTreeMap<Ipv4Addr, HostRecord>,
     interfaces: &[NetInterface],
     range: &str,
+    scanned: &TargetSet,
     started_ms: u64,
 ) -> Result<()> {
-    let sheet = match iface::pick_active(interfaces) {
+    let active = iface::pick_active(interfaces);
+    let sheet = match active {
         Some(interface) => Some(netinfo::read(interface).await),
+        None => None,
+    };
+    let dhcp_text = match active {
+        Some(interface) => {
+            let status = arp::detect().await;
+            let result = dhcp::find_servers(interface, status.helper()).await;
+            let known = sheet.as_ref().map_or(Dhcp::Unknown, |sheet| sheet.dhcp);
+            Some(dhcp::report(&result, known))
+        }
         None => None,
     };
     let paths = Paths::detect();
@@ -432,6 +452,17 @@ async fn write_report(
             }
         })
         .collect();
+    let watch = paths
+        .as_ref()
+        .and_then(|paths| report::recent_watch(paths, history::now_millis()));
+    let watch_settings = paths
+        .as_ref()
+        .and_then(|paths| Settings::load(&paths.settings_file()).ok())
+        .unwrap_or_default()
+        .watch;
+    let criterion = summary::unstable_criterion(&watch_settings);
+    let free = report::free_text(scanned, online.iter().copied(), watch.as_ref(), interfaces);
+    let computer = report::computer_name();
     let report = Report {
         client: network.as_ref().map(|network| network.name.as_str()),
         range,
@@ -439,9 +470,14 @@ async fn write_report(
         sheet: sheet.as_ref(),
         hosts: &rows,
         previous: previous.as_ref(),
+        computer: computer.as_deref(),
+        watch: watch.as_ref(),
+        criterion: watch.as_ref().map(|_| criterion.as_str()),
+        dhcp: dhcp_text.as_deref(),
+        free: free.as_deref(),
     };
     let mut bytes = Vec::new();
-    write_pdf(&report, &mut bytes)?;
+    report::write_report(&report, ReportFormat::from_path(path), &mut bytes)?;
     std::fs::write(path, bytes)
         .with_context(|| format!("écriture du rapport {}", path.display()))?;
     eprintln!(
@@ -753,6 +789,26 @@ mod tests {
         assert_eq!(fit("nas.lan", 24), "nas.lan");
         assert_eq!(fit("abcdef", 4), "abc…");
         assert_eq!(fit("éèàù", 4), "éèàù");
+    }
+
+    #[test]
+    fn report_options_choose_the_format_and_watch_report_scans() {
+        let args = Args::try_parse_from(["netscout-cli", "--pdf", "r.pdf"]).unwrap();
+        assert_eq!(args.report, Some(PathBuf::from("r.pdf")));
+        let args =
+            Args::try_parse_from(["netscout-cli", "watch", "--report", "r.html", "10.0.0.0/24"])
+                .unwrap();
+        let Some(Command::Watch(watch)) = &args.command else {
+            panic!("watch attendu");
+        };
+        let scan = Args::try_parse_from(watch.report_command().unwrap()).unwrap();
+        assert!(scan.command.is_none());
+        assert_eq!(scan.report, Some(PathBuf::from("r.html")));
+        assert_eq!(scan.ranges, ["10.0.0.0/24"]);
+        assert!(
+            Args::try_parse_from(["netscout-cli", "watch", "--report", "r.csv", "--journal"])
+                .is_err()
+        );
     }
 
     #[test]
