@@ -1,5 +1,7 @@
 //! Fenêtre « Surveillance » : réglages, surveillance dans la fenêtre, tâche de fond, journal.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use netscout_core::arp;
@@ -224,6 +226,23 @@ fn show_entries(window: &AppWindow, entries: &[JournalEntry]) {
         .map(entry_row)
         .collect();
     window.set_watch_entries(ModelRc::new(VecModel::from(rows)));
+}
+
+/// Tient à jour la pastille et le titre de la fenêtre principale : une surveillance en tâche
+/// de fond se voit dès l'ouverture, et son arrêt quelques secondes après.
+pub fn watch_status_timer(window: &AppWindow, state: &Rc<RefCell<UiState>>) -> Timer {
+    refresh_status(window, &state.borrow());
+    let timer = Timer::default();
+    let weak = window.as_weak();
+    let state = Rc::clone(state);
+    timer.start(TimerMode::Repeated, JOURNAL_POLL, move || {
+        if let Some(window) = weak.upgrade()
+            && let Ok(state) = state.try_borrow()
+        {
+            refresh_status(&window, &state);
+        }
+    });
+    timer
 }
 
 /// État affiché : la surveillance de cette fenêtre, une autre (tâche de fond), ou aucune.

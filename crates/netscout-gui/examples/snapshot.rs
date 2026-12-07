@@ -15,7 +15,8 @@
 //! `watch-interval=texte` l'ouvre en mode personnalisé avec ce texte dans le champ d'intervalle,
 //! `watch-help=N[,P]` l'ouvre avec l'explication N ouverte (comme son bouton « ? »), puis fait
 //! défiler ses réglages de P pixels, `watch-reopen=N` l'ouvre avec l'explication N, la ferme et
-//! la rouvre,
+//! la rouvre, `watch-start=IP` démarre la surveillance, ferme son dialogue puis ouvre la fiche de
+//! cet appareil (`-` : aucune),
 //! `keys=dialogue:texte` ouvre `diagnose`, `settings`, `watch` ou `history` comme le menu (`main` :
 //! aucun) puis
 //! tape ce texte au clavier (`\\n` : Entrée), pour voir quel champ le reçoit,
@@ -265,6 +266,15 @@ fn main() -> Result<()> {
                 window.set_watch_help(value.parse().unwrap_or(-1));
                 window.invoke_close_watch();
                 window.invoke_show_watch();
+                return;
+            }
+            "watch-start" => {
+                window.invoke_show_watch();
+                window.invoke_start_watch();
+                window.invoke_close_watch();
+                if value != "-" {
+                    window.invoke_select_host(value.into());
+                }
                 return;
             }
             "watch-interval" => {

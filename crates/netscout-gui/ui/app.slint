@@ -41,6 +41,52 @@ component Banner inherits Rectangle {
     }
 }
 
+/// Pastille de la surveillance, toujours visible : active (vert) ou arrêtée (gris). Un clic
+/// ouvre la surveillance.
+component WatchBadge inherits Rectangle {
+    in property <WatchStatus> status;
+    callback clicked();
+
+    property <bool> active: root.status != WatchStatus.stopped;
+    property <brush> ink: root.active ? Theme.online : Theme.offline;
+
+    height: 26px;
+    border-radius: 13px;
+    background: root.active ? Theme.online-soft : Theme.offline-soft;
+    border-width: touch.has-hover ? 1px : 0px;
+    border-color: root.ink;
+    accessible-role: button;
+    accessible-label: badge-text.text;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 12px;
+        spacing: 6px;
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 8px;
+            height: 8px;
+            border-radius: 4px;
+            background: root.ink;
+        }
+
+        badge-text := Text {
+            vertical-alignment: center;
+            font-weight: 600;
+            color: root.ink;
+            text: root.status == WatchStatus.running ? @tr("Surveillance active") : root.status == WatchStatus.elsewhere ? @tr("Surveillance active (tâche de fond)") : @tr("Surveillance arrêtée");
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 export component AppWindow inherits Window {
     in-out property <string> range-text;
     in property <Phase> phase: Phase.idle;
@@ -302,7 +348,7 @@ export component AppWindow inherits Window {
     /// sous Linux pour revenir à la police du système.
     in property <string> font-family: "Noto Sans";
 
-    title: @tr("NetScout");
+    title: root.watch-status == WatchStatus.stopped ? @tr("NetScout") : @tr("NetScout — surveillance active");
     default-font-family: root.font-family;
     // Sous Wayland, l'icône vient du .desktop via l'identifiant d'application ; celle-ci sert à X11.
     icon: @image-url("../../../packaging/org.netscout.NetScout.svg");
@@ -742,6 +788,14 @@ export component AppWindow inherits Window {
 
             Rectangle {
                 horizontal-stretch: 1;
+            }
+
+            WatchBadge {
+                y: (parent.height - self.height) / 2;
+                status: root.watch-status;
+                clicked => {
+                    root.show-watch();
+                }
             }
 
             // Compteur d'appareils en ligne.

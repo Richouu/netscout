@@ -50,6 +50,7 @@ pub struct App {
     runtime: Runtime,
     cancel: Rc<RefCell<Option<CancellationToken>>>,
     state: Rc<RefCell<UiState>>,
+    _watch_status: slint::Timer,
 }
 
 /// État du thread UI.
@@ -189,12 +190,14 @@ impl App {
             .context("impossible de démarrer la réception des résultats")?;
         let public_ip = state.borrow().settings.public_ip;
         engine::spawn_startup(runtime.handle(), public_ip, ui_tx);
+        let watch_status = watch::watch_status_timer(&window, &state);
 
         Ok(Self {
             window,
             runtime,
             cancel,
             state,
+            _watch_status: watch_status,
         })
     }
 
