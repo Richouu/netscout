@@ -56,7 +56,7 @@ Testé sous Fedora 44. Le helper ARP va dans `/usr/libexec/netscout/`, avec sa c
 Téléchargez aussi `SHA256SUMS`, dans le même dossier que le paquet.
 
 - **Linux** : `sha256sum -c --ignore-missing SHA256SUMS`. Le fichier téléchargé doit être marqué `OK`.
-- **Windows**, dans PowerShell : `Get-FileHash -Algorithm SHA256 .\nom-du-fichier`. Le résultat doit être identique à la ligne de ce fichier dans `SHA256SUMS` (les majuscules ne comptent pas).
+- **Windows**, dans PowerShell, depuis le dossier du téléchargement : `Get-FileHash -Algorithm SHA256 .\nom-du-fichier`. Le résultat doit être identique à la ligne de ce fichier dans `SHA256SUMS` (les majuscules ne comptent pas).
 
 ## Configuration
 
