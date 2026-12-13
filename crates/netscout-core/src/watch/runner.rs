@@ -29,8 +29,12 @@ use crate::range::TargetSet;
 use crate::scanner::{self, LinkLayer, ScanConfig, ScanEvent};
 use crate::settings::Settings;
 
-/// Attente d'une réponse à la sonde de suivi, ping puis ARP.
+/// Attente d'une réponse au ping de la sonde de suivi.
 const FOLLOWUP_TIMEOUT: Duration = Duration::from_secs(1);
+/// Attente de l'ARP de la sonde de suivi. Pour un appareil muet, le helper fait huit passages
+/// d'une demi-attente chacun : 2 s au plus ici. À 1 s, une sonde manquée durait 5 s avec le ping,
+/// toute la période de la sonde, et le départ tombait jusqu'à 5 s après le délai réglé.
+const FOLLOWUP_ARP_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Ce qui sonde le réseau, remplaçable dans les tests.
 pub struct Sources<P, I, N, A> {
@@ -130,9 +134,24 @@ where
             break;
         };
         let now = Instant::now().into_std();
+        // L'absence se compte depuis le début des sondes, qui ont lieu à intervalles réguliers :
+        // mesurée à leur fin, elle variait avec la durée de chaque sonde.
+        let probed_at = started.into_std();
         if primed {
             let mut changes = tracker.see_passive(&seen, &answered, now);
-            tracker.answered(&answered, now);
+            tracker.answered(&answered, probed_at);
+            // En mode ARP, le passage interroge chaque adresse de la plage : un appareil présent
+            // qui n'y répond pas a manqué une sonde, comme à la sonde de suivi. Avec des passages
+            // rapprochés, celle-ci passait rarement et le départ tardait.
+            if sources.arp.is_some() {
+                let probed: Vec<Ipv4Addr> = followup_targets(&tracker, &setup.scan.interfaces)
+                    .iter()
+                    .map(|device| device.ip)
+                    .collect();
+                let replied: HashSet<Ipv4Addr> = answered.iter().copied().collect();
+                tracker.probed(&probed, &replied, probed_at);
+                changes.extend(tracker.expire_silent(probed_at, MISSED_PASSES_BEFORE_LEAVING));
+            }
             name_arrivals(&mut changes, &mut tracker, &sources, &setup.scan).await;
             changes.extend(tracker.expire(now));
             report(changes, &setup.settings, &sources, &mut files, &updates).await;
@@ -178,7 +197,9 @@ where
             if let Some(every) = setup.settings.followup()
                 && Instant::now() >= next_followup
             {
-                next_followup = Instant::now() + every;
+                let probed_at = Instant::now();
+                next_followup = probed_at + every;
+                let probed_at = probed_at.into_std();
                 let mut present = followup_targets(&tracker, &setup.scan.interfaces);
                 let departed: Vec<Sighting> = tracker
                     .recently_departed(Instant::now().into_std())
@@ -193,7 +214,7 @@ where
                 let _ = updates.send(WatchUpdate::Followup(load)).await;
                 let now = Instant::now().into_std();
                 let probed: Vec<Ipv4Addr> = present.iter().map(|device| device.ip).collect();
-                tracker.probed(&probed, &answered, now);
+                tracker.probed(&probed, &answered, probed_at);
                 let returned: Vec<Sighting> = departed
                     .into_iter()
                     .filter(|device| answered.contains(&device.ip))
@@ -201,9 +222,9 @@ where
                 let mut changes = tracker.see(&returned, now);
                 tracker.answered(
                     &returned.iter().map(|device| device.ip).collect::<Vec<_>>(),
-                    now,
+                    probed_at,
                 );
-                changes.extend(tracker.expire_silent(now, MISSED_PASSES_BEFORE_LEAVING));
+                changes.extend(tracker.expire_silent(probed_at, MISSED_PASSES_BEFORE_LEAVING));
                 changes.extend(instability.observe(&present, &answered, now));
                 report(changes, &setup.settings, &sources, &mut files, &updates).await;
             }
@@ -350,7 +371,7 @@ where
             }
             load.arp = true;
             let (replies_tx, mut replies) = mpsc::channel(64);
-            let sweep = sweeper.sweep(jobs, FOLLOWUP_TIMEOUT, replies_tx, cancel.child_token());
+            let sweep = sweeper.sweep(jobs, FOLLOWUP_ARP_TIMEOUT, replies_tx, cancel.child_token());
             let collect = async {
                 while let Some(reply) = replies.recv().await {
                     if targets.contains(reply.ip) {
@@ -830,15 +851,48 @@ mod tests {
         }
     }
 
-    impl Prober for Radio {
-        async fn probe(&self, target: Ipv4Addr, _ctx: &ProbeContext) -> Option<Alive> {
-            self.answering(|ping, _| ping)
+    /// Table des voisins du système : une entrée reste confirmée un moment après la dernière
+    /// réponse de l'appareil (une trentaine de secondes sous Linux).
+    struct LingeringNeighbors {
+        radio: Radio,
+        hold: Duration,
+        heard: Mutex<HashMap<Ipv4Addr, (MacAddr, Instant)>>,
+    }
+
+    impl NeighborSource for LingeringNeighbors {
+        async fn snapshot(&self) -> Result<Vec<Neighbor>, NeighborError> {
+            let now = Instant::now();
+            let mut heard = self.heard.lock().unwrap();
+            for (ip, mac) in self.radio.answering(|_, arp| arp) {
+                heard.insert(ip, (mac, now));
+            }
+            Ok(heard
                 .iter()
-                .any(|(ip, _)| *ip == target)
-                .then_some(Alive {
-                    detection: Detection::Icmp,
-                    rtt: Duration::from_millis(1),
+                .filter(|(_, (_, at))| now.duration_since(*at) < self.hold)
+                .map(|(ip, (mac, _))| Neighbor {
+                    ip: *ip,
+                    mac: *mac,
+                    state: NeighborState::Reachable,
                 })
+                .collect())
+        }
+    }
+
+    /// Comme les vraies sondes, une adresse muette coûte l'attente entière : le ping attend
+    /// `timeout`, le helper ARP huit passages d'une demi-attente.
+    impl Prober for Radio {
+        async fn probe(&self, target: Ipv4Addr, ctx: &ProbeContext) -> Option<Alive> {
+            let alive = self
+                .answering(|ping, _| ping)
+                .iter()
+                .any(|(ip, _)| *ip == target);
+            if !alive {
+                tokio::time::sleep(ctx.timeout).await;
+            }
+            alive.then_some(Alive {
+                detection: Detection::Icmp,
+                rtt: Duration::from_millis(1),
+            })
         }
     }
 
@@ -860,17 +914,31 @@ mod tests {
         async fn sweep(
             &self,
             jobs: Vec<arp::SweepJob>,
-            _timeout: Duration,
+            timeout: Duration,
             replies: mpsc::Sender<arp::ArpReply>,
             _cancel: CancellationToken,
         ) -> Vec<arp::SweepJob> {
-            for (ip, mac) in self.answering(|_, arp| arp) {
-                let swept = jobs.iter().any(|job| {
+            let swept = |ip: Ipv4Addr| {
+                jobs.iter().any(|job| {
                     job.ranges
                         .iter()
                         .any(|(start, end)| (*start..=*end).contains(&ip))
-                });
-                if swept {
+                })
+            };
+            let answering = self.answering(|_, arp| arp);
+            let targets = jobs
+                .iter()
+                .flat_map(|job| job.ranges.iter())
+                .map(|(start, end)| u32::from(*end) - u32::from(*start) + 1);
+            let found = answering.iter().filter(|(ip, _)| swept(*ip)).count();
+            let passes = if targets.sum::<u32>() as usize > found {
+                8
+            } else {
+                1
+            };
+            tokio::time::sleep(timeout / 2 * passes).await;
+            for (ip, mac) in answering {
+                if swept(ip) {
                     let reply = arp::ArpReply {
                         ip,
                         mac,
@@ -1018,9 +1086,23 @@ mod tests {
         assert_eq!(titles, ["Appareil instable"]);
     }
 
+    fn absent(events: &[(Duration, Event)], last: u8) -> Vec<u64> {
+        events
+            .iter()
+            .filter_map(|(_, event)| match event {
+                Event::Left {
+                    device,
+                    absent_secs,
+                } if device.ip == ip(last) => Some(*absent_secs),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// réglages par défaut (délai de 10 s, sonde toutes les 5 s, passages toutes les
     /// minutes) : .9 s'en va à 2 s et passe hors ligne au plus 15 s après, quand il n'a plus
-    /// répondu depuis 10 s, sans attendre le passage ; .7
+    /// répondu depuis 10 s tout juste (l'absence se compte depuis le début de la sonde), sans
+    /// attendre le passage ; .7
     /// coupe 30 s toutes les minutes : chaque coupure est un départ puis un retour, et le
     /// troisième retour en moins de 2 min le rend instable.
     #[tokio::test(start_paused = true)]
@@ -1093,10 +1175,11 @@ mod tests {
         let gone = left(9);
         assert_eq!(gone.len(), 1, "{events:?}");
         assert!(
-            (Duration::from_secs(2 + 5)..=Duration::from_secs(2 + 15)).contains(&gone[0]),
+            (Duration::from_secs(2 + 5)..Duration::from_secs(2 + 15)).contains(&gone[0]),
             ".9 hors ligne après {:?}",
             gone[0]
         );
+        assert_eq!(absent(&events, 9), [10], "{events:?}");
         assert_eq!(left(7).len(), 3, "{events:?}");
         let back = events
             .iter()
@@ -1112,5 +1195,87 @@ mod tests {
             matches!(unstable[..], [Event::Unstable { device, outages: 3, .. }] if device.ip == ip(7)),
             "{events:?}"
         );
+    }
+    /// Passages toutes les 5 s, délai de 10 s : le passage ARP compte comme une sonde. .9
+    /// s'en va à 2 s ; il passe hors ligne 10 s après sa dernière réponse, à une sonde près,
+    /// alors que la table des voisins le garde encore 30 s.
+    #[tokio::test(start_paused = true)]
+    async fn passes_every_five_seconds_keep_the_ten_seconds_grace() {
+        let dir = TempDir::new("watch-five");
+        let paths = Paths::under(&dir.0);
+        let radio = Radio::default();
+        for last in [7, 9, 20] {
+            radio.set(last, true, true);
+        }
+        let setup = WatchSetup {
+            scan: ScanConfig::new(TargetSet::parse("10.0.0.1-20").unwrap()),
+            network: "10.0.0.0/24".into(),
+            settings: WatchSettings {
+                mode: WatchMode::Custom,
+                custom_interval_secs: 5,
+                ..WatchSettings::default()
+            },
+            settings_file: None,
+        };
+        let sources = Sources {
+            prober: Arc::new(radio.clone()),
+            inspector: Arc::new(Names),
+            neighbors: Arc::new(LingeringNeighbors {
+                radio: radio.clone(),
+                hold: Duration::from_secs(30),
+                heard: Mutex::default(),
+            }),
+            arp: Some(Arc::new(radio.clone())),
+            oui: Arc::new(OuiDb::embedded()),
+            notifier: Arc::new(Recorder::default()) as Arc<dyn Notifier>,
+        };
+        let files = WatchFiles::open(&paths).unwrap();
+        let (updates_tx, mut updates) = mpsc::channel(64);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(run(setup, sources, files, updates_tx, cancel.clone()));
+        assert!(matches!(
+            next_event(&mut updates).await,
+            Event::Started { present: 3, .. }
+        ));
+        let started = Instant::now();
+        let network = radio.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            network.set(9, false, false);
+        });
+        let collect = async {
+            let mut events = Vec::new();
+            while let Some(update) = updates.recv().await {
+                if let WatchUpdate::Entry(entry) = update {
+                    events.push((started.elapsed(), entry.event));
+                }
+            }
+            events
+        };
+        let stop = async {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            cancel.cancel();
+        };
+        let (events, ()) = tokio::join!(collect, stop);
+        task.await.unwrap().unwrap();
+
+        let gone: Vec<Duration> = events
+            .iter()
+            .filter(|(_, event)| matches!(event, Event::Left { device, .. } if device.ip == ip(9)))
+            .map(|(at, _)| *at)
+            .collect();
+        assert_eq!(gone.len(), 1, "{events:?}");
+        assert!(
+            gone[0] < Duration::from_secs(2 + 10 + 5),
+            ".9 hors ligne après {:?}",
+            gone[0]
+        );
+        let absent = absent(&events, 9);
+        assert!((10..15).contains(&absent[0]), "{events:?}");
+        let others = events
+            .iter()
+            .filter(|(_, event)| matches!(event, Event::Left { device, .. } if device.ip != ip(9)))
+            .count();
+        assert_eq!(others, 0, "{events:?}");
     }
 }
