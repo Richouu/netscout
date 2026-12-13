@@ -243,14 +243,11 @@ impl Tracker {
         }
     }
 
-    /// Appareils présents aux IP qui ont répondu aux sondes.
+    /// Appareils qui ont répondu aux sondes à ces IP. Une réponse vaut pour un seul appareil :
+    /// le plus récemment vu à cette IP. Après la réattribution d'une IP, l'ancien appareil
+    /// restait sinon présent grâce aux réponses du nouveau.
     fn answering(&self, ips: impl Iterator<Item = Ipv4Addr>) -> HashSet<DeviceKey> {
-        let ips: Vec<Ipv4Addr> = ips.collect();
-        self.present
-            .iter()
-            .filter(|(_, p)| ips.contains(&p.device.ip))
-            .map(|(k, _)| *k)
-            .collect()
+        ips.filter_map(|ip| self.key_at(ip)).collect()
     }
 
     /// Départs décidés entre deux passages par la sonde de suivi : au moins `missed` sondes
@@ -401,6 +398,39 @@ mod tests {
         let changes = tracker.see(&[device(1, Some(1)), phone.clone()], start);
         assert_eq!(kinds(&changes), [(ChangeKind::Arrived, phone.ip)]);
         assert!(tracker.see(&[phone], start).is_empty());
+    }
+
+    /// L'IP d'un appareil parti est donnée à un autre : les réponses à cette IP viennent du
+    /// nouveau, et l'ancien part au bout du délai au lieu de rester présent grâce à elles.
+    #[test]
+    fn answers_at_a_reassigned_ip_keep_only_the_new_device() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(Duration::from_secs(10));
+        let old = device(30, Some(0x30));
+        let new = device(30, Some(0x31));
+        tracker.inventory(std::slice::from_ref(&old), start);
+        tracker.probed(&[old.ip], &[old.ip].into(), start);
+        let step = Duration::from_secs(5);
+        let arrived = tracker.see(std::slice::from_ref(&new), start + step);
+        assert_eq!(kinds(&arrived), [(ChangeKind::Arrived, new.ip)]);
+        let mut left = Vec::new();
+        for n in 1..=4 {
+            let now = start + step * n;
+            tracker.probed_between(&[new.ip], &[new.ip].into(), now, now);
+            left.extend(tracker.expire_silent(now, 2));
+        }
+        assert_eq!(
+            kinds(&left),
+            [(
+                ChangeKind::Left {
+                    absent_for: Duration::from_secs(10)
+                },
+                old.ip
+            )]
+        );
+        assert_eq!(left[0].device.mac, old.mac);
+        let present: Vec<Option<MacAddr>> = tracker.present().iter().map(|d| d.mac).collect();
+        assert_eq!(present, [new.mac]);
     }
 
     /// entre deux passages, la sonde de suivi décide d'un départ en 10 s ; une seule
