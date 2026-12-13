@@ -99,7 +99,12 @@ pub struct WatchArgs {
 
     /// Écrit le rapport de réseau (.pdf, .html ou .csv) de la surveillance en cours ou de la
     /// dernière (son journal), avec un scan du réseau surveillé, puis quitte sans surveiller
-    #[arg(long, value_name = "FICHIER", conflicts_with_all = ["journal", "test_notification", "background"])]
+    #[arg(
+        long,
+        value_name = "FICHIER",
+        value_parser = crate::report_file,
+        conflicts_with_all = ["journal", "test_notification", "background"]
+    )]
     report: Option<PathBuf>,
 }
 

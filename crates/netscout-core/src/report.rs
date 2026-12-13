@@ -236,15 +236,20 @@ pub enum ReportFormat {
 
 impl ReportFormat {
     pub fn from_path(path: &Path) -> Self {
-        match path
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .map(str::to_ascii_lowercase)
-            .as_deref()
-        {
-            Some("html" | "htm") => Self::Html,
-            Some("csv") => Self::Csv,
-            _ => Self::Pdf,
+        Self::from_extension(path).unwrap_or(Self::Pdf)
+    }
+
+    /// Format désigné par l'extension du fichier, le PDF sans extension ; `None` pour une
+    /// extension qui n'est pas celle d'un format de rapport.
+    pub fn from_extension(path: &Path) -> Option<Self> {
+        let Some(ext) = path.extension() else {
+            return Some(Self::Pdf);
+        };
+        match ext.to_str().map(str::to_ascii_lowercase).as_deref() {
+            Some("pdf") => Some(Self::Pdf),
+            Some("html" | "htm") => Some(Self::Html),
+            Some("csv") => Some(Self::Csv),
+            _ => None,
         }
     }
 }
@@ -1413,6 +1418,20 @@ mod tests {
         assert_eq!(
             ReportFormat::from_path(Path::new("rapport")),
             ReportFormat::Pdf
+        );
+    }
+
+    #[test]
+    fn an_unknown_extension_names_no_format() {
+        assert_eq!(ReportFormat::from_extension(Path::new("a.txt")), None);
+        assert_eq!(ReportFormat::from_extension(Path::new("a.pdf.bak")), None);
+        assert_eq!(
+            ReportFormat::from_extension(Path::new("a.HTM")),
+            Some(ReportFormat::Html)
+        );
+        assert_eq!(
+            ReportFormat::from_extension(Path::new("rapport")),
+            Some(ReportFormat::Pdf)
         );
     }
 

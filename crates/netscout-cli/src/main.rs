@@ -137,7 +137,7 @@ struct Args {
     /// Écrit aussi le rapport de réseau (.pdf, .html ou .csv) : résumé, fiche du réseau et second
     /// serveur DHCP, nouveautés depuis la dernière visite, bilan de la dernière surveillance
     /// (journal, moins de 24 h), appareils instables, conflits, appareils et adresses libres
-    #[arg(long, visible_alias = "pdf", value_name = "FICHIER")]
+    #[arg(long, visible_alias = "pdf", value_name = "FICHIER", value_parser = report_file)]
     report: Option<PathBuf>,
 }
 
@@ -493,6 +493,19 @@ async fn write_report(
     Ok(())
 }
 
+/// Fichier du rapport : son extension choisit le format. Une autre extension est refusée tout de
+/// suite, avant le scan, plutôt que d'écrire un PDF dans un fichier « .txt ».
+fn report_file(value: &str) -> std::result::Result<PathBuf, String> {
+    let path = PathBuf::from(value);
+    match ReportFormat::from_extension(&path) {
+        Some(_) => Ok(path),
+        None => Err(format!(
+            "extension « .{} » non reconnue : le rapport s'écrit en .pdf, .html ou .csv",
+            path.extension().unwrap_or_default().to_string_lossy()
+        )),
+    }
+}
+
 fn resolve_targets(args: &Args, interfaces: &[NetInterface]) -> Result<TargetSet> {
     if !args.ranges.is_empty() {
         return Ok(TargetSet::parse(&args.ranges.join(","))?);
@@ -809,6 +822,25 @@ mod tests {
             Args::try_parse_from(["netscout-cli", "watch", "--report", "r.csv", "--journal"])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn report_with_an_unknown_extension_is_refused_before_scanning() {
+        for argv in [
+            &["netscout-cli", "10.0.0.0/24", "--report", "x.txt"][..],
+            &["netscout-cli", "watch", "--report", "x.txt"],
+        ] {
+            let error = Args::try_parse_from(argv)
+                .err()
+                .expect("rapport .txt refusé")
+                .to_string();
+            assert!(error.contains("« .txt » non reconnue"), "{error}");
+            assert!(error.contains(".pdf, .html ou .csv"), "{error}");
+        }
+        for file in ["r.HTML", "r.htm", "rapport"] {
+            let args = Args::try_parse_from(["netscout-cli", "--report", file]).unwrap();
+            assert_eq!(args.report, Some(PathBuf::from(file)));
+        }
     }
 
     #[test]
