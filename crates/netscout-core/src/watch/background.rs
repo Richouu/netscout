@@ -221,9 +221,9 @@ mod linux {
 
         #[test]
         fn unit_quotes_the_program_path() {
-            let text = unit_text(Path::new("/home/r/Logiciel Tech/50%$\"x/netscout-cli")).unwrap();
+            let text = unit_text(Path::new("/opt/Mes outils/50%$\"x/netscout-cli")).unwrap();
             assert!(text.contains(
-                "ExecStart=\"/home/r/Logiciel Tech/50%%$$\\\"x/netscout-cli\" watch --service\n"
+                "ExecStart=\"/opt/Mes outils/50%%$$\\\"x/netscout-cli\" watch --service\n"
             ));
             assert!(text.contains("WantedBy=default.target"));
             assert!(unit_text(Path::new("/tmp/a\nb")).is_err());

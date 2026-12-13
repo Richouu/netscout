@@ -10,11 +10,13 @@ depends=$(bash -c '. /src/packaging/arch/PKGBUILD; echo "${depends[@]}"')
 pacman -S --noconfirm --needed $depends >/dev/null
 grep -q 'native' /etc/makepkg.conf /etc/makepkg.conf.d/*.conf 2>/dev/null && { echo "makepkg.conf du conteneur réglé sur native"; exit 1; }
 useradd -m builder
-mkdir /home/builder/b
-cp /src/packaging/arch/PKGBUILD /src/packaging/arch/netscout.install "/src/dist/netscout-$version.tar.gz" /home/builder/b/
-chown -R builder /home/builder/b
-su builder -c 'cd ~/b && makepkg --noconfirm > makepkg.log 2>&1 || { tail -60 makepkg.log; exit 1; }'
-pkg=$(ls /home/builder/b/netscout-[0-9]*-x86_64.pkg.tar.zst)
+# Hors du dossier personnel : makepkg note le dossier de construction dans .BUILDINFO.
+mkdir -p /build/b
+cp /src/packaging/arch/PKGBUILD /src/packaging/arch/netscout.install "/src/dist/netscout-$version.tar.gz" /build/b/
+chown -R builder /build
+su builder -c 'cd /build/b && makepkg --noconfirm > makepkg.log 2>&1 || { tail -60 makepkg.log; exit 1; }'
+pkg=$(ls /build/b/netscout-[0-9]*-x86_64.pkg.tar.zst)
+sh /src/packaging/check-release.sh "$pkg"
 cp "$pkg" /out/
 pacman -U --noconfirm "$pkg" >/dev/null
 sh /src/packaging/arch/check-portable.sh "$pkg"
