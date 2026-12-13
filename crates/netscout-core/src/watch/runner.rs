@@ -215,9 +215,13 @@ where
                 let now = Instant::now().into_std();
                 let probed: Vec<Ipv4Addr> = present.iter().map(|device| device.ip).collect();
                 tracker.probed_between(&probed, &answered, probed_at, now);
+                // Une réponse à l'IP d'un appareil parti ne le fait revenir que si personne d'autre
+                // ne l'occupe : après une réattribution, elle vient du nouvel appareil.
                 let returned: Vec<Sighting> = departed
                     .into_iter()
-                    .filter(|device| answered.contains(&device.ip))
+                    .filter(|device| {
+                        answered.contains(&device.ip) && !tracker.taken_by_another(device)
+                    })
                     .collect();
                 let mut changes = tracker.see(&returned, now);
                 tracker.answered(
@@ -834,6 +838,11 @@ mod tests {
     struct Radio(Arc<Mutex<Radios>>);
 
     impl Radio {
+        /// Un autre appareil (`mac`) répond désormais à cette IP.
+        fn give(&self, last: u8, mac: MacAddr) {
+            self.0.lock().unwrap().insert(ip(last), (mac, true, true));
+        }
+
         fn set(&self, last: u8, ping: bool, arp: bool) {
             self.0
                 .lock()
@@ -1320,6 +1329,81 @@ mod tests {
         assert_eq!(others, 0, "{events:?}");
         // Passages et sondes de suivi balaient bien en ARP : une dizaine de chaque en 60 s.
         assert!(sweeps.load(Ordering::Relaxed) >= 10, "{sweeps:?}");
+    }
+
+    /// .9 s'en va à 2 s et un autre appareil reprend aussitôt son IP. Le passage suivant voit le
+    /// nouveau ; l'ancien part une seule fois, et les réponses du nouveau à la sonde de suivi ne
+    /// le font pas revenir.
+    #[tokio::test(start_paused = true)]
+    async fn a_reassigned_ip_does_not_bring_the_old_device_back() {
+        let dir = TempDir::new("watch-reassigned");
+        let paths = Paths::under(&dir.0);
+        let radio = Radio::default();
+        for last in [7, 9, 20] {
+            radio.set(last, true, true);
+        }
+        let mut scan = ScanConfig::new(TargetSet::parse("10.0.0.1-20").unwrap());
+        scan.interfaces = lan();
+        scan.timeout = Duration::from_millis(100);
+        let setup = WatchSetup {
+            scan,
+            network: "10.0.0.0/24".into(),
+            settings: WatchSettings::default(),
+            settings_file: None,
+        };
+        let sources = Sources {
+            prober: Arc::new(radio.clone()),
+            inspector: Arc::new(Names),
+            neighbors: Arc::new(radio.clone()),
+            arp: Some(Arc::new(radio.clone())),
+            oui: Arc::new(OuiDb::embedded()),
+            notifier: Arc::new(Recorder::default()) as Arc<dyn Notifier>,
+        };
+        let files = WatchFiles::open(&paths).unwrap();
+        let (updates_tx, mut updates) = mpsc::channel(64);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(run(setup, sources, files, updates_tx, cancel.clone()));
+        assert!(matches!(
+            next_event(&mut updates).await,
+            Event::Started { present: 3, .. }
+        ));
+        let newcomer = MacAddr::new([0x02, 0, 0, 0, 0, 0x99]);
+        let network = radio.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            network.give(9, newcomer);
+        });
+        let collect = async {
+            let mut events = Vec::new();
+            while let Some(update) = updates.recv().await {
+                if let WatchUpdate::Entry(entry) = update {
+                    events.push(entry.event);
+                }
+            }
+            events
+        };
+        let stop = async {
+            tokio::time::sleep(Duration::from_secs(4 * 60)).await;
+            cancel.cancel();
+        };
+        let (events, ()) = tokio::join!(collect, stop);
+        task.await.unwrap().unwrap();
+        let old = Some(mac(9));
+        let left = events
+            .iter()
+            .filter(|event| matches!(event, Event::Left { device, .. } if device.mac == old))
+            .count();
+        let back = events
+            .iter()
+            .filter(|event| matches!(event, Event::Arrived { device, .. } if device.mac == old))
+            .count();
+        let arrived_new = events
+            .iter()
+            .filter(|event| {
+                matches!(event, Event::Arrived { device, .. } if device.mac == Some(newcomer))
+            })
+            .count();
+        assert_eq!((left, back, arrived_new), (1, 0, 1), "{events:?}");
     }
 
     /// Un passage ARP de 12 s, plus long que le délai de 10 s : les appareils qui y répondent

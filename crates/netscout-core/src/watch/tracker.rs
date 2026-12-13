@@ -342,6 +342,13 @@ impl Tracker {
         }
     }
 
+    /// Un autre appareil présent occupe l'IP de `device` : une réponse à cette IP vient de lui,
+    /// pas de `device`.
+    pub fn taken_by_another(&self, device: &Sighting) -> bool {
+        self.key_at(device.ip)
+            .is_some_and(|key| key != device.key())
+    }
+
     /// Appareil présent à cette IP, le plus récemment vu s'il y en a plusieurs.
     fn key_at(&self, ip: Ipv4Addr) -> Option<DeviceKey> {
         self.present
