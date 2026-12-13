@@ -47,9 +47,7 @@ Testé sous Fedora 44. Le helper ARP va dans `/usr/libexec/netscout/`, avec sa c
 
 ### Windows 10 et 11 (64 bits)
 
-- **Installateur** `netscout-0.7.0-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`. Installé avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation ; sinon Windows pose la question à la première attente d'un test de débit.
-- **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
-- NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
+Aucun téléchargement Windows n'est disponible pour le moment. En attendant, il est possible de [construire NetScout pour Windows depuis Linux](#construire-les-livrables).
 
 ### Vérifier le téléchargement (facultatif)
 
