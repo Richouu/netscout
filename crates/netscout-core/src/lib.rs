@@ -37,6 +37,8 @@ pub mod smb;
 pub mod snmp;
 pub mod speedtest;
 pub mod store;
+#[cfg(test)]
+mod test_support;
 pub mod tools;
 pub mod watch;
 pub mod web;

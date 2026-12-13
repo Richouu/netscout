@@ -516,11 +516,9 @@ mod tests {
     /// Faux helper : un script qui répond pour 10.0.0.2, avec ou sans `{"settled":true}`.
     #[cfg(unix)]
     async fn sweep_with(script: &str) -> (Vec<SweepJob>, Vec<ArpReply>) {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(HELPER_NAME);
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_support::write_script(&path, script).unwrap();
         let job = SweepJob {
             interface: "eth0".into(),
             ranges: vec![(Ipv4Addr::new(10, 0, 0, 1), Ipv4Addr::new(10, 0, 0, 254))],

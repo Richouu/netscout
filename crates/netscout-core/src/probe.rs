@@ -244,9 +244,7 @@ mod tests {
 
     #[tokio::test]
     async fn refused_port_means_alive() {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        drop(listener);
+        let (_reserved, port) = crate::test_support::closed_port();
         let alive = tcp_probe(Ipv4Addr::LOCALHOST, &context(&[port]))
             .await
             .unwrap();

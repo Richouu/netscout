@@ -469,18 +469,16 @@ Workgroup|WORKGROUP|NAS
     #[cfg(unix)]
     #[tokio::test]
     async fn inventory_keeps_disk_shares_and_errors_per_server() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let smbclient = dir.path().join("smbclient");
-        std::fs::write(
+        crate::test_support::write_script(
             &smbclient,
-            format!(
+            &format!(
                 "#!/bin/sh\ncase \"$2\" in //10.0.0.5) echo NT_STATUS_ACCESS_DENIED; exit 1;; esac\n\
                  cat <<'EOF'\n{LISTING}EOF\n"
             ),
         )
         .unwrap();
-        std::fs::set_permissions(&smbclient, std::fs::Permissions::from_mode(0o755)).unwrap();
         let ips: Vec<Ipv4Addr> = ["10.0.0.9", "10.0.0.5", "10.0.0.2"]
             .iter()
             .map(|ip| ip.parse().unwrap())

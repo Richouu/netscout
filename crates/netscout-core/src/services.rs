@@ -164,10 +164,7 @@ mod tests {
     async fn finds_open_ports_only() {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let open = listener.local_addr().unwrap().port();
-        let closed = {
-            let probe = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            probe.local_addr().unwrap().port()
-        };
+        let (_reserved, closed) = crate::test_support::closed_port();
         let sockets = Arc::new(Semaphore::new(4));
         let found = open_ports(
             Ipv4Addr::LOCALHOST,

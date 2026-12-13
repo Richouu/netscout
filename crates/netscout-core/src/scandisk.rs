@@ -310,7 +310,6 @@ fn shell_execute(program: &Path, target: &Path) -> Result<(), ScanDiskError> {
 
 #[cfg(all(test, not(windows)))]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
 
     use super::*;
 
@@ -377,8 +376,7 @@ mod tests {
     /// Faux `gio` : un script shell à la place du vrai.
     fn fake_gio(dir: &Path, script: &str) -> std::io::Result<PathBuf> {
         let path = dir.join("gio");
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n"))?;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))?;
+        crate::test_support::write_script(&path, &format!("#!/bin/sh\n{script}\n"))?;
         Ok(path)
     }
 
