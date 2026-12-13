@@ -6,9 +6,9 @@
 #
 #   packaging/check-release.sh [--terms FICHIER]... [--personal FICHIER]... LIVRABLE...
 #
-# Toujours cherché : « /home/ », le début d'un chemin de dossier personnel. --terms ajoute des
+# Toujours cherché : le début d'un chemin de dossier personnel sous Linux. --terms ajoute des
 # motifs (grep -E, un par ligne, # pour un commentaire). Ces deux règles épargnent les sources des
-# crates tierces (dossier vendor/ de l'archive des dépendances), qui citent parfois /home/ dans
+# crates tierces (dossier vendor/ de l'archive des dépendances), qui citent parfois ces chemins dans
 # leurs exemples. --personal ajoute des motifs cherchés partout, crates tierces comprises.
 # Les variables NETSCOUT_RELEASE_TERMS et NETSCOUT_RELEASE_PERSONAL donnent des listes par défaut.
 # L'installateur Windows s'ouvre avec innoextract, ou à défaut dans un conteneur podman.
@@ -18,7 +18,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 project=$work/project.txt
 personal=$work/personal.txt
-printf '%s\n' '/home/' > "$project"
+# Écrit /[h]ome/ pour que ce script ne se signale pas lui-même dans l'archive des sources.
+printf '%s\n' '/[h]ome/' > "$project"
 : > "$personal"
 
 add() {

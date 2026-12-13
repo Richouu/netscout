@@ -17,6 +17,8 @@ tar -C "$root/.." \
     --exclude="$(basename "$root")/packaging/arch/*.tar.*" \
     --transform "s|^$(basename "$root")|$name|" \
     -czf "$dist/$name.tar.gz" "$(basename "$root")"
+# Une archive qui contient un chemin du poste ou un terme des listes du contrôle n'est pas gardée.
+"$root/packaging/check-release.sh" "$dist/$name.tar.gz" || { rm -f "$dist/$name.tar.gz"; exit 1; }
 echo "$dist/$name.tar.gz"
 
 if [ "${1:-}" = "--vendor" ]; then
@@ -32,5 +34,6 @@ for package in sorted(packages, key=lambda p: p["name"]):
         print(package["name"], package["version"] + ":", package["license"])
 ' > "$work/vendor/LICENSE.dependencies"
     tar -C "$work" -czf "$dist/$name-vendor.tar.gz" vendor
+    "$root/packaging/check-release.sh" "$dist/$name-vendor.tar.gz" || { rm -f "$dist/$name-vendor.tar.gz"; exit 1; }
     echo "$dist/$name-vendor.tar.gz"
 fi
