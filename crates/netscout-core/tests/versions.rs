@@ -3,14 +3,14 @@
 
 #![allow(clippy::unwrap_used)]
 
-use std::fs;
-use std::path::PathBuf;
-
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-fn read(path: &str) -> String {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::read_to_string(root.join(path)).unwrap_or_else(|error| panic!("{path} : {error}"))
+/// Fichier du projet, intégré à la compilation : le test tourne aussi là où les sources ne
+/// sont pas (VM Windows).
+macro_rules! project_file {
+    ($path:literal) => {
+        include_str!(concat!("../../../", $path))
+    };
 }
 
 /// Valeur entre guillemets qui suit `key` sur la première ligne qui la contient.
@@ -28,12 +28,12 @@ fn quoted_after<'a>(text: &'a str, key: &str) -> &'a str {
 #[test]
 fn every_packaging_file_carries_the_cargo_version() {
     let numbers = format!("{},0", VERSION.replace('.', ","));
-    let pkgbuild = read("packaging/arch/PKGBUILD");
+    let pkgbuild = project_file!("packaging/arch/PKGBUILD");
     assert!(
         pkgbuild.lines().any(|l| l == format!("pkgver={VERSION}")),
         "PKGBUILD"
     );
-    let spec = read("packaging/fedora/netscout.spec");
+    let spec = project_file!("packaging/fedora/netscout.spec");
     assert!(
         spec.lines()
             .any(|l| l.starts_with("Version:") && l.split_whitespace().nth(1) == Some(VERSION)),
@@ -48,26 +48,22 @@ fn every_packaging_file_carries_the_cargo_version() {
         changelog_entry.ends_with(&format!("- {VERSION}-1")),
         "{changelog_entry}"
     );
-    let metainfo = read("packaging/org.netscout.NetScout.metainfo.xml");
+    let metainfo = project_file!("packaging/org.netscout.NetScout.metainfo.xml");
     assert_eq!(
-        quoted_after(&metainfo, "<release version="),
+        quoted_after(metainfo, "<release version="),
         VERSION,
         "metainfo"
     );
-    let iss = read("packaging/windows/netscout.iss");
+    let iss = project_file!("packaging/windows/netscout.iss");
     assert_eq!(
-        quoted_after(&iss, "#define AppVersion"),
+        quoted_after(iss, "#define AppVersion"),
         VERSION,
         "netscout.iss"
     );
-    let rc = read("packaging/windows/netscout.rc");
+    let rc = project_file!("packaging/windows/netscout.rc");
+    assert_eq!(quoted_after(rc, "\"FileVersion\","), VERSION, "FileVersion");
     assert_eq!(
-        quoted_after(&rc, "\"FileVersion\","),
-        VERSION,
-        "FileVersion"
-    );
-    assert_eq!(
-        quoted_after(&rc, "\"ProductVersion\","),
+        quoted_after(rc, "\"ProductVersion\","),
         VERSION,
         "ProductVersion"
     );
@@ -79,13 +75,13 @@ fn every_packaging_file_carries_the_cargo_version() {
         rc.lines().any(|l| l == format!("PRODUCTVERSION {numbers}")),
         "PRODUCTVERSION"
     );
-    let manifest = read("packaging/windows/netscout.exe.manifest");
+    let manifest = project_file!("packaging/windows/netscout.exe.manifest");
     assert_eq!(
-        quoted_after(&manifest, "name=\"NetScout\" version="),
+        quoted_after(manifest, "name=\"NetScout\" version="),
         format!("{VERSION}.0"),
         "netscout.exe.manifest"
     );
-    let changelog = read("CHANGELOG.md");
+    let changelog = project_file!("CHANGELOG.md");
     let latest = changelog.lines().find(|l| l.starts_with("## ")).unwrap();
     assert!(
         latest.starts_with(&format!("## {VERSION} ")),
