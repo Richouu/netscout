@@ -5,7 +5,7 @@
 # par packaging/check-release.sh.
 
 Name:           netscout
-Version:        0.7.0
+Version:        0.7.1
 Release:        1%{?dist}
 Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
 Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
@@ -107,6 +107,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
+* Sun Dec 13 2026 NetScout <netscout@localhost> - 0.7.1-1
+- Départ déclaré plus près du délai réglé
+- --report refuse une extension inconnue
+- Windows : message et crash.log si le démarrage échoue
+
 * Mon Dec 07 2026 NetScout <netscout@localhost> - 0.7.0-1
 - Délai avant « hors ligne » en secondes, 10 s par défaut
 - « Hors-ligne » en rouge, adresses libres en gris

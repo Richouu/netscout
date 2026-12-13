@@ -3,6 +3,12 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement.
 
+## 0.7.1 — 13 décembre 2026
+
+- Surveillance : un appareil parti passe « Hors-ligne » plus près du délai réglé. Sur notre réseau de test, avec un délai réglé à 10 s, NetScout a signalé l'appareil hors ligne après 10 à 11 s sans réponse, contre 15 à 22 s auparavant.
+- Ligne de commande : `--report` refuse, avant de lancer le scan, un fichier dont l'extension n'est pas .pdf, .html, .htm ou .csv. Avant, `rapport.txt` recevait un PDF. Sans extension, le rapport reste en PDF.
+- Windows : si l'interface de NetScout ne peut pas démarrer, une boîte de dialogue signale l'erreur et indique le chemin de `crash.log` si l'erreur a pu y être enregistrée. Avant, rien ne s'affichait et le double-clic semblait sans effet.
+
 ## 0.7.0 — 7 décembre 2026
 
 - Surveillance : le délai avant « hors ligne » se règle en secondes, 10 s par défaut (de 10 s à 24 h). La sonde de suivi passe toutes les 5 s et décide du départ après deux sondes sans réponse. À la première ouverture de la 0.7.0, un délai réglé à 5 minutes passe à 10 s, même s'il avait été choisi à la main, et une sonde de suivi à 10 s passe à 5 s. Toute autre valeur est gardée. Un départ suivi d'un retour en moins de 2 minutes compte comme une micro-coupure.

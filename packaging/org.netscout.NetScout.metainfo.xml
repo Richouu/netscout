@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.7.1" date="2026-12-13">
+      <description>
+        <p>Watch: a device that left is shown "Offline" closer to the set delay. In our test network, with the delay set to 10 s, NetScout marked the device offline after 10–11 s without a reply, down from 15–22 s. The command line refuses a report file whose extension is not .pdf, .html, .htm or .csv. Windows: if the NetScout window fails to start, a dialog reports the error and shows the path to crash.log if the error could be logged.</p>
+        <p xml:lang="fr">Surveillance : un appareil parti passe « Hors-ligne » plus près du délai réglé. Sur notre réseau de test, avec un délai réglé à 10 s, NetScout a signalé l'appareil hors ligne après 10 à 11 s sans réponse, contre 15 à 22 s auparavant. La ligne de commande refuse un fichier de rapport dont l'extension n'est pas .pdf, .html, .htm ou .csv. Windows : si l'interface de NetScout ne peut pas démarrer, une boîte de dialogue signale l'erreur et indique le chemin de crash.log si l'erreur a pu y être enregistrée.</p>
+      </description>
+    </release>
     <release version="0.7.0" date="2026-12-07">
       <description>
         <p>Watch: the delay before "offline" is set in seconds, 10 s by default. A known device that stops answering is shown "Offline" in red, an empty address "Free" in grey. Full network report in PDF, HTML or CSV, also during a background watch. The main window shows whether the watch is running; the blue progress bar can move to the bottom.</p>

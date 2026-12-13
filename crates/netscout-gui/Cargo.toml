@@ -19,7 +19,7 @@ workspace = true
 
 [dependencies]
 anyhow = "1"
-netscout-core = { version = "0.7.0", path = "../netscout-core" }
+netscout-core = { version = "0.7.1", path = "../netscout-core" }
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
 slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-femtovg", "accessibility"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "sync", "time", "macros", "fs"] }
