@@ -1,6 +1,7 @@
 // Sous Windows, une application graphique sans fenêtre de console.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -12,7 +13,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 
-fn main() -> Result<()> {
+fn main() -> ExitCode {
     // Avant tout autre thread : c'est la seule façon fiable de connaître le fuseau local.
     netscout_core::history::init_local_offset();
     tracing_subscriber::fmt()
@@ -21,13 +22,24 @@ fn main() -> Result<()> {
         )
         .with_writer(std::io::stderr)
         .init();
-    if let Some(paths) = Paths::detect() {
-        netscout_gui::crash::install(paths.data.join("crash.log"));
+    // Sans fenêtre (tâche de fond), aucune boîte de dialogue : le journal suffit.
+    let windowed = !std::env::args().any(|arg| arg == WINDOWS_ARG);
+    let crash_log = Paths::detect().map(|paths| paths.data.join("crash.log"));
+    if let Some(path) = &crash_log {
+        netscout_gui::crash::install(path.clone(), windowed);
     }
-    if std::env::args().any(|arg| arg == WINDOWS_ARG) {
-        return watch_in_background();
+    let result = if windowed {
+        App::new().and_then(App::run)
+    } else {
+        watch_in_background()
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            netscout_gui::crash::report_error(crash_log.as_deref(), &error, windowed);
+            ExitCode::FAILURE
+        }
     }
-    App::new()?.run()
 }
 
 /// Surveillance sans fenêtre, lancée à l'ouverture de session sous Windows. S'arrête dans
