@@ -6,6 +6,7 @@ puis une ligne « - » par changement.
 ## 0.7.1 — 13 décembre 2026
 
 - Surveillance : un appareil parti passe « Hors-ligne » plus près du délai réglé. Sur notre réseau de test, avec un délai réglé à 10 s, NetScout a signalé l'appareil hors ligne après 10 à 11 s sans réponse, contre 15 à 22 s auparavant.
+- Surveillance : quand un scan détecte qu'un autre appareil a repris l'adresse IP d'un appareil parti, les réponses du nouveau ne maintiennent plus l'ancien en ligne. L'ancien passe « Hors-ligne » après le délai réglé.
 - Ligne de commande : `--report` refuse, avant de lancer le scan, un fichier dont l'extension n'est pas .pdf, .html, .htm ou .csv. Avant, `rapport.txt` recevait un PDF. Sans extension, le rapport reste en PDF.
 - Windows : si l'interface de NetScout ne peut pas démarrer, une boîte de dialogue signale l'erreur et indique le chemin de `crash.log` si l'erreur a pu y être enregistrée. Avant, rien ne s'affichait et le double-clic semblait sans effet.
 

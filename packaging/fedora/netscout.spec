@@ -109,6 +109,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %changelog
 * Sun Dec 13 2026 NetScout <netscout@localhost> - 0.7.1-1
 - Départ déclaré plus près du délai réglé
+- Départ d'un appareil dont l'IP est reprise par un autre
 - --report refuse une extension inconnue
 - Windows : message et crash.log si le démarrage échoue
 
