@@ -38,8 +38,9 @@ build() {
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR=target
     # Le code généré (Slint, glutin) est inclus avec son chemin de construction : on le masque,
-    # comme celui des crates du registre cargo, cités par les messages de panique.
-    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
+    # comme ceux du dossier personnel, de la toolchain et du registre cargo, cités par les
+    # messages de panique. rustc applique la dernière règle qui correspond.
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
     cargo build --frozen --release --workspace
 }
 
@@ -48,7 +49,7 @@ check() {
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR=target
     # Mêmes options qu'en build(), sinon tout est recompilé.
-    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
+    export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
     cargo test --frozen --release --workspace
 }
 

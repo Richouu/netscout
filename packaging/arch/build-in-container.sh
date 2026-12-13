@@ -13,5 +13,7 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' "$root/Cargo.toml" | head -n 1)
 [ -f "$root/dist/netscout-$version.tar.gz" ] || "$root/packaging/source-tarball.sh" > /dev/null
+# Archive déjà là : contrôlée de nouveau avant de servir.
+"$root/packaging/check-release.sh" "$root/dist/netscout-$version.tar.gz"
 podman run --rm -v "$root:/src:ro" -v "$root/dist:/out" docker.io/library/archlinux:latest \
     sh /src/packaging/arch/container-build.sh "$version"

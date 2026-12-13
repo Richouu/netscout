@@ -22,9 +22,15 @@ personal=$work/personal.txt
 printf '%s\n' '/[h]ome/' > "$project"
 : > "$personal"
 
+# grep rend 1 quand rien ne correspond, 2 et plus sur une erreur : seule l'erreur arrête.
+grep_or_none() {
+    rc=0
+    grep "$@" || rc=$?
+    [ $rc -le 1 ] || { echo "check-release : grep a échoué (code $rc)" >&2; exit 2; }
+}
 add() {
     [ -f "$2" ] || { echo "check-release : $2 introuvable" >&2; exit 2; }
-    grep -v -e '^[[:space:]]*$' -e '^#' "$2" >> "$1" || true
+    grep_or_none -v -e '^[[:space:]]*$' -e '^#' "$2" >> "$1"
 }
 # Listes par défaut, pour les scripts de construction qui appellent ce contrôle.
 [ -z "${NETSCOUT_RELEASE_TERMS:-}" ] || add "$project" "$NETSCOUT_RELEASE_TERMS"
@@ -109,10 +115,12 @@ for item in "$@"; do
         continue
     fi
     (cd "$tree" && find . -type f -print0 | xargs -0 -r sh -c 'strings -a -f "$@"; strings -a -e l -f "$@"' sh) > "$work/strings"
-    {
-        grep -v '^\./[^:]*/vendor/' "$work/strings" | grep -E -f "$project" || true
-        [ -s "$personal" ] && grep -E -f "$personal" "$work/strings" || true
-    } | sort -u > "$work/hits"
+    grep_or_none -v '^\./[^:]*/vendor/' "$work/strings" > "$work/own"
+    grep_or_none -E -f "$project" "$work/own" > "$work/found"
+    if [ -s "$personal" ]; then
+        grep_or_none -E -f "$personal" "$work/strings" >> "$work/found"
+    fi
+    sort -u "$work/found" > "$work/hits"
     count=$(wc -l < "$work/hits")
     if [ "$count" -eq 0 ]; then
         echo "OK     $name"
