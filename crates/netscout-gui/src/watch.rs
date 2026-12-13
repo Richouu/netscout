@@ -558,7 +558,7 @@ mod tests {
         );
     }
 
-    /// L'auteur cherchait comment saisir des minutes : le champ n'acceptait qu'un nombre de
+    /// Un utilisateur cherchait comment saisir des minutes : le champ n'acceptait qu'un nombre de
     /// secondes.
     #[test]
     fn duration_fields_accept_minutes_and_read_them_back() {
