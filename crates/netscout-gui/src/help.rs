@@ -1,5 +1,6 @@
 //! Menu Aide : nouveautés (lues dans `CHANGELOG.md`, intégré au binaire) et à propos.
 
+use netscout_core::i18n::{tr, trf};
 use netscout_core::settings::Settings;
 use slint::{ModelRc, SharedString, VecModel};
 
@@ -121,8 +122,8 @@ pub(crate) fn announce(window: &AppWindow, settings: &mut Settings, existing_use
     };
     window.set_changelog_intro(
         match &before {
-            Some(seen) => format!("Ce qui a changé depuis la version {seen} :"),
-            None => "Ce qui a changé :".to_owned(),
+            Some(seen) => trf("Ce qui a changé depuis la version {} :", &[seen]),
+            None => tr("Ce qui a changé :").to_owned(),
         }
         .into(),
     );

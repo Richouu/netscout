@@ -11,6 +11,7 @@ use netscout_core::export::detection_label;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, Snapshot};
 use netscout_core::host::{Detection, HostRecord, HostStatus, Presence};
+use netscout_core::i18n::{tr, trf};
 use netscout_core::iface::NetInterface;
 use netscout_core::services;
 use netscout_core::watch::{FollowupLoad, Sighting};
@@ -110,13 +111,11 @@ impl HostTable {
 
     pub fn export_title(&self) -> String {
         match self.scan_identity() {
-            Some((started_ms, range)) => {
-                format!(
-                    "Scan du {} — {range}",
-                    history::format_timestamp(started_ms)
-                )
-            }
-            None => "Appareils affichés".to_owned(),
+            Some((started_ms, range)) => trf(
+                "Scan du {} — {}",
+                &[&history::format_timestamp(started_ms), &range],
+            ),
+            None => tr("Appareils affichés").to_owned(),
         }
     }
 

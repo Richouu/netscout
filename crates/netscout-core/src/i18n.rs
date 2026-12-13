@@ -194,6 +194,36 @@ pub fn trf(msgid: &'static str, args: &[&dyn fmt::Display]) -> String {
     fill(tr(msgid), args)
 }
 
+/// « 1 sonde », « 3 sondes » : `one` ou `many`, traduit, avec `n` à la place de `{}`. Le singulier
+/// vaut pour 0 et 1 en français, pour 1 seulement en anglais (« 0 probes »).
+pub fn plural(n: u64, one: &'static str, many: &'static str) -> String {
+    pluralf(n, one, many, &[])
+}
+
+/// Comme [`plural`], avec d'autres valeurs après `n` pour les marqueurs suivants.
+pub fn pluralf(
+    n: u64,
+    one: &'static str,
+    many: &'static str,
+    args: &[&dyn fmt::Display],
+) -> String {
+    let single = match current() {
+        Lang::Fr => n <= 1,
+        Lang::En => n == 1,
+    };
+    let mut values: Vec<&dyn fmt::Display> = vec![&n];
+    values.extend_from_slice(args);
+    trf(if single { one } else { many }, &values)
+}
+
+/// Nombre déjà écrit avec un point décimal (« 12.5 ») : virgule en français, point en anglais.
+pub fn decimal(formatted: &str) -> String {
+    match current() {
+        Lang::Fr => formatted.replace('.', ","),
+        Lang::En => formatted.to_owned(),
+    }
+}
+
 /// Remplit les marqueurs `{}` et `{N}` d'un texte déjà traduit.
 pub fn fill(text: &str, args: &[&dyn fmt::Display]) -> String {
     let mut out = String::with_capacity(text.len() + 16);
@@ -459,6 +489,31 @@ mod tests {
         assert_eq!(placeholders("{} et {}"), [0, 1]);
         assert_eq!(placeholders("{1} puis {0}"), [0, 1]);
         assert_eq!(placeholders("{{}} {nom}"), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn plurals_follow_the_language() {
+        let _fr = scoped(Lang::Fr);
+        assert_eq!(plural(0, "{} sonde", "{} sondes"), "0 sonde");
+        assert_eq!(plural(2, "{} sonde", "{} sondes"), "2 sondes");
+        assert_eq!(
+            pluralf(1, "{} sonde vers {}", "{} sondes vers {}", &[&"a.csv"]),
+            "1 sonde vers a.csv"
+        );
+        let _en = scoped(Lang::En);
+        assert_eq!(
+            plural(0, "{} sonde", "{} sondes"),
+            "0 sondes",
+            "pluriel à 0 en anglais (texte hors catalogue, resté en français)"
+        );
+    }
+
+    #[test]
+    fn decimals_follow_the_language() {
+        let _fr = scoped(Lang::Fr);
+        assert_eq!(decimal("12.5"), "12,5");
+        let _en = scoped(Lang::En);
+        assert_eq!(decimal("12.5"), "12.5");
     }
 
     #[test]

@@ -7,3 +7,423 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+
+msgid " (interrompu)"
+msgstr " (interrupted)"
+
+msgid ", passerelle {}"
+msgstr ", gateway {}"
+
+msgid "Adresse"
+msgstr "Address"
+
+msgid "Adresse IP"
+msgstr "IP address"
+
+msgid "Adresse MAC"
+msgstr "MAC address"
+
+msgid "Adresse web"
+msgstr "Web address"
+
+msgid "Alerte"
+msgstr "Alert"
+
+msgid "Appareils affichés"
+msgstr "Devices shown"
+
+msgid "Arrêtez le scan en cours avant d'ouvrir l'historique."
+msgstr "Stop the current scan before opening the history."
+
+msgid "Attendez la fin du scan pour faire le rapport."
+msgstr "Wait for the scan to finish before making the report."
+
+msgid "Aucun partage disque visible."
+msgstr "No visible disk shares."
+
+msgid "Aucun réseau dans le carnet."
+msgstr "No networks in the book."
+
+msgid "Aucun serveur de fichiers (SMB) dans ce scan."
+msgstr "No file servers (SMB) in this scan."
+
+msgid "Aucune interface active : indiquez une plage à scanner."
+msgstr "No active interface: enter a range to scan."
+
+msgid "Aucune interface active."
+msgstr "No active interface."
+
+msgid "Carnet des réseaux illisible : rien ne sera enregistré."
+msgstr "Network book unreadable: nothing will be saved."
+
+msgid "Carnet des réseaux illisible : {}."
+msgstr "Network book unreadable: {}."
+
+msgid "Carnet des réseaux non enregistré : {}"
+msgstr "Network book not saved: {}"
+
+msgid "Ce qui a changé :"
+msgstr "What has changed:"
+
+msgid "Ce qui a changé depuis la version {} :"
+msgstr "What has changed since version {}:"
+
+msgid "Code faux venant de {1} : encore {0} essai avant l'arrêt."
+msgstr "Wrong code from {1}: {0} more try before stopping."
+
+msgid "Code faux venant de {1} : encore {0} essais avant l'arrêt."
+msgstr "Wrong code from {1}: {0} more tries before stopping."
+
+msgid "Délai"
+msgstr "Timeout"
+
+msgid "Détails enregistrés dans :\n{}"
+msgstr "Details saved in:\n{}"
+
+msgid "En attente sur {0}. Sur l'autre PC : Outils › Test de débit, adresse {0}, code ci-dessus. Si l'autre PC ne peut pas se connecter, le pare-feu de ce PC bloque le port TCP {1} : autorisez NetScout sur le réseau privé."
+msgstr "Waiting on {0}. On the other PC: Tools › Speed test, address {0}, code above. If the other PC cannot connect, this PC's firewall is blocking TCP port {1}: allow NetScout on the private network."
+
+msgid "Erreur : {}"
+msgstr "Error: {}"
+
+msgid "Export impossible : {}"
+msgstr "Export failed: {}"
+
+msgid "Export impossible vers {} : {}"
+msgstr "Export to {} failed: {}"
+
+msgid "Exporter le diagnostic"
+msgstr "Export the diagnostics"
+
+msgid "Exporter le tableau"
+msgstr "Export the table"
+
+msgid "Fabricant"
+msgstr "Vendor"
+
+msgid "Favoris illisibles : {}."
+msgstr "Favorites unreadable: {}."
+
+msgid "Favoris non enregistrés : {}"
+msgstr "Favorites not saved: {}"
+
+msgid "Fenêtre"
+msgstr "Window"
+
+msgid "Fichier trop volumineux pour une liste d'adresses."
+msgstr "File too large for an address list."
+
+msgid "Historique non enregistré : {}"
+msgstr "History not saved: {}"
+
+msgid "IP publique : non disponible ({})"
+msgstr "Public IP: not available ({})"
+
+msgid "IP publique : {}"
+msgstr "Public IP: {}"
+
+msgid "Identifiants refusés, réessayez."
+msgstr "Credentials refused, try again."
+
+msgid "Importer une liste d'adresses"
+msgstr "Import an address list"
+
+msgid "Interface"
+msgstr "Interface"
+
+msgid "Intervalle"
+msgstr "Interval"
+
+msgid "La plage compte {} adresses : la liste s'arrête à {}."
+msgstr "The range has {} addresses: the list stops at {}."
+
+msgid "Le code a 6 chiffres."
+msgstr "The code has 6 digits."
+
+msgid "Lecture impossible : {}"
+msgstr "Cannot read: {}"
+
+msgid "Les notifications de la surveillance fonctionnent."
+msgstr "Monitoring notifications work."
+
+msgid "NetScout s'est arrêté."
+msgstr "NetScout has stopped."
+
+msgid "Nom"
+msgstr "Name"
+
+msgid "Nom et note enregistrés."
+msgstr "Name and note saved."
+
+msgid "Notification envoyée."
+msgstr "Notification sent."
+
+msgid "Ouverture de \\\\{}\\{} dans ScanDisk…"
+msgstr "Opening \\\\{}\\{} in ScanDisk…"
+
+msgid "Page web"
+msgstr "Web page"
+
+msgid "Page web (HTML)"
+msgstr "Web page (HTML)"
+
+msgid "Paquet de réveil envoyé à {}."
+msgstr "Wake-up packet sent to {}."
+
+msgid "Pas de dossier personnel : l'historique est désactivé."
+msgstr "No home folder: history is disabled."
+
+msgid "Pas de dossier personnel : la surveillance est désactivée."
+msgstr "No home folder: monitoring is disabled."
+
+msgid "Pas de dossier personnel : réglages et favoris ne seront pas gardés."
+msgstr "No home folder: settings and favorites will not be kept."
+
+msgid "Pas de réponse (séq. {})"
+msgstr "No reply (seq. {})"
+
+msgid "Passerelle ou sa MAC inconnue : ce réseau ne peut pas être reconnu."
+msgstr "Gateway or its MAC unknown: this network cannot be recognized."
+
+msgid "Passerelle {}, MAC {} : c'est elle qui reconnaît ce réseau."
+msgstr "Gateway {}, MAC {}: it is what identifies this network."
+
+msgid "Ping indisponible : sondes TCP uniquement."
+msgstr "Ping unavailable: TCP probes only."
+
+msgid "Pings par hôte"
+msgstr "Pings per host"
+
+msgid "Port Wake-on-LAN"
+msgstr "Wake-on-LAN port"
+
+msgid "Programme manquant : installez {}."
+msgstr "Missing program: install {}."
+
+msgid "Rapport de réseau"
+msgstr "Network report"
+
+msgid "Rapport en préparation : recherche des serveurs DHCP…"
+msgstr "Preparing the report: looking for DHCP servers…"
+
+msgid "Rapport enregistré : {}"
+msgstr "Report saved: {}"
+
+msgid "Rapport impossible : {}"
+msgstr "Report failed: {}"
+
+msgid "Rapport impossible vers {} : {}"
+msgstr "Report to {} failed: {}"
+
+msgid "Recherche des partages sur {} serveurs…"
+msgstr "Looking for shares on {} servers…"
+
+msgid "Recherche des partages sur {} serveur…"
+msgstr "Looking for shares on {} server…"
+
+msgid "Rien à exporter : le tableau est vide."
+msgstr "Nothing to export: the table is empty."
+
+msgid "Réglages enregistrés."
+msgstr "Settings saved."
+
+msgid "Réglages enregistrés. Délai porté à {} : jamais moins de deux passages."
+msgstr "Settings saved. Delay raised to {}: never less than two passes."
+
+msgid "Réglages ignorés : {}."
+msgstr "Settings ignored: {}."
+
+msgid "Réglages non enregistrés : {}"
+msgstr "Settings not saved: {}"
+
+msgid "Réponse de {} : séq. {}, {} ms"
+msgstr "Reply from {}: seq. {}, {} ms"
+
+msgid "Réseau « {} »   ·   {}"
+msgstr "Network \"{}\"   ·   {}"
+
+msgid "Scan du réseau avant le rapport…"
+msgstr "Scanning the network before the report…"
+
+msgid "Scan du {} — {}"
+msgstr "Scan of {} — {}"
+
+msgid "ScanDisk analyse {}."
+msgstr "ScanDisk is analyzing {}."
+
+msgid "Serveur\tNom\tPartage\tCommentaire"
+msgstr "Server\tName\tShare\tComment"
+
+msgid "Services"
+msgstr "Services"
+
+msgid "Seuil : un nombre de micro-coupures, de {} à {}."
+msgstr "Threshold: a number of micro-outages, from {} to {}."
+
+msgid "Sonde de suivi"
+msgstr "Follow-up probe"
+
+msgid "Sondes simultanées"
+msgstr "Simultaneous probes"
+
+msgid "Système"
+msgstr "System"
+
+msgid "Table des voisins illisible : adresses MAC indisponibles."
+msgstr "Neighbor table unreadable: MAC addresses unavailable."
+
+msgid "Tableur (CSV)"
+msgstr "Spreadsheet (CSV)"
+
+msgid "Test arrêté."
+msgstr "Test stopped."
+
+msgid "Test en cours avec {}…"
+msgstr "Test in progress with {}…"
+
+msgid "Test vers {} : {} s dans chaque sens…"
+msgstr "Test to {}: {} s in each direction…"
+
+msgid "Texte"
+msgstr "Text"
+
+msgid "Tous les fichiers"
+msgstr "All files"
+
+msgid "Tâche de fond activée : la surveillance continue fenêtre fermée."
+msgstr "Background task enabled: monitoring continues with the window closed."
+
+msgid "Tâche de fond désactivée et retirée."
+msgstr "Background task disabled and removed."
+
+msgid "de {} à {}"
+msgstr "from {} to {}"
+
+msgid "durée de la sonde à corriger"
+msgstr "probe interval needs fixing"
+
+msgid "perdue"
+msgstr "lost"
+
+msgid "programme de surveillance introuvable à côté de NetScout"
+msgstr "monitoring program not found next to NetScout"
+
+msgid "rapport-{}-{}.pdf"
+msgstr "report-{}-{}.pdf"
+
+msgid "reseau"
+msgstr "network"
+
+msgid "soit {}"
+msgstr "that is {}"
+
+msgid "test arrêté"
+msgstr "test stopped"
+
+msgid "traceroute introuvable"
+msgstr "traceroute not found"
+
+msgid "{} (en cours)"
+msgstr "{} (ongoing)"
+
+msgid "{} (exemple : le nombre réel s'affiche après un scan)"
+msgstr "{} (example: the real number appears after a scan)"
+
+msgid "{} : un nombre entier de minutes, {} (exemple : 10 min)."
+msgstr "{}: a whole number of minutes, {} (example: 10 min)."
+
+msgid "{} : {}"
+msgstr "{}: {}"
+
+msgid "{} : {} hors limites, {} (exemples : {})."
+msgstr "{}: {} out of range, {} (examples: {})."
+
+msgid "{} : {}, {}."
+msgstr "{}: {}, {}."
+
+msgid "{} : « {} » n'est pas un nombre valide"
+msgstr "{}: \"{}\" is not a valid number"
+
+msgid "{} adresse libre"
+msgstr "{} free address"
+
+msgid "{} adresses libres"
+msgstr "{} free addresses"
+
+msgid "{} hôte exporté vers {}"
+msgstr "{} host exported to {}"
+
+msgid "{} hôtes exportés vers {}"
+msgstr "{} hosts exported to {}"
+
+msgid "{} partage disque"
+msgstr "{} disk share"
+
+msgid "{} partages disque"
+msgstr "{} disk shares"
+
+msgid "{} perdue"
+msgstr "{} lost"
+
+msgid "{} perdues"
+msgstr "{} lost"
+
+msgid "{} port essayé"
+msgstr "{} port tried"
+
+msgid "{} port ouvert"
+msgstr "{} open port"
+
+msgid "{} port à essayer…"
+msgstr "{} port to try…"
+
+msgid "{} ports essayés"
+msgstr "{} ports tried"
+
+msgid "{} ports ouverts"
+msgstr "{} open ports"
+
+msgid "{} ports à essayer…"
+msgstr "{} ports to try…"
+
+msgid "{} serveur"
+msgstr "{} server"
+
+msgid "{} serveurs"
+msgstr "{} servers"
+
+msgid "{} sonde exportée vers {}"
+msgstr "{} probe exported to {}"
+
+msgid "{} sonde perdue"
+msgstr "{} probe lost"
+
+msgid "{} sondes exportées vers {}"
+msgstr "{} probes exported to {}"
+
+msgid "{} sondes perdues"
+msgstr "{} probes lost"
+
+msgid "{} sur {}"
+msgstr "{} of {}"
+
+msgid "{} sur {} dans {}."
+msgstr "{} of {} in {}."
+
+msgid "{} sur {}. Liste sans identifiants : un serveur qui en demande est signalé."
+msgstr "{} on {}. Listed without credentials: a server that asks for them is flagged."
+
+msgid "{}. Ouvrez sa fiche, bouton « Partages », pour vous connecter."
+msgstr "{}. Open its sheet, \"Shares\" button, to sign in."
+
+msgid "{}/{} ports essayés"
+msgstr "{}/{} ports tried"
+
+msgid "{}{}, dernière visite le {}"
+msgstr "{}{}, last visit on {}"
+
+msgid "« {} » n'est pas une adresse IPv4."
+msgstr "\"{}\" is not an IPv4 address."
+
+msgid "Échec de l'envoi du paquet de réveil : {}"
+msgstr "Failed to send the wake-up packet: {}"

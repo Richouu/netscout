@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use netscout_core::arp;
 use netscout_core::history;
+use netscout_core::i18n::{tr, trf};
 use netscout_core::store::Paths;
 use netscout_core::watch::background::{self, Background};
 use netscout_core::watch::notify::{DesktopNotifier, Notice, Notifier};
@@ -82,7 +83,7 @@ pub(crate) fn form(settings: &WatchSettings, background: bool) -> WatchForm {
 /// qu'aucun n'est connu.
 pub(crate) fn followup_traffic(devices: i32, ping_silent: i32, followup: &str) -> String {
     let Ok(every) = read_duration(FOLLOWUP, followup) else {
-        return "durée de la sonde à corriger".to_owned();
+        return tr("durée de la sonde à corriger").to_owned();
     };
     let example = FollowupLoad {
         devices: 20,
@@ -98,21 +99,23 @@ pub(crate) fn followup_traffic(devices: i32, ping_silent: i32, followup: &str) -
             };
             watch::describe_followup_traffic(load, every)
         }
-        None => format!(
+        None => trf(
             "{} (exemple : le nombre réel s'affiche après un scan)",
-            watch::describe_followup_traffic(example, every)
+            &[&watch::describe_followup_traffic(example, every)],
         ),
     }
 }
 
 /// Champs de durée du formulaire, dans l'ordre de `read-duration` : libellé et bornes en
 /// secondes. La fenêtre des micro-coupures s'enregistre en minutes entières.
-const DURATION_FIELDS: [(&str, (u64, u64)); 4] = [
-    ("Intervalle", CUSTOM_INTERVAL_RANGE_SECS),
-    ("Délai", GRACE_RANGE_SECS),
-    ("Sonde de suivi", FOLLOWUP_RANGE_SECS),
+type Label = fn() -> &'static str;
+
+const DURATION_FIELDS: [(Label, (u64, u64)); 4] = [
+    (|| tr("Intervalle"), CUSTOM_INTERVAL_RANGE_SECS),
+    (|| tr("Délai"), GRACE_RANGE_SECS),
+    (|| tr("Sonde de suivi"), FOLLOWUP_RANGE_SECS),
     (
-        "Fenêtre",
+        || tr("Fenêtre"),
         (
             UNSTABLE_WINDOW_RANGE_MINS.0 * 60,
             UNSTABLE_WINDOW_RANGE_MINS.1 * 60,
@@ -127,22 +130,31 @@ const WINDOW: usize = 3;
 /// Durée d'un champ, dans ses bornes ; sinon le message d'erreur, avec des exemples.
 fn read_duration(field: usize, text: &str) -> Result<Duration, String> {
     let (label, (low, high)) = DURATION_FIELDS[field];
-    let range = format!(
+    let label = label();
+    let range = trf(
         "de {} à {}",
-        format_duration(Duration::from_secs(low)),
-        format_duration(Duration::from_secs(high))
+        &[
+            &format_duration(Duration::from_secs(low)),
+            &format_duration(Duration::from_secs(high)),
+        ],
     );
-    let duration =
-        watch::parse_duration(text).map_err(|error| format!("{label} : {error}, {range}."))?;
+    let duration = watch::parse_duration(text)
+        .map_err(|error| trf("{} : {}, {}.", &[&label, &error, &range]))?;
     if !(low..=high).contains(&duration.as_secs()) {
-        return Err(format!(
-            "{label} : {} hors limites, {range} (exemples : {DURATION_EXAMPLES}).",
-            format_duration(duration)
+        return Err(trf(
+            "{} : {} hors limites, {} (exemples : {}).",
+            &[
+                &label,
+                &format_duration(duration),
+                &range,
+                &DURATION_EXAMPLES,
+            ],
         ));
     }
     if field == WINDOW && !duration.as_secs().is_multiple_of(60) {
-        return Err(format!(
-            "{label} : un nombre entier de minutes, {range} (exemple : 10 min)."
+        return Err(trf(
+            "{} : un nombre entier de minutes, {} (exemple : 10 min).",
+            &[&label, &range],
         ));
     }
     Ok(duration)
@@ -157,7 +169,7 @@ pub(crate) fn duration_reading(field: i32, text: &str) -> String {
         return String::new();
     };
     match read_duration(field, text) {
-        Ok(duration) => format!("soit {}", format_duration(duration)),
+        Ok(duration) => trf("soit {}", &[&format_duration(duration)]),
         Err(error) => error,
     }
 }
@@ -179,9 +191,9 @@ pub(crate) fn read_form(
     let grace_secs = read_duration(GRACE, &form.grace)?.as_secs();
     let followup_secs = read_duration(FOLLOWUP, &form.followup)?.as_secs();
     let unstable_outages: u32 = form.unstable_outages.trim().parse().map_err(|_| {
-        format!(
+        trf(
             "Seuil : un nombre de micro-coupures, de {} à {}.",
-            UNSTABLE_OUTAGES_RANGE.0, UNSTABLE_OUTAGES_RANGE.1
+            &[&UNSTABLE_OUTAGES_RANGE.0, &UNSTABLE_OUTAGES_RANGE.1],
         )
     })?;
     let unstable_window_mins = read_duration(WINDOW, &form.unstable_window)?.as_secs() / 60;
@@ -259,7 +271,7 @@ fn refresh_status(window: &AppWindow, state: &UiState) {
 
 pub fn show(window: &AppWindow, state: &mut UiState) {
     let Some(paths) = state.paths.clone() else {
-        window.set_notice("Pas de dossier personnel : la surveillance est désactivée.".into());
+        window.set_notice(tr("Pas de dossier personnel : la surveillance est désactivée.").into());
         return;
     };
     state.watch.background = Background::new().is_ok_and(|tasks| tasks.is_enabled());
@@ -342,13 +354,13 @@ pub fn save(window: &AppWindow, state: &mut UiState) -> bool {
     state.settings.watch = settings;
     library::save_settings_file(window, state);
     window.set_watch_info(if state.settings.watch.grace_raised() {
-        format!(
+        trf(
             "Réglages enregistrés. Délai porté à {} : jamais moins de deux passages.",
-            watch::format_duration(state.settings.watch.grace())
+            &[&watch::format_duration(state.settings.watch.grace())],
         )
         .into()
     } else {
-        "Réglages enregistrés.".into()
+        tr("Réglages enregistrés.").into()
     });
     if form.background != state.watch.background {
         set_background(window, state, form.background);
@@ -368,7 +380,8 @@ fn set_background(window: &AppWindow, state: &UiState, enable: bool) {
                         .and_then(|exe| background::program_beside(&exe))
                         .ok_or_else(|| {
                             background::BackgroundError::Unsupported(
-                                "programme de surveillance introuvable à côté de NetScout".into(),
+                                tr("programme de surveillance introuvable à côté de NetScout")
+                                    .into(),
                             )
                         })?;
                     tasks.enable(&program)?;
@@ -390,9 +403,9 @@ pub fn background_changed(window: &AppWindow, state: &mut UiState, result: Resul
             window.set_watch_background_active(enabled);
             window.set_watch_info(
                 if enabled {
-                    "Tâche de fond activée : la surveillance continue fenêtre fermée."
+                    tr("Tâche de fond activée : la surveillance continue fenêtre fermée.")
                 } else {
-                    "Tâche de fond désactivée et retirée."
+                    tr("Tâche de fond désactivée et retirée.")
                 }
                 .into(),
             );
@@ -498,7 +511,7 @@ pub fn test_notification(window: &AppWindow, state: &UiState) {
         let result = DesktopNotifier::new()
             .notify(&Notice {
                 title: "NetScout".into(),
-                body: "Les notifications de la surveillance fonctionnent.".into(),
+                body: tr("Les notifications de la surveillance fonctionnent.").into(),
                 sound,
             })
             .map_err(|error| error.to_string());
@@ -508,7 +521,7 @@ pub fn test_notification(window: &AppWindow, state: &UiState) {
 
 pub fn notified(window: &AppWindow, result: Result<(), String>) {
     match result {
-        Ok(()) => window.set_watch_info("Notification envoyée.".into()),
+        Ok(()) => window.set_watch_info(tr("Notification envoyée.").into()),
         Err(error) => window.set_watch_error(capitalize(&error).into()),
     }
 }

@@ -3,6 +3,7 @@
 
 use std::net::Ipv4Addr;
 
+use netscout_core::i18n::{pluralf, tr, trf};
 use netscout_core::iface;
 use netscout_core::speedtest::{self, ListenEvent, SpeedResult};
 use slint::SharedString;
@@ -68,7 +69,7 @@ pub fn stop(window: &AppWindow, state: &mut UiState) {
     state.speed.stop();
     window.set_speed_running(false);
     window.set_speed_code(SharedString::new());
-    window.set_speed_status("Test arrêté.".into());
+    window.set_speed_status(tr("Test arrêté.").into());
 }
 
 /// Attendre un test sur l'adresse de l'interface active.
@@ -77,7 +78,7 @@ pub fn receive(window: &AppWindow, state: &mut UiState) {
         .and_then(|interface| interface.networks.first())
         .map(|network| network.addr())
     else {
-        window.set_speed_status("Aucune interface active.".into());
+        window.set_speed_status(tr("Aucune interface active.").into());
         return;
     };
     let (session, cancel) = state.speed.next();
@@ -85,11 +86,11 @@ pub fn receive(window: &AppWindow, state: &mut UiState) {
     window.set_speed_code(format!("{} {}", &code[..3], &code[3..]).into());
     window.set_speed_running(true);
     window.set_speed_status(
-        format!(
-            "En attente sur {address}. Sur l'autre PC : Outils › Test de débit, adresse {address}, \
-             code ci-dessus. Si l'autre PC ne peut pas se connecter, le pare-feu de ce PC bloque \
-             le port TCP {} : autorisez NetScout sur le réseau privé.",
-            speedtest::PORT
+        trf(
+            "En attente sur {0}. Sur l'autre PC : Outils › Test de débit, adresse {0}, code \
+             ci-dessus. Si l'autre PC ne peut pas se connecter, le pare-feu de ce PC bloque le port \
+             TCP {1} : autorisez NetScout sur le réseau privé.",
+            &[&address, &speedtest::PORT],
         )
         .into(),
     );
@@ -108,7 +109,7 @@ pub fn send(window: &AppWindow, state: &mut UiState) {
     let target = window.get_speed_target();
     let Ok(target) = target.trim().parse::<Ipv4Addr>() else {
         window
-            .set_speed_status(format!("« {} » n'est pas une adresse IPv4.", target.trim()).into());
+            .set_speed_status(trf("« {} » n'est pas une adresse IPv4.", &[&target.trim()]).into());
         return;
     };
     let code: String = window
@@ -117,16 +118,16 @@ pub fn send(window: &AppWindow, state: &mut UiState) {
         .filter(|c| !c.is_whitespace())
         .collect();
     if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
-        window.set_speed_status("Le code a 6 chiffres.".into());
+        window.set_speed_status(tr("Le code a 6 chiffres.").into());
         return;
     }
     let (session, cancel) = state.speed.next();
     window.set_speed_code(SharedString::new());
     window.set_speed_running(true);
     window.set_speed_status(
-        format!(
-            "Test vers {target} : {} s dans chaque sens…",
-            speedtest::DURATION.as_secs()
+        trf(
+            "Test vers {} : {} s dans chaque sens…",
+            &[&target, &speedtest::DURATION.as_secs()],
         )
         .into(),
     );
@@ -146,11 +147,17 @@ pub fn update(window: &AppWindow, state: &mut UiState, session: u64, update: Spe
     }
     match update {
         SpeedUpdate::Listen(ListenEvent::Refused { peer, left }) => window.set_speed_status(
-            format!("Code faux venant de {peer} : encore {left} essai(s) avant l'arrêt.").into(),
+            pluralf(
+                u64::from(left),
+                "Code faux venant de {1} : encore {0} essai avant l'arrêt.",
+                "Code faux venant de {1} : encore {0} essais avant l'arrêt.",
+                &[&peer],
+            )
+            .into(),
         ),
         SpeedUpdate::Listen(ListenEvent::Testing { peer }) => {
             window.set_speed_code(SharedString::new());
-            window.set_speed_status(format!("Test en cours avec {peer}…").into());
+            window.set_speed_status(trf("Test en cours avec {}…", &[&peer]).into());
         }
         SpeedUpdate::Done(result) => {
             state.speed.cancel = None;

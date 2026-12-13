@@ -5,8 +5,8 @@ use std::net::Ipv4Addr;
 use std::rc::Rc;
 
 use netscout_core::actions::{self, Missing};
-use netscout_core::diagnose::count;
 use netscout_core::host::{HostRecord, HostStatus};
+use netscout_core::i18n::{plural, tr, trf};
 use netscout_core::services::ServiceKind;
 use netscout_core::smb::{Share, ShareLister, SmbError};
 use slint::{ModelRc, VecModel};
@@ -27,18 +27,19 @@ pub fn show(window: &AppWindow, state: &UiState) {
     window.set_net_shares_status("".into());
     window.set_net_shares_open(true);
     let summary = if servers.is_empty() {
-        "Aucun serveur de fichiers (SMB) dans ce scan.".to_owned()
+        tr("Aucun serveur de fichiers (SMB) dans ce scan.").to_owned()
     } else if let Some(lister) = ShareLister::detect(&state.details.tools) {
-        let summary = format!(
-            "Recherche des partages sur {}…",
-            count(servers.len() as u64, "serveur")
+        let summary = plural(
+            servers.len() as u64,
+            "Recherche des partages sur {} serveur…",
+            "Recherche des partages sur {} serveurs…",
         );
         engine::spawn_net_shares(&state.handle, lister, servers, state.ui_tx.clone());
         summary
     } else {
-        format!(
+        trf(
             "Programme manquant : installez {}.",
-            Missing::Smbclient.packages()
+            &[&Missing::Smbclient.packages()],
         )
     };
     window.set_net_shares_summary(summary.into());
@@ -58,7 +59,7 @@ pub fn listed(
     inventory: Vec<(Ipv4Addr, Result<Vec<Share>, SmbError>)>,
 ) {
     let mut rows = Vec::new();
-    let mut table = vec!["Serveur\tNom\tPartage\tCommentaire".to_owned()];
+    let mut table = vec![tr("Serveur\tNom\tPartage\tCommentaire").to_owned()];
     let mut shares_total = 0u64;
     for (ip, result) in &inventory {
         let name = server_name(state, *ip);
@@ -68,11 +69,11 @@ pub fn listed(
             format!("{ip} — {name}")
         };
         let detail = match result {
-            Ok(shares) if shares.is_empty() => "Aucun partage disque visible.".to_owned(),
+            Ok(shares) if shares.is_empty() => tr("Aucun partage disque visible.").to_owned(),
             Ok(_) => String::new(),
-            Err(error @ (SmbError::AccessDenied | SmbError::LogonFailure)) => format!(
+            Err(error @ (SmbError::AccessDenied | SmbError::LogonFailure)) => trf(
                 "{}. Ouvrez sa fiche, bouton « Partages », pour vous connecter.",
-                capitalize(&error.to_string())
+                &[&capitalize(&error.to_string())],
             ),
             Err(error) => capitalize(&error.to_string()),
         };
@@ -98,10 +99,12 @@ pub fn listed(
         }
     }
     window.set_net_shares_summary(
-        format!(
-            "{} disque sur {}. Liste sans identifiants : un serveur qui en demande est signalé.",
-            count(shares_total, "partage"),
-            count(inventory.len() as u64, "serveur")
+        trf(
+            "{} sur {}. Liste sans identifiants : un serveur qui en demande est signalé.",
+            &[
+                &plural(shares_total, "{} partage disque", "{} partages disque"),
+                &plural(inventory.len() as u64, "{} serveur", "{} serveurs"),
+            ],
         )
         .into(),
     );
@@ -138,7 +141,7 @@ pub fn analyse(window: &AppWindow, state: &UiState, ip: &str, share: &str) {
     let Ok(ip) = ip.parse() else {
         return;
     };
-    let status = format!(r"Ouverture de \\{ip}\{share} dans ScanDisk…");
+    let status = trf("Ouverture de \\\\{}\\{} dans ScanDisk…", &[&ip, &share]);
     window.set_net_shares_status(status.as_str().into());
     window.set_action_status(status.into());
     engine::spawn_scandisk(&state.handle, ip, share.to_owned(), state.ui_tx.clone());

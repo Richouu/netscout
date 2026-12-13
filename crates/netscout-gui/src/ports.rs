@@ -3,7 +3,7 @@
 
 use std::net::Ipv4Addr;
 
-use netscout_core::diagnose::count;
+use netscout_core::i18n::{plural, tr, trf};
 use netscout_core::portscan::{self, OpenPort, PortEvent};
 use slint::{ModelRc, SharedString, VecModel};
 use tokio_util::sync::CancellationToken;
@@ -94,7 +94,11 @@ pub fn start(window: &AppWindow, state: &mut UiState) {
     refresh(
         window,
         scan,
-        &format!("{} à essayer…", count(ports.len() as u64, "port")),
+        &plural(
+            ports.len() as u64,
+            "{} port à essayer…",
+            "{} ports à essayer…",
+        ),
     );
     engine::spawn_port_scan(
         &state.handle,
@@ -124,7 +128,7 @@ pub fn event(window: &AppWindow, state: &mut UiState, session: u64, event: PortE
         }
         PortEvent::Progress { done, total } => {
             window.set_ports_progress(done as f32 / total.max(1) as f32);
-            window.set_ports_info(format!("{done}/{total} ports essayés").into());
+            window.set_ports_info(trf("{}/{} ports essayés", &[&done, &total]).into());
         }
     }
 }
@@ -137,10 +141,15 @@ pub fn ended(window: &AppWindow, state: &mut UiState, session: u64, complete: bo
     scan.cancel = None;
     window.set_ports_running(false);
     let summary = format!(
-        "{} sur {}{}",
-        count(scan.open.len() as u64, "port ouvert"),
-        count(scan.tried as u64, "port essayé"),
-        if complete { "" } else { " (interrompu)" }
+        "{}{}",
+        trf(
+            "{} sur {}",
+            &[
+                &plural(scan.open.len() as u64, "{} port ouvert", "{} ports ouverts"),
+                &plural(scan.tried as u64, "{} port essayé", "{} ports essayés"),
+            ],
+        ),
+        if complete { "" } else { tr(" (interrompu)") }
     );
     refresh(window, scan, &summary);
 }

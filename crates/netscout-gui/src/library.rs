@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 
 use netscout_core::arp::{self, ArpStatus};
 use netscout_core::dhcp;
-use netscout_core::diagnose::count;
 use netscout_core::history::{self, Baseline, History, Snapshot};
 use netscout_core::host::{HostRecord, HostStatus};
+use netscout_core::i18n::{plural, tr, trf};
 use netscout_core::iface;
 use netscout_core::networks::Networks;
 use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX, TargetSet};
@@ -71,7 +71,7 @@ pub fn save_favorite(window: &AppWindow, state: &mut UiState) {
     let note = window.get_favorite_note();
     if state.favorites.edit(ip, &label, &note) {
         favorites_changed(window, state);
-        window.set_action_status("Nom et note enregistrés.".into());
+        window.set_action_status(tr("Nom et note enregistrés.").into());
     }
 }
 
@@ -79,7 +79,7 @@ fn favorites_changed(window: &AppWindow, state: &mut UiState) {
     if let Some(paths) = &state.paths
         && let Err(error) = state.favorites.save(&paths.favorites_file())
     {
-        window.set_notice(format!("Favoris non enregistrés : {error}").into());
+        window.set_notice(trf("Favoris non enregistrés : {}", &[&error]).into());
     }
     state.table.set_favorites(&state.favorites);
     rebuild_rows(state);
@@ -107,7 +107,7 @@ pub fn export(window: &AppWindow, state: &UiState) {
         })
         .collect();
     if rows.is_empty() {
-        window.set_notice("Rien à exporter : le tableau est vide.".into());
+        window.set_notice(tr("Rien à exporter : le tableau est vide.").into());
         return;
     }
     engine::spawn_export(
@@ -125,11 +125,11 @@ pub fn export(window: &AppWindow, state: &UiState) {
 pub fn report(window: &AppWindow, state: &mut UiState) {
     let Some((scanned_ms, range)) = state.table.scan_identity() else {
         if window.get_phase() != Phase::Idle {
-            window.set_notice("Attendez la fin du scan pour faire le rapport.".into());
+            window.set_notice(tr("Attendez la fin du scan pour faire le rapport.").into());
             return;
         }
         state.report_after_scan = true;
-        window.set_notice("Scan du réseau avant le rapport…".into());
+        window.set_notice(tr("Scan du réseau avant le rapport…").into());
         let weak = window.as_weak();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(window) = weak.upgrade() {
@@ -197,7 +197,7 @@ pub fn imported(window: &AppWindow, result: Result<String, String>) {
 
 pub fn show_history(window: &AppWindow, state: &mut UiState) {
     let Some(paths) = &state.paths else {
-        window.set_notice("Pas de dossier personnel : l'historique est désactivé.".into());
+        window.set_notice(tr("Pas de dossier personnel : l'historique est désactivé.").into());
         return;
     };
     window.set_history_entries(ModelRc::new(VecModel::<HistoryEntry>::default()));
@@ -211,7 +211,7 @@ pub fn open_history(window: &AppWindow, state: &mut UiState, id: &str) {
         return;
     };
     if window.get_phase() != crate::ui::Phase::Idle {
-        window.set_notice("Arrêtez le scan en cours avant d'ouvrir l'historique.".into());
+        window.set_notice(tr("Arrêtez le scan en cours avant d'ouvrir l'historique.").into());
         return;
     }
     if window.get_history_open() && !window.get_history_loading() {
@@ -378,9 +378,9 @@ pub fn show_free(window: &AppWindow, state: &UiState) {
     let (summary, ranges) =
         if scanned.len() > FREE_LIST_MAX {
             (
-                format!(
-                    "La plage compte {} adresses : la liste s'arrête à {FREE_LIST_MAX}.",
-                    scanned.len()
+                trf(
+                    "La plage compte {} adresses : la liste s'arrête à {}.",
+                    &[&scanned.len(), &FREE_LIST_MAX],
                 ),
                 String::new(),
             )
@@ -398,11 +398,13 @@ pub fn show_free(window: &AppWindow, state: &UiState) {
                     }));
             let free = scanned.without(taken);
             (
-                format!(
+                trf(
                     "{} sur {} dans {}.",
-                    count(free.len(), "adresse libre"),
-                    scanned.len(),
-                    scanned.to_text()
+                    &[
+                        &plural(free.len(), "{} adresse libre", "{} adresses libres"),
+                        &scanned.len(),
+                        &scanned.to_text(),
+                    ],
                 ),
                 free.to_text(),
             )
@@ -450,7 +452,7 @@ pub fn network_seen(window: &AppWindow, state: &mut UiState) {
     let line = crate::app::network_line(state.sheet.as_ref(), state.public_ip.as_ref());
     window.set_network_line(
         match known {
-            Some((_, name)) if !line.is_empty() => format!("Réseau « {name} »   ·   {line}"),
+            Some((_, name)) if !line.is_empty() => trf("Réseau « {} »   ·   {}", &[&name, &line]),
             _ => line,
         }
         .into(),
@@ -461,7 +463,7 @@ fn save_networks(window: &AppWindow, state: &UiState) {
     if let (Some(paths), Some(networks)) = (&state.paths, &state.networks)
         && let Err(error) = networks.save(&paths.networks_file())
     {
-        window.set_notice(format!("Carnet des réseaux non enregistré : {error}").into());
+        window.set_notice(trf("Carnet des réseaux non enregistré : {}", &[&error]).into());
     }
 }
 
@@ -476,12 +478,13 @@ pub fn show_network(window: &AppWindow, state: &UiState) {
         .and_then(|(networks, mac)| networks.get(mac));
     let gateway = match (sheet.and_then(|sheet| sheet.gateway), gateway_mac) {
         _ if state.networks.is_none() => {
-            "Carnet des réseaux illisible : rien ne sera enregistré.".to_owned()
+            tr("Carnet des réseaux illisible : rien ne sera enregistré.").to_owned()
         }
-        (Some(ip), Some(mac)) => {
-            format!("Passerelle {ip}, MAC {mac} : c'est elle qui reconnaît ce réseau.")
-        }
-        _ => "Passerelle ou sa MAC inconnue : ce réseau ne peut pas être reconnu.".to_owned(),
+        (Some(ip), Some(mac)) => trf(
+            "Passerelle {}, MAC {} : c'est elle qui reconnaît ce réseau.",
+            &[&ip, &mac],
+        ),
+        _ => tr("Passerelle ou sa MAC inconnue : ce réseau ne peut pas être reconnu.").to_owned(),
     };
     window.set_network_gateway(gateway.into());
     window.set_network_can_name(state.networks.is_some() && gateway_mac.is_some());
@@ -494,18 +497,21 @@ pub fn show_network(window: &AppWindow, state: &UiState) {
         .map(|network| {
             let gateway = network
                 .gateway
-                .map(|ip| format!(", passerelle {ip}"))
+                .map(|ip| trf(", passerelle {}", &[&ip]))
                 .unwrap_or_default();
-            format!(
-                "{}{gateway}, dernière visite le {}",
-                network.name,
-                history::format_timestamp(network.last_seen)
+            trf(
+                "{}{}, dernière visite le {}",
+                &[
+                    &network.name,
+                    &gateway,
+                    &history::format_timestamp(network.last_seen),
+                ],
             )
         })
         .collect();
     window.set_network_known(
         if known.is_empty() {
-            "Aucun réseau dans le carnet.".to_owned()
+            tr("Aucun réseau dans le carnet.").to_owned()
         } else {
             known.join("\n")
         }
@@ -541,7 +547,7 @@ pub fn show_dhcp(window: &AppWindow) {
 /// Lance la recherche sur l'interface active ; le bilan arrive par `UiMessage::Dhcp`.
 pub fn search_dhcp(window: &AppWindow, state: &UiState) {
     let Some(interface) = iface::pick_active(&state.details.interfaces).cloned() else {
-        window.set_dhcp_result("Aucune interface active.".into());
+        window.set_dhcp_result(tr("Aucune interface active.").into());
         return;
     };
     window.set_dhcp_alert(false);
@@ -580,7 +586,7 @@ pub fn save_settings_file(window: &AppWindow, state: &UiState) {
     if let Some(paths) = &state.paths
         && let Err(error) = state.settings.save(&paths.settings_file())
     {
-        window.set_notice(format!("Réglages non enregistrés : {error}").into());
+        window.set_notice(trf("Réglages non enregistrés : {}", &[&error]).into());
     }
 }
 
@@ -624,9 +630,12 @@ fn settings_form(settings: &Settings) -> SettingsForm {
 /// Réglages saisis, validés ; le reste (filtre, dernière plage) vient de `current`.
 fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String> {
     fn number<T: std::str::FromStr>(text: &str, what: &str) -> Result<T, String> {
-        text.trim()
-            .parse()
-            .map_err(|_| format!("{what} : « {} » n'est pas un nombre valide", text.trim()))
+        text.trim().parse().map_err(|_| {
+            trf(
+                "{} : « {} » n'est pas un nombre valide",
+                &[&what, &text.trim()],
+            )
+        })
     }
     let columns = &form.columns;
     let hidden = [
@@ -643,9 +652,9 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
     .map(|(_, column)| column)
     .collect();
     let settings = Settings {
-        timeout_ms: number(&form.timeout_ms, "Délai")?,
-        concurrency: number(&form.concurrency, "Sondes simultanées")?,
-        icmp_attempts: number(&form.icmp_attempts, "Pings par hôte")?,
+        timeout_ms: number(&form.timeout_ms, tr("Délai"))?,
+        concurrency: number(&form.concurrency, tr("Sondes simultanées"))?,
+        icmp_attempts: number(&form.icmp_attempts, tr("Pings par hôte"))?,
         tcp_ports: settings::parse_ports(&form.tcp_ports).map_err(|e| e.to_string())?,
         service_ports: settings::parse_ports(&form.service_ports).map_err(|e| e.to_string())?,
         resolve_names: form.resolve_names,
@@ -655,7 +664,7 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
         web_titles: form.web_titles,
         snmp_community: settings::parse_community(&form.snmp_community)
             .map_err(|e| e.to_string())?,
-        wol_port: number(&form.wol_port, "Port Wake-on-LAN")?,
+        wol_port: number(&form.wol_port, tr("Port Wake-on-LAN"))?,
         wol_broadcast: settings::parse_broadcast(&form.wol_broadcast).map_err(|e| e.to_string())?,
         hidden_columns: hidden,
         progress_at_bottom: form.progress_at_bottom,

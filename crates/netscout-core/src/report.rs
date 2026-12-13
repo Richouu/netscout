@@ -136,7 +136,7 @@ impl Report<'_> {
     pub fn plain_summary(&self) -> Vec<String> {
         let (new, gone) = self.changes();
         let conflicts = self.conflicts();
-        let plural = |n: usize, one: &str, many: &str| {
+        let words = |n: usize, one: &str, many: &str| {
             if n > 1 {
                 format!("{n} {many}")
             } else {
@@ -145,7 +145,7 @@ impl Report<'_> {
         };
         let mut lines = vec![format!(
             "{} sur le réseau {} au moment du scan.",
-            plural(self.hosts.len(), "appareil répond", "appareils répondent"),
+            words(self.hosts.len(), "appareil répond", "appareils répondent"),
             self.range
         )];
         if self.previous.is_some() {
@@ -154,8 +154,8 @@ impl Report<'_> {
             } else {
                 format!(
                     "Depuis la dernière visite : {}, {}.",
-                    plural(new.len(), "nouvel appareil", "nouveaux appareils"),
-                    plural(gone.len(), "appareil absent", "appareils absents")
+                    words(new.len(), "nouvel appareil", "nouveaux appareils"),
+                    words(gone.len(), "appareil absent", "appareils absents")
                 )
             });
         }
@@ -164,13 +164,13 @@ impl Report<'_> {
             lines.push(format!(
                 "Surveillance pendant {} : {} jamais {}, {}.",
                 format_duration(watch.duration()),
-                plural(watch.new_devices.len(), "appareil", "appareils"),
+                words(watch.new_devices.len(), "appareil", "appareils"),
                 if watch.new_devices.len() > 1 {
                     "vus avant"
                 } else {
                     "vu avant"
                 },
-                plural(
+                words(
                     watch
                         .timeline
                         .iter()
@@ -203,7 +203,7 @@ impl Report<'_> {
             if !offline.is_empty() {
                 lines.push(format!(
                     "{} à la fin de la période.",
-                    plural(offline.len(), "appareil hors ligne", "appareils hors ligne")
+                    words(offline.len(), "appareil hors ligne", "appareils hors ligne")
                 ));
             }
         }
@@ -212,7 +212,7 @@ impl Report<'_> {
         } else {
             format!(
                 "{} : deux appareils se disputent une adresse.",
-                plural(
+                words(
                     conflicts.len(),
                     "conflit d'adresse IP",
                     "conflits d'adresses IP"

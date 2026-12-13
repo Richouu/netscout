@@ -8,6 +8,7 @@ use std::rc::Rc;
 
 use netscout_core::actions::{self, Action, Missing};
 use netscout_core::host::HostRecord;
+use netscout_core::i18n::{tr, trf};
 use netscout_core::iface::NetInterface;
 use netscout_core::monitor::MonitorLine;
 use netscout_core::names::NameSource;
@@ -277,7 +278,7 @@ pub fn shares_listed(
         }
         Err(error @ (SmbError::AccessDenied | SmbError::LogonFailure)) => {
             let message = match error {
-                SmbError::LogonFailure => "Identifiants refusés, réessayez.",
+                SmbError::LogonFailure => tr("Identifiants refusés, réessayez."),
                 _ => "",
             };
             window.set_shares_error(message.into());
@@ -350,9 +351,9 @@ fn list_shares(
 ) {
     let Some(lister) = ShareLister::detect(&state.details.tools) else {
         window.set_shares_error(
-            format!(
+            trf(
                 "Programme manquant : installez {}.",
-                Missing::Smbclient.packages()
+                &[&Missing::Smbclient.packages()],
             )
             .into(),
         );
@@ -449,18 +450,16 @@ fn monitor_text(ip: Ipv4Addr, line: &MonitorLine) -> String {
         MonitorLine::Ping {
             sequence,
             rtt: Some(rtt),
-        } => format!(
-            "Réponse de {ip} : séq. {sequence}, {} ms",
-            format_decimal(rtt.as_secs_f64() * 1000.0)
+        } => trf(
+            "Réponse de {} : séq. {}, {} ms",
+            &[&ip, sequence, &format_decimal(rtt.as_secs_f64() * 1000.0)],
         ),
         MonitorLine::Ping {
             sequence,
             rtt: None,
-        } => {
-            format!("Pas de réponse (séq. {sequence})")
-        }
+        } => trf("Pas de réponse (séq. {})", &[sequence]),
         MonitorLine::Text(text) => text.clone(),
-        MonitorLine::Failed(error) => format!("Erreur : {error}"),
+        MonitorLine::Failed(error) => trf("Erreur : {}", &[error]),
     }
 }
 
@@ -511,20 +510,20 @@ pub(crate) fn host_info_text(record: &HostRecord, name: Option<&str>) -> String 
     let mut lines = Vec::new();
     let mut add = |label: &str, value: Option<String>| {
         if let Some(value) = value.filter(|value| !value.is_empty()) {
-            lines.push(format!("{label} : {value}"));
+            lines.push(trf("{} : {}", &[&label, &value]));
         }
     };
-    add("Nom", name.map(str::to_owned));
-    add("Adresse IP", Some(record.ip.to_string()));
-    add("Adresse MAC", record.mac.map(|mac| mac.to_string()));
-    add("Fabricant", record.vendor.clone());
-    add("Page web", record.web_title.clone());
-    add("Alerte", record.conflict_note());
-    add("Système", record.os.as_ref().map(OsGuess::label));
-    add("Services", Some(services::summary(&record.services)));
+    add(tr("Nom"), name.map(str::to_owned));
+    add(tr("Adresse IP"), Some(record.ip.to_string()));
+    add(tr("Adresse MAC"), record.mac.map(|mac| mac.to_string()));
+    add(tr("Fabricant"), record.vendor.clone());
+    add(tr("Page web"), record.web_title.clone());
+    add(tr("Alerte"), record.conflict_note());
+    add(tr("Système"), record.os.as_ref().map(OsGuess::label));
+    add(tr("Services"), Some(services::summary(&record.services)));
     match nas::link(record) {
         Some(link) => add(link.brand.label(), Some(link.url)),
-        None => add("Adresse web", actions::web_url(record)),
+        None => add(tr("Adresse web"), actions::web_url(record)),
     }
     lines.join("\n")
 }

@@ -9,6 +9,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use netscout_core::history;
+use netscout_core::i18n::{tr, trf};
 
 /// Au-delà, le journal repart de zéro (l'ancien est gardé en `crash.log.old`).
 const MAX_LOG_BYTES: u64 = 1024 * 1024;
@@ -70,12 +71,10 @@ fn error_report(error: &anyhow::Error) -> String {
 }
 
 fn message(detail: &str, log: Option<&Path>) -> String {
-    let mut text = format!("NetScout s'est arrêté.\n\n{detail}");
+    let mut text = format!("{}\n\n{detail}", tr("NetScout s'est arrêté."));
     if let Some(log) = log {
-        text.push_str(&format!(
-            "\n\nDétails enregistrés dans :\n{}",
-            log.display()
-        ));
+        text.push_str("\n\n");
+        text.push_str(&trf("Détails enregistrés dans :\n{}", &[&log.display()]));
     }
     text
 }

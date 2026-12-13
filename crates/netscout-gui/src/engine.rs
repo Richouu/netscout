@@ -12,6 +12,7 @@ use netscout_core::diagnose::{self, DiagnoseConfig, Sample, SystemPinger};
 use netscout_core::export::{self, ExportFormat, ExportHost};
 use netscout_core::history::{History, Snapshot, SnapshotInfo};
 use netscout_core::host::HostRecord;
+use netscout_core::i18n::{pluralf, tr, trf};
 use netscout_core::report::{self, Report, ReportFormat};
 
 use netscout_core::iface::{self, NetInterface};
@@ -266,7 +267,7 @@ pub fn spawn_speed_send(
 ) {
     handle.spawn(async move {
         let result = tokio::select! {
-            () = cancel.cancelled() => Err("test arrêté".to_owned()),
+            () = cancel.cancelled() => Err(tr("test arrêté").to_owned()),
             result = speedtest::send(target, &code) => result,
         };
         let update = SpeedUpdate::Done(result);
@@ -331,8 +332,8 @@ pub fn spawn_launch(handle: &Handle, launch: Launch, ui: UiSender) {
 pub fn spawn_wake(handle: &Handle, mac: MacAddr, targets: Vec<SocketAddrV4>, ui: UiSender) {
     handle.spawn(async move {
         let status = match wol::wake(mac, &targets).await {
-            Ok(()) => format!("Paquet de réveil envoyé à {mac}."),
-            Err(error) => format!("Échec de l'envoi du paquet de réveil : {error}"),
+            Ok(()) => trf("Paquet de réveil envoyé à {}.", &[&mac]),
+            Err(error) => trf("Échec de l'envoi du paquet de réveil : {}", &[&error]),
         };
         let _ = ui.send(UiMessage::ActionStatus(status));
     });
@@ -363,7 +364,7 @@ pub fn spawn_monitor(
                 #[cfg(not(windows))]
                 (MonitorTool::Traceroute, None) => {
                     let _ = lines_tx
-                        .send(MonitorLine::Failed("traceroute introuvable".into()))
+                        .send(MonitorLine::Failed(tr("traceroute introuvable").into()))
                         .await;
                 }
             }
@@ -410,7 +411,7 @@ pub fn spawn_diagnose_export(handle: &Handle, ip: Ipv4Addr, samples: Vec<Sample>
             netscout_core::history::now_millis() / 1000
         );
         let Some(file) = rfd::AsyncFileDialog::new()
-            .set_title("Exporter le diagnostic")
+            .set_title(tr("Exporter le diagnostic"))
             .set_file_name(file_name)
             .add_filter("CSV", &["csv"])
             .save_file()
@@ -424,14 +425,15 @@ pub fn spawn_diagnose_export(handle: &Handle, ip: Ipv4Addr, samples: Vec<Sample>
         }
         let message = match diagnose::samples_csv(&samples) {
             Ok(bytes) => match tokio::fs::write(&path, bytes).await {
-                Ok(()) => format!(
-                    "{} sonde(s) exportée(s) vers {}",
-                    samples.len(),
-                    path.display()
+                Ok(()) => pluralf(
+                    samples.len() as u64,
+                    "{} sonde exportée vers {}",
+                    "{} sondes exportées vers {}",
+                    &[&path.display()],
                 ),
-                Err(error) => format!("Export impossible vers {} : {error}", path.display()),
+                Err(error) => trf("Export impossible vers {} : {}", &[&path.display(), &error]),
             },
-            Err(error) => format!("Export impossible : {error}"),
+            Err(error) => trf("Export impossible : {}", &[&error]),
         };
         let _ = ui.send(UiMessage::DiagnoseExported(message));
     });
@@ -460,7 +462,7 @@ pub fn spawn_net_shares(handle: &Handle, lister: ShareLister, ips: Vec<Ipv4Addr>
 pub fn spawn_scandisk(handle: &Handle, ip: Ipv4Addr, share: String, ui: UiSender) {
     handle.spawn(async move {
         let status = match scandisk::analyse(ip, &share).await {
-            Ok(target) => format!("ScanDisk analyse {}.", target.display()),
+            Ok(target) => trf("ScanDisk analyse {}.", &[&target.display()]),
             Err(error) => crate::app::capitalize(&error.to_string()),
         };
         let _ = ui.send(UiMessage::ScanDisk(status));
@@ -557,8 +559,9 @@ pub fn spawn_save_snapshot(handle: &Handle, dir: PathBuf, snapshot: Snapshot, ui
     handle.spawn_blocking(move || {
         if let Err(error) = History::new(dir).save(&snapshot) {
             tracing::warn!(%error, "enregistrement de l'historique");
-            let _ = ui.send(UiMessage::Notice(format!(
-                "Historique non enregistré : {error}"
+            let _ = ui.send(UiMessage::Notice(trf(
+                "Historique non enregistré : {}",
+                &[&error],
             )));
         }
     });
@@ -590,7 +593,7 @@ pub fn spawn_export(handle: &Handle, rows: Vec<ExportRow>, title: String, ui: Ui
             netscout_core::history::now_millis() / 1000
         );
         let Some(file) = rfd::AsyncFileDialog::new()
-            .set_title("Exporter le tableau")
+            .set_title(tr("Exporter le tableau"))
             .set_file_name(file_name)
             .add_filter("CSV", &["csv"])
             .add_filter("JSON", &["json"])
@@ -616,8 +619,13 @@ pub fn spawn_export(handle: &Handle, rows: Vec<ExportRow>, title: String, ui: Ui
             .collect();
         let message = match export::export(&hosts, format, &title) {
             Ok(bytes) => match tokio::fs::write(&path, bytes).await {
-                Ok(()) => format!("{} hôte(s) exporté(s) vers {}", rows.len(), path.display()),
-                Err(error) => format!("Export impossible vers {} : {error}", path.display()),
+                Ok(()) => pluralf(
+                    rows.len() as u64,
+                    "{} hôte exporté vers {}",
+                    "{} hôtes exportés vers {}",
+                    &[&path.display()],
+                ),
+                Err(error) => trf("Export impossible vers {} : {}", &[&path.display(), &error]),
             },
             Err(error) => crate::app::capitalize(&error.to_string()),
         };
@@ -652,23 +660,26 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
         let stem = job
             .client
             .as_deref()
-            .unwrap_or("reseau")
+            .unwrap_or(tr("reseau"))
             .chars()
             .map(|c| if c.is_alphanumeric() { c } else { '-' })
             .collect::<String>();
-        let file_name = format!(
-            "rapport-{stem}-{}.pdf",
-            netscout_core::history::format_timestamp(job.scanned_ms)
-                .get(..10)
-                .unwrap_or_default()
-                .replace('/', "-")
+        let file_name = trf(
+            "rapport-{}-{}.pdf",
+            &[
+                &stem,
+                &netscout_core::history::format_timestamp(job.scanned_ms)
+                    .get(..10)
+                    .unwrap_or_default()
+                    .replace('/', "-"),
+            ],
         );
         let Some(file) = rfd::AsyncFileDialog::new()
-            .set_title("Rapport de réseau")
+            .set_title(tr("Rapport de réseau"))
             .set_file_name(file_name)
             .add_filter("PDF", &["pdf"])
-            .add_filter("Page web (HTML)", &["html", "htm"])
-            .add_filter("Tableur (CSV)", &["csv"])
+            .add_filter(tr("Page web (HTML)"), &["html", "htm"])
+            .add_filter(tr("Tableur (CSV)"), &["csv"])
             .save_file()
             .await
         else {
@@ -679,7 +690,7 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
             path.set_extension("pdf");
         }
         let _ = ui.send(UiMessage::Notice(
-            "Rapport en préparation : recherche des serveurs DHCP…".to_owned(),
+            tr("Rapport en préparation : recherche des serveurs DHCP…").to_owned(),
         ));
         let dhcp_text = match &job.interface {
             Some(interface) => {
@@ -745,10 +756,13 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
         let format = ReportFormat::from_path(&path);
         let message = match report::write_report(&report, format, &mut bytes) {
             Ok(()) => match tokio::fs::write(&path, bytes).await {
-                Ok(()) => format!("Rapport enregistré : {}", path.display()),
-                Err(error) => format!("Rapport impossible vers {} : {error}", path.display()),
+                Ok(()) => trf("Rapport enregistré : {}", &[&path.display()]),
+                Err(error) => trf(
+                    "Rapport impossible vers {} : {}",
+                    &[&path.display(), &error],
+                ),
             },
-            Err(error) => format!("Rapport impossible : {error}"),
+            Err(error) => trf("Rapport impossible : {}", &[&error]),
         };
         let _ = ui.send(UiMessage::Notice(message));
     });
@@ -758,9 +772,9 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
 pub fn spawn_import(handle: &Handle, ui: UiSender) {
     handle.spawn(async move {
         let Some(file) = rfd::AsyncFileDialog::new()
-            .set_title("Importer une liste d'adresses")
-            .add_filter("Texte", &["txt", "list", "csv"])
-            .add_filter("Tous les fichiers", &["*"])
+            .set_title(tr("Importer une liste d'adresses"))
+            .add_filter(tr("Texte"), &["txt", "list", "csv"])
+            .add_filter(tr("Tous les fichiers"), &["*"])
             .pick_file()
             .await
         else {
@@ -769,14 +783,14 @@ pub fn spawn_import(handle: &Handle, ui: UiSender) {
         let path = file.path().to_owned();
         let result = match tokio::fs::metadata(&path).await {
             Ok(meta) if meta.len() > range::MAX_IMPORT_BYTES as u64 => {
-                Err("Fichier trop volumineux pour une liste d'adresses.".to_owned())
+                Err(tr("Fichier trop volumineux pour une liste d'adresses.").to_owned())
             }
             Ok(_) => match tokio::fs::read(&path).await {
                 Ok(bytes) => range::import_list(&String::from_utf8_lossy(&bytes))
                     .map_err(|error| crate::app::capitalize(&error.to_string())),
-                Err(error) => Err(format!("Lecture impossible : {error}")),
+                Err(error) => Err(trf("Lecture impossible : {}", &[&error])),
             },
-            Err(error) => Err(format!("Lecture impossible : {error}")),
+            Err(error) => Err(trf("Lecture impossible : {}", &[&error])),
         };
         let _ = ui.send(UiMessage::Imported(result));
     });

@@ -1,6 +1,10 @@
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Fluent suit le thème clair ou sombre du système, sans dépendre de Qt.
-    let config = slint_build::CompilerConfiguration::new().with_style("fluent".into());
+    // Fluent suit le thème clair ou sombre du système, sans dépendre de Qt. Traductions
+    // intégrées (i18n/en), un texte source valant une traduction quel que soit le composant.
+    let config = slint_build::CompilerConfiguration::new()
+        .with_style("fluent".into())
+        .with_bundled_translations("i18n")
+        .with_default_translation_context(slint_build::DefaultTranslationContext::None);
     slint_build::compile_with_config("ui/app.slint", config)?;
     // Icône, manifeste et version de netscout.exe ; sans effet pour une autre cible.
     println!("cargo:rerun-if-changed=../../packaging/windows");

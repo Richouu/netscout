@@ -5,10 +5,11 @@ use std::net::Ipv4Addr;
 use std::time::Duration;
 
 use netscout_core::diagnose::{
-    self, DEFAULT_INTERVAL, DiagnoseConfig, Outage, Sample, Summary, count, format_clock,
-    format_length, format_ms, format_percent,
+    self, DEFAULT_INTERVAL, DiagnoseConfig, Outage, Sample, Summary, format_clock, format_length,
+    format_ms, format_percent,
 };
 use netscout_core::history;
+use netscout_core::i18n::{plural, tr, trf};
 use netscout_core::scanner::DEFAULT_TCP_PORTS;
 use slint::{ModelRc, SharedString, VecModel};
 use tokio_util::sync::CancellationToken;
@@ -90,7 +91,7 @@ pub fn start(window: &AppWindow, state: &mut UiState) {
     let ip_text = window.get_diagnose_ip();
     let Ok(ip) = ip_text.trim().parse::<Ipv4Addr>() else {
         window.set_diagnose_error(
-            format!("« {} » n'est pas une adresse IPv4.", ip_text.trim()).into(),
+            trf("« {} » n'est pas une adresse IPv4.", &[&ip_text.trim()]).into(),
         );
         return;
     };
@@ -219,16 +220,16 @@ fn stats(summary: &Summary, last: Option<&Sample>) -> DiagnoseStats {
         } else {
             let lost = summary.sent - summary.answered;
             format!(
-                "{} ({lost} perdue{})",
+                "{} ({})",
                 summary.sent,
-                if lost > 1 { "s" } else { "" }
+                plural(lost, "{} perdue", "{} perdues")
             )
             .into()
         },
         latency,
         last: last.map_or_else(dash, |sample| match sample.rtt {
             Some(rtt) => format!("{} ms", format_ms(rtt)).into(),
-            None => "perdue".into(),
+            None => tr("perdue").into(),
         }),
         method: last.map_or_else(|| "ICMP".into(), |sample| sample.method.to_string().into()),
         outages: i32::try_from(summary.outages.len()).unwrap_or(i32::MAX),
@@ -293,11 +294,11 @@ fn outage_row(outage: &Outage, now_ms: u64) -> DiagnoseOutage {
     DiagnoseOutage {
         start: format_clock(outage.start_ms).into(),
         length: if ongoing {
-            format!("{length} (en cours)").into()
+            trf("{} (en cours)", &[&length]).into()
         } else {
             length.into()
         },
-        lost: count(outage.lost.into(), "sonde perdue").into(),
+        lost: plural(outage.lost.into(), "{} sonde perdue", "{} sondes perdues").into(),
         ongoing,
     }
 }

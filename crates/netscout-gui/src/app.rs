@@ -13,6 +13,7 @@ use netscout_core::arp::ArpStatus;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, Baseline};
 use netscout_core::host::{Detection, HostRecord, HostStatus, Presence};
+use netscout_core::i18n::{self, Lang, tr, trf};
 use netscout_core::nas;
 use netscout_core::netinfo::NetworkSheet;
 use netscout_core::networks::Networks;
@@ -109,6 +110,7 @@ impl App {
     pub fn new() -> Result<Self> {
         select_renderer();
         let window = AppWindow::new().context("impossible de créer la fenêtre")?;
+        apply_language(i18n::system());
         if !cfg!(windows) {
             window.set_font_family(SharedString::new());
         }
@@ -559,16 +561,17 @@ fn recent_model(settings: &Settings) -> ModelRc<SharedString> {
 fn load_library() -> (Option<Paths>, Settings, Favorites, Vec<String>) {
     let mut problems = Vec::new();
     let Some(paths) = Paths::detect() else {
-        problems
-            .push("Pas de dossier personnel : réglages et favoris ne seront pas gardés.".into());
+        problems.push(
+            tr("Pas de dossier personnel : réglages et favoris ne seront pas gardés.").into(),
+        );
         return (None, Settings::default(), Favorites::default(), problems);
     };
     let settings = Settings::load(&paths.settings_file()).unwrap_or_else(|error| {
-        problems.push(format!("Réglages ignorés : {error}."));
+        problems.push(trf("Réglages ignorés : {}.", &[&error]));
         Settings::default()
     });
     let favorites = Favorites::load(&paths.favorites_file()).unwrap_or_else(|error| {
-        problems.push(format!("Favoris illisibles : {error}."));
+        problems.push(trf("Favoris illisibles : {}.", &[&error]));
         Favorites::default()
     });
     (Some(paths), settings, favorites, problems)
@@ -582,7 +585,7 @@ fn load_networks(paths: Option<&Paths>, problems: &mut Vec<String>) -> Option<Ne
     match Networks::load(&paths.networks_file()) {
         Ok(networks) => Some(networks),
         Err(error) => {
-            problems.push(format!("Carnet des réseaux illisible : {error}."));
+            problems.push(trf("Carnet des réseaux illisible : {}.", &[&error]));
             None
         }
     }
@@ -742,7 +745,9 @@ async fn receive_messages(
                 }
             }
             UiMessage::DefaultRange(None) => {
-                window.set_error("Aucune interface active : indiquez une plage à scanner.".into());
+                window.set_error(
+                    tr("Aucune interface active : indiquez une plage à scanner.").into(),
+                );
             }
             UiMessage::Network { sheet, public_ip } => {
                 state.sheet = sheet;
@@ -782,7 +787,7 @@ async fn receive_messages(
             UiMessage::Imported(result) => library::imported(&window, result),
             UiMessage::Arp(status) => library::arp_detected(&window, &mut state, status),
             UiMessage::IcmpUnavailable => {
-                append_notice(&window, "Ping indisponible : sondes TCP uniquement.");
+                append_notice(&window, tr("Ping indisponible : sondes TCP uniquement."));
             }
             UiMessage::Watch(update) => watch::update(&window, &mut state, update),
             UiMessage::WatchEnded(result) => watch::ended(&window, &mut state, result),
@@ -888,7 +893,7 @@ fn finish_scan(window: &AppWindow, state: &mut UiState, result: Result<ScanSumma
             if !summary.neighbors_available {
                 append_notice(
                     window,
-                    "Table des voisins illisible : adresses MAC indisponibles.",
+                    tr("Table des voisins illisible : adresses MAC indisponibles."),
                 );
             }
             library::after_scan(window, state, &summary);
@@ -968,9 +973,22 @@ pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow
     }
 }
 
-/// Une décimale, avec la virgule française.
+/// Langue de l'interface, pour les textes du code comme pour ceux de la fenêtre. Après la
+/// création de la fenêtre : Slint n'a pas de traductions avant.
+pub fn apply_language(lang: Lang) {
+    i18n::set(lang);
+    let bundle = match lang {
+        Lang::Fr => "",
+        Lang::En => "en",
+    };
+    if let Err(error) = slint::select_bundled_translation(bundle) {
+        tracing::warn!(?error, "traduction de la fenêtre non choisie");
+    }
+}
+
+/// Une décimale, avec la virgule en français.
 pub(crate) fn format_decimal(value: f64) -> String {
-    format!("{value:.1}").replace('.', ",")
+    i18n::decimal(&format!("{value:.1}"))
 }
 
 /// Fiche du réseau en une ligne, sous l'en-tête ; l'adresse est déjà dans la plage proposée.
@@ -984,15 +1002,18 @@ pub(crate) fn network_line(
     let mut parts: Vec<String> = sheet
         .rows()
         .into_iter()
-        .filter(|(label, _)| *label != "Adresse")
-        .map(|(label, value)| match label {
-            "Interface" => value,
-            _ => format!("{label} : {value}"),
+        .filter(|(label, _)| *label != tr("Adresse"))
+        .map(|(label, value)| {
+            if label == tr("Interface") {
+                value
+            } else {
+                trf("{} : {}", &[&label, &value])
+            }
         })
         .collect();
     match public_ip {
-        Some(Ok(address)) => parts.push(format!("IP publique : {address}")),
-        Some(Err(error)) => parts.push(format!("IP publique : non disponible ({error})")),
+        Some(Ok(address)) => parts.push(trf("IP publique : {}", &[address])),
+        Some(Err(error)) => parts.push(trf("IP publique : non disponible ({})", &[error])),
         None => {}
     }
     parts.join("   ·   ")
