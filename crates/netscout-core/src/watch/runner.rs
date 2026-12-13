@@ -149,7 +149,7 @@ where
                     .map(|device| device.ip)
                     .collect();
                 let replied: HashSet<Ipv4Addr> = answered.iter().copied().collect();
-                tracker.probed(&probed, &replied, probed_at);
+                tracker.probed_between(&probed, &replied, probed_at, now);
                 changes.extend(tracker.expire_silent(probed_at, MISSED_PASSES_BEFORE_LEAVING));
             }
             name_arrivals(&mut changes, &mut tracker, &sources, &setup.scan).await;
@@ -214,7 +214,7 @@ where
                 let _ = updates.send(WatchUpdate::Followup(load)).await;
                 let now = Instant::now().into_std();
                 let probed: Vec<Ipv4Addr> = present.iter().map(|device| device.ip).collect();
-                tracker.probed(&probed, &answered, probed_at);
+                tracker.probed_between(&probed, &answered, probed_at, now);
                 let returned: Vec<Sighting> = departed
                     .into_iter()
                     .filter(|device| answered.contains(&device.ip))
@@ -543,6 +543,7 @@ mod tests {
     use std::collections::HashMap;
     use std::net::Ipv4Addr;
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use super::*;
@@ -851,6 +852,25 @@ mod tests {
         }
     }
 
+    /// Balayage ARP de `Radio` qui compte ses passages.
+    struct CountingSweeper {
+        radio: Radio,
+        sweeps: Arc<AtomicUsize>,
+    }
+
+    impl LinkSweeper for CountingSweeper {
+        async fn sweep(
+            &self,
+            jobs: Vec<arp::SweepJob>,
+            timeout: Duration,
+            replies: mpsc::Sender<arp::ArpReply>,
+            cancel: CancellationToken,
+        ) -> Vec<arp::SweepJob> {
+            self.sweeps.fetch_add(1, Ordering::Relaxed);
+            self.radio.sweep(jobs, timeout, replies, cancel).await
+        }
+    }
+
     /// Table des voisins du système : une entrée reste confirmée un moment après la dernière
     /// réponse de l'appareil (une trentaine de secondes sous Linux).
     struct LingeringNeighbors {
@@ -1086,6 +1106,21 @@ mod tests {
         assert_eq!(titles, ["Appareil instable"]);
     }
 
+    /// Interface Ethernet de cet ordinateur (.20) sur 10.0.0.0/24 : les passages et la sonde de
+    /// suivi y font leur balayage ARP.
+    fn lan() -> Vec<NetInterface> {
+        vec![NetInterface {
+            name: "eth0".into(),
+            index: 1,
+            kind: crate::iface::InterfaceKind::Ethernet,
+            mac: Some(mac(20)),
+            networks: vec!["10.0.0.20/24".parse().unwrap()],
+            gateway: None,
+            is_up: true,
+            is_default: true,
+        }]
+    }
+
     fn absent(events: &[(Duration, Event)], last: u8) -> Vec<u64> {
         events
             .iter()
@@ -1207,8 +1242,11 @@ mod tests {
         for last in [7, 9, 20] {
             radio.set(last, true, true);
         }
+        let sweeps = Arc::new(AtomicUsize::new(0));
+        let mut scan = ScanConfig::new(TargetSet::parse("10.0.0.1-20").unwrap());
+        scan.interfaces = lan();
         let setup = WatchSetup {
-            scan: ScanConfig::new(TargetSet::parse("10.0.0.1-20").unwrap()),
+            scan,
             network: "10.0.0.0/24".into(),
             settings: WatchSettings {
                 mode: WatchMode::Custom,
@@ -1225,7 +1263,10 @@ mod tests {
                 hold: Duration::from_secs(30),
                 heard: Mutex::default(),
             }),
-            arp: Some(Arc::new(radio.clone())),
+            arp: Some(Arc::new(CountingSweeper {
+                radio: radio.clone(),
+                sweeps: Arc::clone(&sweeps),
+            })),
             oui: Arc::new(OuiDb::embedded()),
             notifier: Arc::new(Recorder::default()) as Arc<dyn Notifier>,
         };
@@ -1277,5 +1318,66 @@ mod tests {
             .filter(|(_, event)| matches!(event, Event::Left { device, .. } if device.ip != ip(9)))
             .count();
         assert_eq!(others, 0, "{events:?}");
+        // Passages et sondes de suivi balaient bien en ARP : une dizaine de chaque en 60 s.
+        assert!(sweeps.load(Ordering::Relaxed) >= 10, "{sweeps:?}");
+    }
+
+    /// Un passage ARP de 12 s, plus long que le délai de 10 s : les appareils qui y répondent
+    /// restent présents. L'heure du début du passage servait aussi de dernière présence, et
+    /// l'expiration vérifiée à sa fin les déclarait partis.
+    #[tokio::test(start_paused = true)]
+    async fn a_pass_longer_than_the_grace_keeps_answering_devices() {
+        let dir = TempDir::new("watch-long");
+        let paths = Paths::under(&dir.0);
+        let radio = Radio::default();
+        for last in [7, 9, 20] {
+            radio.set(last, true, true);
+        }
+        let mut scan = ScanConfig::new(TargetSet::parse("10.0.0.1-20").unwrap());
+        scan.interfaces = lan();
+        // Huit demi-attentes de 3 s pour les adresses muettes : 12 s par passage.
+        scan.timeout = Duration::from_secs(3);
+        let setup = WatchSetup {
+            scan,
+            network: "10.0.0.0/24".into(),
+            settings: WatchSettings {
+                mode: WatchMode::Custom,
+                custom_interval_secs: 5,
+                ..WatchSettings::default()
+            },
+            settings_file: None,
+        };
+        let sources = Sources {
+            prober: Arc::new(radio.clone()),
+            inspector: Arc::new(Names),
+            neighbors: Arc::new(radio.clone()),
+            arp: Some(Arc::new(radio.clone())),
+            oui: Arc::new(OuiDb::embedded()),
+            notifier: Arc::new(Recorder::default()) as Arc<dyn Notifier>,
+        };
+        let files = WatchFiles::open(&paths).unwrap();
+        let (updates_tx, mut updates) = mpsc::channel(64);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(run(setup, sources, files, updates_tx, cancel.clone()));
+        assert!(matches!(
+            next_event(&mut updates).await,
+            Event::Started { present: 3, .. }
+        ));
+        let collect = async {
+            let mut events = Vec::new();
+            while let Some(update) = updates.recv().await {
+                if let WatchUpdate::Entry(entry) = update {
+                    events.push(entry.event);
+                }
+            }
+            events
+        };
+        let stop = async {
+            tokio::time::sleep(Duration::from_secs(2 * 60)).await;
+            cancel.cancel();
+        };
+        let (events, ()) = tokio::join!(collect, stop);
+        task.await.unwrap().unwrap();
+        assert_eq!(events, [Event::Stopped], "{events:?}");
     }
 }

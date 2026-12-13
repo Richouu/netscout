@@ -203,9 +203,9 @@ impl Tracker {
 
     /// Appareils qui ont répondu aux sondes à ces IP : l'absence se compte à partir d'ici.
     pub fn answered(&mut self, ips: &[Ipv4Addr], now: Instant) {
-        for present in self.present.values_mut() {
-            if ips.contains(&present.device.ip) {
-                present.last_answer = Some(now);
+        for key in self.answering(ips.iter().copied()) {
+            if let Some(present) = self.present.get_mut(&key) {
+                present.last_answer = Some(present.last_answer.map_or(now, |at| at.max(now)));
             }
         }
     }
@@ -213,18 +213,44 @@ impl Tracker {
     /// Résultat d'une sonde de suivi des appareils aux IP `probed` : `answered` a répondu (ping
     /// ou ARP), les autres comptent une sonde manquée de plus.
     pub fn probed(&mut self, probed: &[Ipv4Addr], answered: &HashSet<Ipv4Addr>, now: Instant) {
-        for present in self.present.values_mut() {
+        self.probed_between(probed, answered, now, now);
+    }
+
+    /// Comme `probed`, pour une sonde commencée à `started` et finie à `ended` : l'absence se
+    /// compte depuis le début de la sonde, mais l'appareil qui a répondu a été vu à sa fin. Avec
+    /// l'instant du début pour les deux, un passage plus long que le délai de grâce déclarait
+    /// partis des appareils qui venaient de répondre.
+    pub fn probed_between(
+        &mut self,
+        probed: &[Ipv4Addr],
+        answered: &HashSet<Ipv4Addr>,
+        started: Instant,
+        ended: Instant,
+    ) {
+        let answering = self.answering(answered.iter().copied());
+        for (key, present) in &mut self.present {
             if !probed.contains(&present.device.ip) {
                 continue;
             }
-            if answered.contains(&present.device.ip) {
-                present.last_answer = Some(now);
-                present.last_seen = now;
+            if answering.contains(key) {
+                present.last_answer =
+                    Some(present.last_answer.map_or(started, |at| at.max(started)));
+                present.last_seen = present.last_seen.max(ended);
                 present.missed = 0;
             } else {
                 present.missed += 1;
             }
         }
+    }
+
+    /// Appareils présents aux IP qui ont répondu aux sondes.
+    fn answering(&self, ips: impl Iterator<Item = Ipv4Addr>) -> HashSet<DeviceKey> {
+        let ips: Vec<Ipv4Addr> = ips.collect();
+        self.present
+            .iter()
+            .filter(|(_, p)| ips.contains(&p.device.ip))
+            .map(|(k, _)| *k)
+            .collect()
     }
 
     /// Départs décidés entre deux passages par la sonde de suivi : au moins `missed` sondes
