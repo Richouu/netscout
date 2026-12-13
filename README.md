@@ -23,37 +23,35 @@ Version actuelle : **0.7.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la pol
 
 ## Installation
 
+Les paquets sont sur la page [Releases](https://github.com/Richouu/netscout/releases). Téléchargez celui de votre système, puis installez-le.
+
 ### Arch Linux / CachyOS
 
-Le paquet se construit depuis l'archive des sources, qu'il faut d'abord fabriquer et copier dans `packaging/arch/` :
-
 ```bash
-sh packaging/source-tarball.sh
-cp dist/netscout-0.7.0.tar.gz packaging/arch/
-cd packaging/arch && makepkg -si
+sudo pacman -U netscout-0.7.0-1-x86_64.pkg.tar.zst
 ```
 
-Le script `netscout.install` du paquet accorde `cap_net_raw` à `netscout-arp-helper`, installé dans `/usr/lib/netscout/`. Le paquet contient `/usr/bin/netscout`, `/usr/bin/netscout-cli`, le lanceur, l'icône, le metainfo et les licences.
+pacman installe aussi les dépendances manquantes. Pour désinstaller : `sudo pacman -R netscout`.
+
+Le paquet accorde `cap_net_raw` à `netscout-arp-helper`, installé dans `/usr/lib/netscout/` : c'est lui qui permet le mode ARP. Il contient aussi `/usr/bin/netscout`, `/usr/bin/netscout-cli`, le lanceur, l'icône, le metainfo et les licences.
 
 ### Fedora
 
-Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`, puis s'installe par `sudo dnf install ./netscout-0.7.0-1.fc44.x86_64.rpm` : le helper ARP va dans `/usr/libexec/netscout/` avec sa capacité.
+```bash
+sudo dnf install ./netscout-0.7.0-1.fc44.x86_64.rpm
+```
+
+Testé sous Fedora 44. Le helper ARP va dans `/usr/libexec/netscout/`, avec sa capacité. Pour désinstaller : `sudo dnf remove netscout`.
 
 ### Windows 10 et 11 (64 bits)
-
-Les livrables viennent de `sh packaging/windows/build-windows.sh` (voir plus bas) :
 
 - **Installateur** `netscout-0.7.0-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En silencieux : `/PORTABLE` et `/DIR=dossier`. Installé avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation ; sinon Windows pose la question à la première attente d'un test de débit.
 - **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
 - NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur » ; cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
 
-### Depuis les sources
+### Vérifier le téléchargement (facultatif)
 
-```bash
-cargo build --release -p netscout-gui -p netscout-cli -p netscout-arp-helper
-./target/release/netscout          # interface
-./target/release/netscout-cli      # ligne de commande
-```
+Téléchargez aussi `SHA256SUMS`, puis, dans le même dossier : `sha256sum -c --ignore-missing SHA256SUMS`. Le fichier téléchargé doit être marqué `OK`.
 
 ## Configuration
 
@@ -120,6 +118,36 @@ Options : `--json`, `--timeout-ms` (1000 par défaut), `--concurrency` (512), `-
 ## Raccourcis
 
 Ctrl+R scanner · Échap arrêter · Ctrl+F rechercher · Ctrl+E exporter · Ctrl+O importer une liste d'adresses · Ctrl+H historique · Ctrl+D favori.
+
+## Construire depuis les sources
+
+Pour lancer NetScout sans paquet :
+
+```bash
+cargo build --release -p netscout-gui -p netscout-cli -p netscout-arp-helper
+./target/release/netscout          # interface
+./target/release/netscout-cli      # ligne de commande
+```
+
+### Paquet Arch Linux / CachyOS
+
+Le paquet se construit depuis l'archive des sources, qu'il faut d'abord fabriquer et copier dans `packaging/arch/` :
+
+```bash
+sh packaging/source-tarball.sh
+cp dist/netscout-0.7.0.tar.gz packaging/arch/
+cd packaging/arch && makepkg -si
+```
+
+Le script `netscout.install` du paquet accorde `cap_net_raw` à `netscout-arp-helper`. Pour un paquet à diffuser, `sh packaging/arch/build-in-container.sh` le construit dans un conteneur Arch, avec les réglages génériques x86-64 : un `makepkg.conf` réglé sur `-C target-cpu=native` (CachyOS) donne un binaire qui plante sur un autre processeur.
+
+### Paquet Fedora
+
+Le spec est `packaging/fedora/netscout.spec` (testé sous Fedora 44) ; `sh packaging/source-tarball.sh --vendor` produit l'archive des sources et celle des crates. Le RPM se construit dans un conteneur Fedora avec `rpmbuild -ba`.
+
+### Windows
+
+`sh packaging/windows/build-windows.sh` produit l'archive .zip, et `--installer` ajoute l'installateur (détails dans « Construire les livrables », plus bas).
 
 ## Développement
 
