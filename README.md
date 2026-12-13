@@ -25,6 +25,8 @@ Version actuelle : **0.7.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la pol
 
 Les paquets sont sur la page [Releases](https://github.com/Richouu/netscout/releases). Téléchargez celui de votre système, puis installez-le.
 
+Sous Linux, ouvrez le terminal dans le dossier du téléchargement (souvent `cd ~/Téléchargements`), ou donnez le chemin complet du fichier dans la commande.
+
 ### Arch Linux / CachyOS
 
 ```bash
@@ -51,7 +53,10 @@ Testé sous Fedora 44. Le helper ARP va dans `/usr/libexec/netscout/`, avec sa c
 
 ### Vérifier le téléchargement (facultatif)
 
-Téléchargez aussi `SHA256SUMS`, puis, dans le même dossier : `sha256sum -c --ignore-missing SHA256SUMS`. Le fichier téléchargé doit être marqué `OK`.
+Téléchargez aussi `SHA256SUMS`, dans le même dossier que le paquet.
+
+- **Linux** : `sha256sum -c --ignore-missing SHA256SUMS`. Le fichier téléchargé doit être marqué `OK`.
+- **Windows**, dans PowerShell : `Get-FileHash -Algorithm SHA256 .\nom-du-fichier`. Le résultat doit être identique à la ligne de ce fichier dans `SHA256SUMS` (les majuscules ne comptent pas).
 
 ## Configuration
 
@@ -75,7 +80,7 @@ Avec le mode ARP, le scan va plus vite sur le réseau local : le balayage fait a
 
 **Surveillance** (Scan › Surveillance du réseau…) : réglages dans la section `[watch]` de `settings.toml` ; journal `journal.jsonl` (5000 événements au plus), appareils déjà vus `known.json` et verrou `watch.lock` dans le sous-dossier `watch/` du dossier de données. Le verrou garantit qu'une seule surveillance tourne à la fois : fenêtre, commande ou tâche de fond. La tâche de fond est un service de l'utilisateur sous Linux (`~/.config/systemd/user/netscout-watch.service`) et la valeur « NetScout surveillance » de `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sous Windows ; la décocher dans la fenêtre, ou `netscout-cli watch --background off`, l'arrête et la retire.
 
-**Délai avant « hors ligne »** : `grace_secs` dans `[watch]`, 10 s par défaut, de 10 s à 24 h. Le départ n'est déclaré qu'après deux sondes de suivi sans réponse : le délai n'est jamais plus court que deux sondes (ni que deux passages sans la sonde de suivi). Un départ suivi d'un retour en moins de 2 minutes compte comme une micro-coupure. Pendant 60 s après un départ, seule une réponse au ping ou à l'ARP le dit revenu : la table des voisins du système garde l'appareil « confirmé » une trentaine de secondes. Les réglages d'avant la 0.7.0 (`version` absente) passent de 5 min à 10 s si c'était l'ancien défaut.
+**Délai avant « hors ligne »** : `grace_secs` dans `[watch]`, 10 s par défaut, de 10 s à 24 h. Le départ n'est déclaré qu'après deux sondes de suivi sans réponse : le délai n'est jamais plus court que deux sondes (ni que deux passages sans la sonde de suivi). Un départ suivi d'un retour en moins de 2 minutes compte comme une micro-coupure. Pendant 60 s après un départ, seule une réponse au ping ou à l'ARP le dit revenu : la table des voisins du système garde l'appareil « confirmé » une trentaine de secondes. Avec des réglages d'avant la 0.7.0 (`version` absente), un délai de 5 min passe à 10 s et une sonde de suivi de 10 s passe à 5 s, même s'ils avaient été choisis à la main. Toute autre valeur est gardée.
 
 **Appareils instables** : entre deux passages, une sonde de suivi envoie toutes les 5 s un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas. Cela fait environ 2 paquets par seconde pour 20 appareils qui répondent au ping, et une requête ARP de plus par sonde pour chaque appareil qui l'ignore. Cet ordinateur n'est pas sondé. La fenêtre (bouton « ? » des appareils instables) et `netscout-cli watch` affichent le chiffre réel. Réglages dans `[watch]` : `instability` (`true` par défaut ; `false` coupe aussi la sonde de suivi), `followup_secs` (5 à 60), `unstable_outages` (2 à 20) et `unstable_window_mins` (5 à 60). Sans le mode ARP, la table des voisins remplace la requête ARP : une coupure de moins de 30 s environ peut alors passer inaperçue. Les critères, tels qu'ils s'affichent dans la fenêtre avec le bouton « ? » :
 
