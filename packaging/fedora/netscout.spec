@@ -1,6 +1,8 @@
 # Construction : `packaging/source-tarball.sh --vendor`, copier les deux archives de dist/ dans
 # ~/rpmbuild/SOURCES, puis `rpmbuild -ba packaging/fedora/netscout.spec`.
 # Les crates sont embarquées (archive vendor) : la construction se fait hors ligne.
+# rpmbuild lancé directement ne contrôle pas le paquet : avant une publication, le lot fini passe
+# par packaging/check-release.sh.
 
 Name:           netscout
 Version:        0.7.0

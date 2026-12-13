@@ -1,7 +1,8 @@
 # Construction depuis les sources : `../source-tarball.sh` puis copier l'archive ici,
 # et `makepkg -si`. Pour un paquet diffusable, construire avec `build-in-container.sh` : un
 # makepkg.conf réglé sur `-C target-cpu=native` (CachyOS) produit un binaire qui plante (SIGILL)
-# sur un autre processeur.
+# sur un autre processeur. makepkg lancé directement ne contrôle pas le paquet : avant une
+# publication, le lot fini passe par packaging/check-release.sh.
 pkgname=netscout
 pkgver=0.7.0
 pkgrel=1
