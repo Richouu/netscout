@@ -85,15 +85,15 @@ impl Instability {
         self.rtts = rtts;
     }
 
-    /// Résultat d'une sonde de suivi des appareils `present` : `answered` contient les IP qui
-    /// ont répondu au ping ou à l'ARP. Un appareil parti est gardé tant que son silence peut
+    /// Résultat d'une sonde de suivi des appareils `present` : `answered` contient ceux qui
+    /// ont répondu au ping ou à l'ARP (`Tracker::answering`). Un appareil parti est gardé tant que son silence peut
     /// encore finir en micro-coupure, puis oublié.
     /// Renvoie les appareils qui atteignent le seuil, une seule fois tant qu'ils ne sont pas
     /// restés une fenêtre entière sans coupure.
     pub fn observe(
         &mut self,
         present: &[Sighting],
-        answered: &HashSet<Ipv4Addr>,
+        answered: &HashSet<DeviceKey>,
         now: Instant,
     ) -> Vec<Change> {
         let keys: HashSet<DeviceKey> = present.iter().map(Sighting::key).collect();
@@ -120,12 +120,13 @@ impl Instability {
             {
                 follow.samples.pop_front();
             }
+            let replied = answered.contains(&device.key());
             follow.samples.push_back((
                 now,
-                answered.contains(&device.ip),
-                self.rtts.get(&device.ip).copied(),
+                replied,
+                self.rtts.get(&device.ip).copied().filter(|_| replied),
             ));
-            if !answered.contains(&device.ip) {
+            if !replied {
                 follow.silent_since.get_or_insert(now);
                 continue;
             }
@@ -179,8 +180,8 @@ mod tests {
         let present = [device(7)];
         let mut alerts = Vec::new();
         for (index, answer) in pattern.chars().enumerate() {
-            let answered: HashSet<Ipv4Addr> = if answer == 'o' {
-                [present[0].ip].into()
+            let answered: HashSet<DeviceKey> = if answer == 'o' {
+                [present[0].key()].into()
             } else {
                 HashSet::new()
             };

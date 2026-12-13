@@ -12,7 +12,7 @@ mod tracker;
 pub use files::{WatchFiles, is_running, journal_file, read_journal};
 pub use instability::{Instability, MICRO_OUTAGE_MAX};
 pub use runner::{Sources, WatchSetup, WatchUpdate, describe_slow_pass, run};
-pub use tracker::{Change, ChangeKind, Sighting, Tracker};
+pub use tracker::{Answers, Change, ChangeKind, Sighting, Tracker};
 
 use std::net::Ipv4Addr;
 use std::str::FromStr;

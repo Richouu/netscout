@@ -57,6 +57,58 @@ impl Sighting {
     }
 }
 
+/// IP qui ont répondu à une sonde, avec la MAC qui a répondu quand elle est connue : celle de la
+/// réponse ARP, ou celle de la table des voisins juste après le ping. Après la réattribution
+/// d'une IP, c'est elle qui dit lequel des deux appareils a répondu.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Answers(HashMap<Ipv4Addr, Option<MacAddr>>);
+
+impl Answers {
+    /// Ajoute une réponse ; une MAC déjà connue pour cette IP n'est pas oubliée.
+    pub fn insert(&mut self, ip: Ipv4Addr, mac: Option<MacAddr>) {
+        let known = self.0.entry(ip).or_default();
+        if mac.is_some() {
+            *known = mac;
+        }
+    }
+
+    pub fn contains(&self, ip: Ipv4Addr) -> bool {
+        self.0.contains_key(&ip)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// IP qui ont répondu, par ordre croissant.
+    pub fn ips(&self) -> Vec<Ipv4Addr> {
+        let mut ips: Vec<Ipv4Addr> = self.0.keys().copied().collect();
+        ips.sort_unstable();
+        ips
+    }
+
+    fn iter(&self) -> impl Iterator<Item = (Ipv4Addr, Option<MacAddr>)> + '_ {
+        self.0.iter().map(|(ip, mac)| (*ip, *mac))
+    }
+}
+
+impl FromIterator<(Ipv4Addr, Option<MacAddr>)> for Answers {
+    fn from_iter<T: IntoIterator<Item = (Ipv4Addr, Option<MacAddr>)>>(iter: T) -> Self {
+        let mut answers = Self::default();
+        for (ip, mac) in iter {
+            answers.insert(ip, mac);
+        }
+        answers
+    }
+}
+
+/// Réponses sans MAC connue.
+impl<const N: usize> From<[Ipv4Addr; N]> for Answers {
+    fn from(ips: [Ipv4Addr; N]) -> Self {
+        ips.into_iter().map(|ip| (ip, None)).collect()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChangeKind {
     Arrived,
@@ -201,9 +253,9 @@ impl Tracker {
         kept
     }
 
-    /// Appareils qui ont répondu aux sondes à ces IP : l'absence se compte à partir d'ici.
-    pub fn answered(&mut self, ips: &[Ipv4Addr], now: Instant) {
-        for key in self.answering(ips.iter().copied()) {
+    /// Appareils qui ont répondu à ces sondes : l'absence se compte à partir d'ici.
+    pub fn answered(&mut self, answers: &Answers, now: Instant) {
+        for key in self.answering(answers) {
             if let Some(present) = self.present.get_mut(&key) {
                 present.last_answer = Some(present.last_answer.map_or(now, |at| at.max(now)));
             }
@@ -212,7 +264,7 @@ impl Tracker {
 
     /// Résultat d'une sonde de suivi des appareils aux IP `probed` : `answered` a répondu (ping
     /// ou ARP), les autres comptent une sonde manquée de plus.
-    pub fn probed(&mut self, probed: &[Ipv4Addr], answered: &HashSet<Ipv4Addr>, now: Instant) {
+    pub fn probed(&mut self, probed: &[Ipv4Addr], answered: &Answers, now: Instant) {
         self.probed_between(probed, answered, now, now);
     }
 
@@ -223,11 +275,11 @@ impl Tracker {
     pub fn probed_between(
         &mut self,
         probed: &[Ipv4Addr],
-        answered: &HashSet<Ipv4Addr>,
+        answered: &Answers,
         started: Instant,
         ended: Instant,
     ) {
-        let answering = self.answering(answered.iter().copied());
+        let answering = self.answering(answered);
         for (key, present) in &mut self.present {
             if !probed.contains(&present.device.ip) {
                 continue;
@@ -243,11 +295,59 @@ impl Tracker {
         }
     }
 
-    /// Appareils qui ont répondu aux sondes à ces IP. Une réponse vaut pour un seul appareil :
-    /// le plus récemment vu à cette IP. Après la réattribution d'une IP, l'ancien appareil
-    /// restait sinon présent grâce aux réponses du nouveau.
-    fn answering(&self, ips: impl Iterator<Item = Ipv4Addr>) -> HashSet<DeviceKey> {
-        ips.filter_map(|ip| self.key_at(ip)).collect()
+    /// Appareils présents qui ont répondu à ces sondes. Une réponse vaut pour un seul appareil :
+    /// celui qui a la MAC de la réponse, ou à défaut le plus récemment vu à cette IP. Après la
+    /// réattribution d'une IP, l'ancien appareil restait sinon présent grâce aux réponses du
+    /// nouveau, tant qu'un relevé n'avait pas vu celui-ci.
+    pub fn answering(&self, answers: &Answers) -> HashSet<DeviceKey> {
+        answers
+            .iter()
+            .filter_map(|(ip, mac)| self.answerer(ip, mac))
+            .collect()
+    }
+
+    /// L'appareil présent qui a répondu à `ip` avec `mac`. Une MAC sans appareil présent à
+    /// cette IP ne vaut que pour un appareil connu par sa seule IP.
+    fn answerer(&self, ip: Ipv4Addr, mac: Option<MacAddr>) -> Option<DeviceKey> {
+        let Some(mac) = mac else {
+            return self.key_at(ip);
+        };
+        [DeviceKey::Mac(mac), DeviceKey::Ip(ip)]
+            .into_iter()
+            .find(|key| self.present.get(key).is_some_and(|p| p.device.ip == ip))
+    }
+
+    /// Départs récents (`departed`, tirés de `recently_departed`) qui ont répondu à ces
+    /// sondes. Une réponse fait revenir un appareil au plus : celui qui a sa MAC, ou à défaut de
+    /// MAC le dernier parti de cette IP, qui l'occupait en dernier. Sans MAC, une IP occupée par
+    /// un appareil présent répond pour lui. Avant, après une réattribution suivie du départ du
+    /// nouvel appareil, son retour faisait aussi revenir l'ancien.
+    pub fn returning(&self, departed: &[Sighting], answers: &Answers) -> Vec<Sighting> {
+        let mut back: Vec<Sighting> = answers
+            .iter()
+            .filter_map(|(ip, mac)| {
+                let mut here = departed.iter().filter(|device| device.ip == ip);
+                match mac {
+                    Some(mac) => {
+                        here.clone()
+                            .find(|device| device.mac == Some(mac))
+                            .or_else(|| {
+                                here.find(|device| {
+                                    device.mac.is_none()
+                                        && !self.present.contains_key(&DeviceKey::Mac(mac))
+                                        && !self.taken_by_another(device)
+                                })
+                            })
+                    }
+                    None => here
+                        .max_by_key(|device| self.departed.get(&device.key()).map(|(_, at)| *at))
+                        .filter(|device| !self.taken_by_another(device)),
+                }
+            })
+            .cloned()
+            .collect();
+        back.sort_by_key(|device| device.ip);
+        back
     }
 
     /// Départs décidés entre deux passages par la sonde de suivi : au moins `missed` sondes
@@ -344,7 +444,7 @@ impl Tracker {
 
     /// Un autre appareil présent occupe l'IP de `device` : une réponse à cette IP vient de lui,
     /// pas de `device`.
-    pub fn taken_by_another(&self, device: &Sighting) -> bool {
+    fn taken_by_another(&self, device: &Sighting) -> bool {
         self.key_at(device.ip)
             .is_some_and(|key| key != device.key())
     }
@@ -440,6 +540,77 @@ mod tests {
         assert_eq!(present, [new.mac]);
     }
 
+    /// L'IP d'un appareil est reprise par un autre qu'aucun relevé n'a encore vu : la réponse
+    /// porte la MAC du nouveau et ne compte pas pour l'ancien, qui part au bout du délai.
+    #[test]
+    fn an_answer_with_another_mac_does_not_count_for_the_device() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(Duration::from_secs(10));
+        let old = device(30, Some(0x30));
+        let new = device(30, Some(0x31));
+        tracker.inventory(std::slice::from_ref(&old), start);
+        tracker.probed(&[old.ip], &[(old.ip, old.mac)].into_iter().collect(), start);
+        let step = Duration::from_secs(5);
+        let mut left = Vec::new();
+        for n in 1..=3 {
+            let now = start + step * n;
+            let answers: Answers = [(new.ip, new.mac)].into_iter().collect();
+            tracker.probed(&[old.ip], &answers, now);
+            assert!(tracker.answering(&answers).is_empty());
+            left.extend(tracker.expire_silent(now, 2));
+        }
+        assert_eq!(
+            kinds(&left),
+            [(
+                ChangeKind::Left {
+                    absent_for: Duration::from_secs(10)
+                },
+                old.ip
+            )]
+        );
+        assert!(tracker.present().is_empty());
+    }
+
+    /// B reprend l'IP de A, A part, puis B part à son tour : une réponse à cette IP ne fait
+    /// revenir qu'un appareil, celui de la MAC de la réponse, et sans MAC le dernier parti.
+    #[test]
+    fn a_reply_brings_back_one_device_at_most() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(Duration::from_secs(10));
+        let old = device(30, Some(0x30));
+        let new = device(30, Some(0x31));
+        tracker.inventory(std::slice::from_ref(&old), start);
+        let step = Duration::from_secs(5);
+        let _ = tracker.see(std::slice::from_ref(&new), start + step);
+        let mut left = Vec::new();
+        for n in 1..=3 {
+            let now = start + step * n;
+            tracker.probed(&[new.ip], &[(new.ip, new.mac)].into_iter().collect(), now);
+            left.extend(tracker.expire_silent(now, 2));
+        }
+        for n in 4..=6 {
+            let now = start + step * n;
+            tracker.probed(&[new.ip], &Answers::default(), now);
+            left.extend(tracker.expire_silent(now, 2));
+        }
+        let gone: Vec<Option<MacAddr>> = left.iter().map(|change| change.device.mac).collect();
+        assert_eq!(gone, [old.mac, new.mac]);
+        let departed = tracker.recently_departed(start + step * 7);
+        assert_eq!(departed.len(), 2);
+        let back = |mac: Option<MacAddr>| -> Vec<Option<MacAddr>> {
+            let answers: Answers = [(new.ip, mac)].into_iter().collect();
+            tracker
+                .returning(&departed, &answers)
+                .iter()
+                .map(|device| device.mac)
+                .collect()
+        };
+        assert_eq!(back(new.mac), [new.mac]);
+        assert_eq!(back(old.mac), [old.mac]);
+        assert_eq!(back(None), [new.mac]);
+        assert!(back(device(30, Some(0x32)).mac).is_empty());
+    }
+
     /// entre deux passages, la sonde de suivi décide d'un départ en 10 s ; une seule
     /// sonde perdue ne suffit pas, et la table des voisins ne retient pas l'appareil.
     #[test]
@@ -486,7 +657,7 @@ mod tests {
         for n in 1..=2 {
             tracker.probed(
                 &[phone.ip],
-                &HashSet::new(),
+                &Answers::default(),
                 start + Duration::from_secs(5 * n),
             );
         }
@@ -564,7 +735,7 @@ mod tests {
         let mut tracker = Tracker::new(GRACE);
         let laptop = device(40, Some(40));
         tracker.inventory(std::slice::from_ref(&laptop), start);
-        tracker.answered(&[laptop.ip], start);
+        tracker.answered(&[laptop.ip].into(), start);
         // Parti : la table des voisins le donne encore confirmé pendant 30 s.
         let table = start + Duration::from_secs(30);
         assert!(tracker.see(std::slice::from_ref(&laptop), table).is_empty());

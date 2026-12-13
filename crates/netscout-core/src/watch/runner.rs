@@ -12,7 +12,9 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::notify::{self, Notifier};
-use super::{Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles};
+use super::{
+    Answers, Change, ChangeKind, Event, JournalEntry, RunError, Sighting, Tracker, WatchFiles,
+};
 use super::{
     FollowupLoad, Instability, MISSED_PASSES_BEFORE_LEAVING, NEIGHBOR_POLL, WatchSettings,
     format_duration,
@@ -130,7 +132,7 @@ where
             instability.clear();
         }
         let started = Instant::now();
-        let Some((seen, answered)) = scan_pass(&setup.scan, &sources, &cancel).await? else {
+        let Some((seen, answers)) = scan_pass(&setup.scan, &sources, &cancel).await? else {
             break;
         };
         let now = Instant::now().into_std();
@@ -138,8 +140,8 @@ where
         // mesurée à leur fin, elle variait avec la durée de chaque sonde.
         let probed_at = started.into_std();
         if primed {
-            let mut changes = tracker.see_passive(&seen, &answered, now);
-            tracker.answered(&answered, probed_at);
+            let mut changes = tracker.see_passive(&seen, &answers.ips(), now);
+            tracker.answered(&answers, probed_at);
             // En mode ARP, le passage interroge chaque adresse de la plage : un appareil présent
             // qui n'y répond pas a manqué une sonde, comme à la sonde de suivi. Avec des passages
             // rapprochés, celle-ci passait rarement et le départ tardait.
@@ -148,8 +150,7 @@ where
                     .iter()
                     .map(|device| device.ip)
                     .collect();
-                let replied: HashSet<Ipv4Addr> = answered.iter().copied().collect();
-                tracker.probed_between(&probed, &replied, probed_at, now);
+                tracker.probed_between(&probed, &answers, probed_at, now);
                 changes.extend(tracker.expire_silent(probed_at, MISSED_PASSES_BEFORE_LEAVING));
             }
             name_arrivals(&mut changes, &mut tracker, &sources, &setup.scan).await;
@@ -158,7 +159,7 @@ where
         } else {
             let seen = with_names(seen, &*sources.inspector, &setup.scan).await;
             let present = tracker.inventory(&seen, now);
-            tracker.answered(&answered, now);
+            tracker.answered(&answers, now);
             files.remember(&seen);
             let entry = files.record(Event::Started {
                 network: setup.network.clone(),
@@ -208,28 +209,25 @@ where
                     .collect();
                 let doubtful: HashSet<Ipv4Addr> = departed.iter().map(|device| device.ip).collect();
                 present.extend(departed.iter().cloned());
-                let (answered, rtts, load) =
+                let (answers, rtts, load) =
                     followup_round(&present, &doubtful, &setup.scan, &sources, &cancel).await;
                 instability.note_rtts(rtts);
                 let _ = updates.send(WatchUpdate::Followup(load)).await;
                 let now = Instant::now().into_std();
                 let probed: Vec<Ipv4Addr> = present.iter().map(|device| device.ip).collect();
-                tracker.probed_between(&probed, &answered, probed_at, now);
-                // Une réponse à l'IP d'un appareil parti ne le fait revenir que si personne d'autre
-                // ne l'occupe : après une réattribution, elle vient du nouvel appareil.
-                let returned: Vec<Sighting> = departed
-                    .into_iter()
-                    .filter(|device| {
-                        answered.contains(&device.ip) && !tracker.taken_by_another(device)
-                    })
-                    .collect();
+                tracker.probed_between(&probed, &answers, probed_at, now);
+                let returned = tracker.returning(&departed, &answers);
                 let mut changes = tracker.see(&returned, now);
                 tracker.answered(
-                    &returned.iter().map(|device| device.ip).collect::<Vec<_>>(),
+                    &returned
+                        .iter()
+                        .map(|device| (device.ip, device.mac))
+                        .collect(),
                     probed_at,
                 );
                 changes.extend(tracker.expire_silent(probed_at, MISSED_PASSES_BEFORE_LEAVING));
-                changes.extend(instability.observe(&present, &answered, now));
+                let answering = tracker.answering(&answers);
+                changes.extend(instability.observe(&present, &answering, now));
                 report(changes, &setup.settings, &sources, &mut files, &updates).await;
             }
             let seen = reachable_neighbors(&setup.scan, &sources).await;
@@ -249,7 +247,7 @@ async fn scan_pass<P, I, N, A>(
     config: &ScanConfig,
     sources: &Sources<P, I, N, A>,
     cancel: &CancellationToken,
-) -> Result<Option<(Vec<Sighting>, Vec<Ipv4Addr>)>, RunError>
+) -> Result<Option<(Vec<Sighting>, Answers)>, RunError>
 where
     P: Prober,
     I: Inspector,
@@ -289,7 +287,7 @@ where
         .filter(|host| host.status == HostStatus::Online)
         .filter(|host| host.detection != Some(Detection::Neighbor))
         .collect();
-    let answered_ips: Vec<Ipv4Addr> = answering.iter().map(|host| host.ip).collect();
+    let answers: Answers = answering.iter().map(|host| (host.ip, host.mac)).collect();
     let answered: HashSet<MacAddr> = answering.iter().filter_map(|host| host.mac).collect();
     let seen = hosts
         .into_values()
@@ -305,7 +303,7 @@ where
             vendor: host.vendor,
         })
         .collect();
-    Ok(Some((seen, answered_ips)))
+    Ok(Some((seen, answers)))
 }
 
 /// Appareils visés par la sonde de suivi : les présents, sauf cet ordinateur, dont le ping ne
@@ -322,16 +320,17 @@ fn followup_targets(tracker: &Tracker, interfaces: &[NetInterface]) -> Vec<Sight
 /// Sonde de suivi des appareils présents : un ping chacun, puis une requête ARP pour ceux qui
 /// n'y ont pas répondu, car en économie d'énergie beaucoup de téléphones ignorent des pings
 /// mais répondent à l'ARP. Sans mode ARP (helper absent), la table des voisins est relue juste
-/// après le ping, qui a fait vérifier l'adresse MAC par le système. Renvoie les IP qui ont
-/// répondu, et les paquets émis. Les IP `doubtful` (départs récents) ne se fient pas à la table
-/// des voisins, qui peut encore les dire confirmées.
+/// après le ping, qui a fait vérifier l'adresse MAC par le système. Renvoie les réponses, avec
+/// la MAC qui a répondu (réponse ARP, ou table des voisins après le ping), et les paquets émis.
+/// Les IP `doubtful` (départs récents) ne se fient pas à la table des voisins, qui peut encore
+/// les dire confirmées.
 async fn followup_round<P, I, N, A>(
     devices: &[Sighting],
     doubtful: &HashSet<Ipv4Addr>,
     config: &ScanConfig,
     sources: &Sources<P, I, N, A>,
     cancel: &CancellationToken,
-) -> (HashSet<Ipv4Addr>, HashMap<Ipv4Addr, Duration>, FollowupLoad)
+) -> (Answers, HashMap<Ipv4Addr, Duration>, FollowupLoad)
 where
     P: Prober,
     N: NeighborSource,
@@ -353,10 +352,27 @@ where
     }))
     .await;
     let rtts: HashMap<Ipv4Addr, Duration> = pinged.into_iter().flatten().collect();
-    let mut answered: HashSet<Ipv4Addr> = rtts.keys().copied().collect();
+    let mut answers: Answers = rtts.keys().map(|ip| (*ip, None)).collect();
+    // Le ping est parti vers la MAC que le système associe à l'IP : c'est elle qui a répondu.
+    let neighbors = if !answers.is_empty() || sources.arp.is_none() {
+        match sources.neighbors.snapshot().await {
+            Ok(neighbors) => neighbors,
+            Err(error) => {
+                tracing::debug!(%error, "table des voisins illisible");
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    for neighbor in &neighbors {
+        if answers.contains(neighbor.ip) {
+            answers.insert(neighbor.ip, Some(neighbor.mac));
+        }
+    }
     let silent: Vec<String> = devices
         .iter()
-        .filter(|device| !answered.contains(&device.ip))
+        .filter(|device| !answers.contains(device.ip))
         .map(|device| device.ip.to_string())
         .collect();
     let mut load = FollowupLoad {
@@ -365,13 +381,13 @@ where
         arp: false,
     };
     let Ok(targets) = TargetSet::parse(&silent.join(",")) else {
-        return (answered, rtts, load);
+        return (answers, rtts, load);
     };
     match &sources.arp {
         Some(sweeper) => {
             let jobs = arp::plan(&targets, &config.interfaces);
             if jobs.is_empty() {
-                return (answered, rtts, load);
+                return (answers, rtts, load);
             }
             load.arp = true;
             let (replies_tx, mut replies) = mpsc::channel(64);
@@ -379,28 +395,25 @@ where
             let collect = async {
                 while let Some(reply) = replies.recv().await {
                     if targets.contains(reply.ip) {
-                        answered.insert(reply.ip);
+                        answers.insert(reply.ip, Some(reply.mac));
                     }
                 }
             };
             tokio::join!(sweep, collect);
         }
-        None => match sources.neighbors.snapshot().await {
-            Ok(neighbors) => answered.extend(
-                neighbors
-                    .into_iter()
-                    .filter(|n| {
-                        n.state == NeighborState::Reachable
-                            && targets.contains(n.ip)
-                            && !doubtful.contains(&n.ip)
-                    })
-                    .map(|n| n.ip),
-            ),
-            Err(error) => tracing::debug!(%error, "table des voisins illisible"),
-        },
+        None => {
+            for n in neighbors {
+                if n.state == NeighborState::Reachable
+                    && targets.contains(n.ip)
+                    && !doubtful.contains(&n.ip)
+                {
+                    answers.insert(n.ip, Some(n.mac));
+                }
+            }
+        }
     }
-    tracing::debug!(?silent, ?answered, "sonde de suivi");
-    (answered, rtts, load)
+    tracing::debug!(?silent, ?answers, "sonde de suivi");
+    (answers, rtts, load)
 }
 
 /// Entrées confirmées de la table des voisins, dans la plage surveillée.
@@ -850,6 +863,14 @@ mod tests {
                 .insert(ip(last), (mac(last), ping, arp));
         }
 
+        /// L'appareil qui a cette IP se tait ou répond de nouveau, sans changer de MAC.
+        fn mute(&self, last: u8, muted: bool) {
+            if let Some((_, ping, arp)) = self.0.lock().unwrap().get_mut(&ip(last)) {
+                *ping = !muted;
+                *arp = !muted;
+            }
+        }
+
         fn answering(&self, wanted: impl Fn(bool, bool) -> bool) -> Vec<(Ipv4Addr, MacAddr)> {
             self.0
                 .lock()
@@ -903,6 +924,29 @@ mod tests {
                     mac: *mac,
                     state: NeighborState::Reachable,
                 })
+                .collect())
+        }
+    }
+
+    /// Table des voisins de `Radio`, qui peut ne jamais confirmer : les entrées y sont, avec
+    /// la MAC qui répond, sans que le système ait vérifié leur présence (état « délai » de Linux).
+    struct RadioNeighbors {
+        radio: Radio,
+        confirming: bool,
+    }
+
+    impl NeighborSource for RadioNeighbors {
+        async fn snapshot(&self) -> Result<Vec<Neighbor>, NeighborError> {
+            let state = if self.confirming {
+                NeighborState::Reachable
+            } else {
+                NeighborState::Unconfirmed
+            };
+            Ok(self
+                .radio
+                .answering(|_, arp| arp)
+                .into_iter()
+                .map(|(ip, mac)| Neighbor { ip, mac, state })
                 .collect())
         }
     }
@@ -1463,5 +1507,148 @@ mod tests {
         let (events, ()) = tokio::join!(collect, stop);
         task.await.unwrap().unwrap();
         assert_eq!(events, [Event::Stopped], "{events:?}");
+    }
+
+    /// Surveillance de .7, .9 et .20 réglée par défaut, avec la table des voisins réelle ou une
+    /// table qui ne confirme jamais. `script` agit sur le réseau ; renvoie les événements avec
+    /// leur instant depuis le début.
+    async fn watch_reassigned<F>(
+        name: &str,
+        confirming: bool,
+        script: impl FnOnce(Radio) -> F,
+        duration: Duration,
+    ) -> Vec<(Duration, Event)>
+    where
+        F: std::future::Future<Output = ()> + Send + 'static,
+    {
+        let dir = TempDir::new(name);
+        let paths = Paths::under(&dir.0);
+        let radio = Radio::default();
+        for last in [7, 9, 20] {
+            radio.set(last, true, true);
+        }
+        let mut scan = ScanConfig::new(TargetSet::parse("10.0.0.1-20").unwrap());
+        scan.interfaces = lan();
+        scan.timeout = Duration::from_millis(100);
+        let setup = WatchSetup {
+            scan,
+            network: "10.0.0.0/24".into(),
+            settings: WatchSettings::default(),
+            settings_file: None,
+        };
+        let sources = Sources {
+            prober: Arc::new(radio.clone()),
+            inspector: Arc::new(Names),
+            neighbors: Arc::new(RadioNeighbors {
+                radio: radio.clone(),
+                confirming,
+            }),
+            arp: Some(Arc::new(radio.clone())),
+            oui: Arc::new(OuiDb::embedded()),
+            notifier: Arc::new(Recorder::default()) as Arc<dyn Notifier>,
+        };
+        let files = WatchFiles::open(&paths).unwrap();
+        let (updates_tx, mut updates) = mpsc::channel(64);
+        let cancel = CancellationToken::new();
+        let task = tokio::spawn(run(setup, sources, files, updates_tx, cancel.clone()));
+        assert!(matches!(
+            next_event(&mut updates).await,
+            Event::Started { present: 3, .. }
+        ));
+        let started = Instant::now();
+        tokio::spawn(script(radio));
+        let collect = async {
+            let mut events = Vec::new();
+            while let Some(update) = updates.recv().await {
+                if let WatchUpdate::Entry(entry) = update {
+                    events.push((started.elapsed(), entry.event));
+                }
+            }
+            events
+        };
+        let stop = async {
+            tokio::time::sleep(duration).await;
+            cancel.cancel();
+        };
+        let (events, ()) = tokio::join!(collect, stop);
+        task.await.unwrap().unwrap();
+        events
+    }
+
+    fn moments(events: &[(Duration, Event)], mac: MacAddr, left: bool) -> Vec<Duration> {
+        events
+            .iter()
+            .filter(|(_, event)| match event {
+                Event::Left { device, .. } => left && device.mac == Some(mac),
+                Event::Arrived { device, .. } => !left && device.mac == Some(mac),
+                _ => false,
+            })
+            .map(|(at, _)| *at)
+            .collect()
+    }
+
+    const NEWCOMER: MacAddr = MacAddr::new([0x02, 0, 0, 0, 0, 0x99]);
+
+    /// .9 se coupe à 2 s et un autre appareil prend aussitôt son IP ; la table des voisins ne
+    /// confirme pas le nouveau, que seul le passage de la minute voit. Le nouveau répond au ping
+    /// et à l'ARP à la place de l'ancien : ses réponses portent sa MAC et ne comptent pas pour
+    /// lui. L'ancien part au plus 15 s après sa coupure, comme un appareil qui s'en va, au lieu
+    /// d'attendre le passage suivant (jusqu'à une minute).
+    #[tokio::test(start_paused = true)]
+    async fn a_taken_ip_does_not_keep_the_old_device_online() {
+        let events = watch_reassigned(
+            "watch-taken",
+            false,
+            |network| async move {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                network.give(9, NEWCOMER);
+            },
+            Duration::from_secs(2 * 60),
+        )
+        .await;
+        let gone = moments(&events, mac(9), true);
+        assert_eq!(gone.len(), 1, "{events:?}");
+        assert!(
+            (Duration::from_secs(2 + 5)..Duration::from_secs(2 + 15)).contains(&gone[0]),
+            "ancien .9 hors ligne après {:?}",
+            gone[0]
+        );
+        assert_eq!(absent(&events, 9), [10], "{events:?}");
+        assert!(moments(&events, mac(9), false).is_empty(), "{events:?}");
+        assert_eq!(moments(&events, NEWCOMER, false).len(), 1, "{events:?}");
+    }
+
+    /// Le nouvel appareil de l'IP de .9 se coupe à son tour, puis revient moins de 60 s après
+    /// le départ de l'ancien, entre deux passages : lui seul revient. Les deux départs récents
+    /// à la même IP revenaient ensemble sur sa réponse.
+    #[tokio::test(start_paused = true)]
+    async fn the_new_device_coming_back_does_not_bring_the_old_one_back() {
+        let events = watch_reassigned(
+            "watch-taken-twice",
+            true,
+            |network| async move {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                network.give(9, NEWCOMER);
+                tokio::time::sleep(Duration::from_secs(23)).await;
+                network.mute(9, true);
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                network.mute(9, false);
+            },
+            Duration::from_secs(100),
+        )
+        .await;
+        let old_gone = moments(&events, mac(9), true);
+        let new_gone = moments(&events, NEWCOMER, true);
+        let new_back = moments(&events, NEWCOMER, false);
+        assert_eq!(old_gone.len(), 1, "{events:?}");
+        assert_eq!(new_gone.len(), 1, "{events:?}");
+        assert_eq!(new_back.len(), 2, "{events:?}");
+        assert!(
+            new_gone[0] < new_back[1]
+                && new_back[1] < old_gone[0] + crate::watch::tracker::NEIGHBOR_DOUBT
+                && new_back[1] < Duration::from_secs(60),
+            "{events:?}"
+        );
+        assert!(moments(&events, mac(9), false).is_empty(), "{events:?}");
     }
 }
