@@ -8,6 +8,7 @@ pub mod export;
 pub mod favorites;
 pub mod history;
 pub mod host;
+pub mod i18n;
 pub mod icmp;
 pub mod iface;
 pub mod inspect;

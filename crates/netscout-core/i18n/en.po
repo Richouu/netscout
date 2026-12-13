@@ -1,0 +1,9 @@
+# Traduction anglaise de NetScout : cœur, fenêtre (hors fichiers .slint) et CLI.
+# Le texte source est en français ; chaque msgid est le texte exact passé à tr() ou trf().
+msgid ""
+msgstr ""
+"Project-Id-Version: netscout\n"
+"Language: en\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
