@@ -1038,10 +1038,10 @@ mod tests {
         use netscout_core::iface::InterfaceKind;
         use netscout_core::netinfo::Dhcp;
         let sheet = NetworkSheet {
-            interface: "enp6s0".to_owned(),
+            interface: "eth0".to_owned(),
             kind: InterfaceKind::Ethernet,
             address: Some("192.168.1.73/24".parse().unwrap()),
-            gateway: Some(Ipv4Addr::new(192, 168, 1, 254)),
+            gateway: Some(Ipv4Addr::new(192, 168, 1, 1)),
             gateway_mac: None,
             dns: vec!["1.1.1.1".parse().unwrap()],
             dhcp: Dhcp::Static,
@@ -1050,7 +1050,7 @@ mod tests {
         };
         assert_eq!(
             network_line(Some(&sheet), None),
-            "enp6s0 (Ethernet)   ·   Passerelle : 192.168.1.254   ·   DNS : 1.1.1.1   ·   \
+            "eth0 (Ethernet)   ·   Passerelle : 192.168.1.1   ·   DNS : 1.1.1.1   ·   \
              Serveur DHCP : aucun (adresse fixe)   ·   Débit du lien : 1 Gbit/s"
         );
         let public = Ok(Ipv4Addr::new(203, 0, 113, 7));

@@ -477,7 +477,7 @@ mod tests {
     fn plan_keeps_only_local_targets() {
         let interfaces = [
             interface("lo", "127.0.0.1/8", InterfaceKind::Loopback),
-            interface("enp6s0", "192.168.1.73/24", InterfaceKind::Ethernet),
+            interface("eth0", "192.168.1.73/24", InterfaceKind::Ethernet),
             interface("docker0", "172.17.0.1/16", InterfaceKind::Virtual),
         ];
         let targets = TargetSet::parse("192.168.1.0/24, 8.8.8.8, 127.0.0.1").unwrap();
@@ -485,7 +485,7 @@ mod tests {
         assert_eq!(
             jobs,
             [SweepJob {
-                interface: "enp6s0".into(),
+                interface: "eth0".into(),
                 ranges: vec![(
                     Ipv4Addr::new(192, 168, 1, 1),
                     Ipv4Addr::new(192, 168, 1, 254)

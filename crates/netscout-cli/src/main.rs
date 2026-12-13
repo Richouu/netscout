@@ -741,7 +741,7 @@ mod tests {
             Args::try_parse_from([
                 "netscout-cli",
                 "monitor",
-                "192.168.1.20",
+                "192.0.2.20",
                 "--interval",
                 "500ms",
                 "--duration",
@@ -750,21 +750,15 @@ mod tests {
             .is_ok()
         );
         assert!(
-            Args::try_parse_from([
-                "netscout-cli",
-                "monitor",
-                "192.168.1.20",
-                "--interval",
-                "20s"
-            ])
-            .is_err()
+            Args::try_parse_from(["netscout-cli", "monitor", "192.0.2.20", "--interval", "20s"])
+                .is_err()
         );
         assert!(Args::try_parse_from(["netscout-cli", "monitor", "nas.lan"]).is_err());
         assert!(
             Args::try_parse_from([
                 "netscout-cli",
                 "ports",
-                "192.168.1.20",
+                "192.0.2.20",
                 "--ports",
                 "3389, 8080-8090"
             ])

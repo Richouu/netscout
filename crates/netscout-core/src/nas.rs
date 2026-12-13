@@ -99,7 +99,7 @@ mod tests {
     use crate::services::Service;
 
     fn host(vendor: Option<&str>, ports: &[u16]) -> HostRecord {
-        let mut record = HostRecord::offline(Ipv4Addr::new(192, 168, 1, 20));
+        let mut record = HostRecord::offline(Ipv4Addr::new(192, 0, 2, 20));
         record.status = HostStatus::Online;
         record.vendor = vendor.map(str::to_owned);
         record.services = ports.iter().copied().map(Service::new).collect();
@@ -113,19 +113,19 @@ mod tests {
             link(&nas),
             Some(NasLink {
                 brand: NasBrand::Synology,
-                url: "https://192.168.1.20:5001/".into(),
+                url: "https://192.0.2.20:5001/".into(),
             })
         );
         let http_only = host(Some("Synology Incorporated"), &[5000]);
         assert_eq!(
             link(&http_only).map(|link| link.url),
-            Some("http://192.168.1.20:5000/".into())
+            Some("http://192.0.2.20:5000/".into())
         );
         // Ports des services non testés (réglages personnalisés) : port par défaut de DSM.
         let unknown = host(Some("Synology Incorporated"), &[]);
         assert_eq!(
             link(&unknown).map(|link| link.url),
-            Some("https://192.168.1.20:5001/".into())
+            Some("https://192.0.2.20:5001/".into())
         );
     }
 
@@ -134,7 +134,7 @@ mod tests {
         let nas = host(Some("Ugreen Group Limited"), &[22, 80, 443, 9443, 9999]);
         assert_eq!(
             link(&nas).map(|link| link.url),
-            Some("https://192.168.1.20:9443/".into())
+            Some("https://192.0.2.20:9443/".into())
         );
         // Adaptateur USB Ugreen sur un portable : pas un NAS.
         assert_eq!(link(&host(Some("Ugreen Group Limited"), &[22])), None);
@@ -151,7 +151,7 @@ mod tests {
         assert_eq!(link(&host(Some("Apple, Inc."), &[5000])), None);
         assert_eq!(
             link(&host(Some("QNAP Systems, Inc."), &[443])).map(|link| link.url),
-            Some("https://192.168.1.20/".into())
+            Some("https://192.0.2.20/".into())
         );
     }
 }

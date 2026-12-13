@@ -3,7 +3,7 @@
 //! Seul binaire de NetScout à porter `cap_net_raw` (`setcap cap_net_raw+ep`). Il ouvre sa socket,
 //! abandonne aussitôt tout privilège, puis envoie des requêtes ARP aux seules adresses des
 //! réseaux de l'interface indiquée. Chaque réponse sort sur stdout, une ligne JSON par hôte :
-//! `{"ip":"192.168.1.10","mac":"aa:bb:cc:dd:ee:ff","rtt_us":412}`.
+//! `{"ip":"192.0.2.10","mac":"aa:bb:cc:dd:ee:ff","rtt_us":412}`.
 //!
 //! Une adresse qui répond avec deux MAC sort deux fois : c'est un conflit d'adresses.
 //!
@@ -17,8 +17,8 @@
 //!
 //! Usage :
 //!   netscout-arp-helper --check
-//!   netscout-arp-helper --interface enp6s0 [--timeout-ms 1000] 192.168.1.1-192.168.1.254 …
-//!   netscout-arp-helper --interface enp6s0 [--timeout-ms 3000] --dhcp <hexadécimal>
+//!   netscout-arp-helper --interface eth0 [--timeout-ms 1000] 192.0.2.1-192.0.2.254 …
+//!   netscout-arp-helper --interface eth0 [--timeout-ms 3000] --dhcp <hexadécimal>
 //!
 //! Codes de sortie : 0 réussite, 1 erreur d'usage ou réseau, 2 privilège `CAP_NET_RAW` absent.
 

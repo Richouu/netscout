@@ -66,7 +66,7 @@ mod tests {
     use std::net::Ipv4Addr;
 
     const MAC: [u8; 6] = [0xAA, 0xBB, 0xCC, 1, 2, 3];
-    const IP: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);
+    const IP: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 10);
 
     fn message(state: NeighbourState, mac: &[u8]) -> NeighbourMessage {
         let mut message = NeighbourMessage::default();

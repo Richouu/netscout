@@ -502,7 +502,7 @@ fn parse_nmcli(text: &str) -> NmDevice {
     device
 }
 
-/// `resolvectl dns enp6s0` : « Link 4 (enp6s0): 1.1.1.1 9.9.9.9 ».
+/// `resolvectl dns eth0` : « Link 4 (eth0): 1.1.1.1 9.9.9.9 ».
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn parse_resolvectl(text: &str) -> Vec<IpAddr> {
     text.lines()
@@ -572,13 +572,13 @@ mod tests {
 
     fn sheet() -> NetworkSheet {
         NetworkSheet {
-            interface: "enp6s0".to_owned(),
+            interface: "eth0".to_owned(),
             kind: InterfaceKind::Ethernet,
             address: Some("192.168.1.73/24".parse().unwrap()),
-            gateway: Some(Ipv4Addr::new(192, 168, 1, 254)),
+            gateway: Some(Ipv4Addr::new(192, 168, 1, 1)),
             gateway_mac: Some(MacAddr::new([0x10, 0x20, 0x30, 0x40, 0x50, 0x60])),
             dns: vec!["1.1.1.1".parse().unwrap(), "9.9.9.9".parse().unwrap()],
-            dhcp: Dhcp::Server(Ipv4Addr::new(192, 168, 1, 254)),
+            dhcp: Dhcp::Server(Ipv4Addr::new(192, 168, 1, 1)),
             link_bps: Some(1_000_000_000),
             wifi: None,
         }
@@ -618,11 +618,11 @@ mod tests {
         assert_eq!(
             text,
             [
-                "Interface : enp6s0 (Ethernet)",
+                "Interface : eth0 (Ethernet)",
                 "Adresse : 192.168.1.73/24",
-                "Passerelle : 192.168.1.254 (10:20:30:40:50:60)",
+                "Passerelle : 192.168.1.1 (10:20:30:40:50:60)",
                 "DNS : 1.1.1.1, 9.9.9.9",
-                "Serveur DHCP : 192.168.1.254",
+                "Serveur DHCP : 192.168.1.1",
                 "Débit du lien : 1 Gbit/s",
             ]
         );
@@ -646,15 +646,15 @@ mod tests {
 
     #[test]
     fn reads_networkmanager() {
-        let dhcp = "IP4.ADDRESS[1]:192.168.1.73/24\nIP4.DNS[1]:192.168.1.254\nIP4.DNS[2]:1.1.1.1\n\
+        let dhcp = "IP4.ADDRESS[1]:192.168.1.73/24\nIP4.DNS[1]:192.168.1.1\nIP4.DNS[2]:1.1.1.1\n\
             DHCP4.OPTION[1]:broadcast_address = 192.168.1.255\n\
-            DHCP4.OPTION[2]:dhcp_server_identifier = 192.168.1.254\n";
+            DHCP4.OPTION[2]:dhcp_server_identifier = 192.168.1.1\n";
         assert_eq!(
             parse_nmcli(dhcp),
             NmDevice {
                 addressed: true,
-                dns: vec!["192.168.1.254".parse().unwrap(), "1.1.1.1".parse().unwrap()],
-                dhcp: Dhcp::Server(Ipv4Addr::new(192, 168, 1, 254)),
+                dns: vec!["192.168.1.1".parse().unwrap(), "1.1.1.1".parse().unwrap()],
+                dhcp: Dhcp::Server(Ipv4Addr::new(192, 168, 1, 1)),
             }
         );
         let fixed = parse_nmcli("IP4.ADDRESS[1]:192.168.1.73/24\nIP4.DNS[1]:1.1.1.1\n");
@@ -667,13 +667,13 @@ mod tests {
     #[test]
     fn reads_resolved_and_networkd() {
         assert_eq!(
-            parse_resolvectl("Link 4 (enp6s0): 1.1.1.1 9.9.9.9#dns.quad9.net\n"),
+            parse_resolvectl("Link 4 (eth0): 1.1.1.1 9.9.9.9#dns.quad9.net\n"),
             vec![
                 "1.1.1.1".parse::<IpAddr>().unwrap(),
                 "9.9.9.9".parse::<IpAddr>().unwrap()
             ]
         );
-        assert!(parse_resolvectl("Link 4 (enp6s0):\n").is_empty());
+        assert!(parse_resolvectl("Link 4 (eth0):\n").is_empty());
         assert_eq!(
             parse_networkd_lease(
                 "# This is private data.\nADDRESS=10.0.0.5\nSERVER_ADDRESS=10.0.0.1\n"

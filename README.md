@@ -109,16 +109,16 @@ netscout-cli watch --mode discret --grace 5m
 netscout-cli watch --journal
 netscout-cli watch --background on        # keep watching with the window closed (off to remove)
 netscout-cli watch --unstable 4 --unstable-window 15m --followup 20s
-netscout-cli monitor 192.168.1.20         # diagnostics of one device, until Ctrl+C
-netscout-cli monitor 192.168.1.20 --interval 500ms --duration 10m --csv probes.csv
+netscout-cli monitor 192.0.2.20         # diagnostics of one device, until Ctrl+C
+netscout-cli monitor 192.0.2.20 --interval 500ms --duration 10m --csv probes.csv
 netscout-cli --network --public-ip           # network sheet, with the public IP
 netscout-cli --dhcp                          # DHCP servers on the network, without taking a lease
 netscout-cli 192.168.1.0/24 --free --report report.pdf   # or .html, .csv
 netscout-cli watch --report report.html     # results of the current or last watch
-netscout-cli ports 192.168.1.20 --ports 3389,8080-8090   # local network; otherwise --outside-lan
+netscout-cli ports 192.0.2.20 --ports 3389,8080-8090   # local network; otherwise --outside-lan
 netscout-cli printer 192.168.1.30 --community public
-netscout-cli shares 192.168.1.10 192.168.1.11 --json
-netscout-cli scandisk 192.168.1.10 Documents  # opens the share in ScanDisk
+netscout-cli shares 192.0.2.10 192.0.2.11 --json
+netscout-cli scandisk 192.0.2.10 Documents  # opens the share in ScanDisk
 netscout-cli debit recevoir                  # on the other PC: debit envoyer <ip> --code <code>
 ```
 

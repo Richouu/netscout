@@ -176,7 +176,7 @@ mod tests {
             kind,
             mac: None,
             networks: vec!["192.168.1.73/24".parse().unwrap()],
-            gateway: gateway.then_some(Ipv4Addr::new(192, 168, 1, 254)),
+            gateway: gateway.then_some(Ipv4Addr::new(192, 168, 1, 1)),
             is_up: true,
             is_default: default,
         }
@@ -185,7 +185,7 @@ mod tests {
     #[test]
     fn classifies_by_name() {
         assert_eq!(classify("lo", true, false), InterfaceKind::Loopback);
-        assert_eq!(classify("enp6s0", false, false), InterfaceKind::Ethernet);
+        assert_eq!(classify("enp0s3", false, false), InterfaceKind::Ethernet);
         assert_eq!(classify("wlan0", false, false), InterfaceKind::Wifi);
         assert_eq!(classify("docker0", false, false), InterfaceKind::Virtual);
         assert_eq!(classify("anything", false, true), InterfaceKind::Virtual);
@@ -195,10 +195,10 @@ mod tests {
     fn prefers_physical_interface_over_vpn_default_route() {
         let interfaces = [
             interface("wg0", InterfaceKind::Virtual, true, true),
-            interface("enp6s0", InterfaceKind::Ethernet, true, false),
+            interface("eth0", InterfaceKind::Ethernet, true, false),
             interface("docker0", InterfaceKind::Virtual, false, false),
         ];
-        assert_eq!(pick_active(&interfaces).unwrap().name, "enp6s0");
+        assert_eq!(pick_active(&interfaces).unwrap().name, "eth0");
     }
 
     #[test]
@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn suggested_network_clears_host_bits() {
-        let eth = interface("enp6s0", InterfaceKind::Ethernet, true, true);
+        let eth = interface("eth0", InterfaceKind::Ethernet, true, true);
         assert_eq!(
             eth.suggested_network().unwrap().to_string(),
             "192.168.1.0/24"

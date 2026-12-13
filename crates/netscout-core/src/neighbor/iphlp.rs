@@ -84,7 +84,7 @@ mod tests {
     fn row(state: NL_NEIGHBOR_STATE, mac: &[u8]) -> MIB_IPNET_ROW2 {
         let mut row = MIB_IPNET_ROW2::default();
         row.Address.Ipv4.sin_family = AF_INET;
-        row.Address.Ipv4.sin_addr.S_un.S_addr = u32::from(Ipv4Addr::new(192, 168, 1, 10)).to_be();
+        row.Address.Ipv4.sin_addr.S_un.S_addr = u32::from(Ipv4Addr::new(192, 0, 2, 10)).to_be();
         row.PhysicalAddress[..mac.len()].copy_from_slice(mac);
         row.PhysicalAddressLength = mac.len() as u32;
         row.State = state;
@@ -94,7 +94,7 @@ mod tests {
     #[test]
     fn reads_reachable_row() {
         let neighbor = from_row(&row(NlnsReachable, &[0xAA, 0xBB, 0xCC, 1, 2, 3])).unwrap();
-        assert_eq!(neighbor.ip, Ipv4Addr::new(192, 168, 1, 10));
+        assert_eq!(neighbor.ip, Ipv4Addr::new(192, 0, 2, 10));
         assert_eq!(neighbor.mac, MacAddr::new([0xAA, 0xBB, 0xCC, 1, 2, 3]));
         assert_eq!(neighbor.state, NeighborState::Reachable);
     }

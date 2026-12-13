@@ -38,7 +38,7 @@ pub struct DhcpServer {
 }
 
 impl DhcpServer {
-    /// « 192.168.1.254 (propose 192.168.1.50, passerelle 192.168.1.254, DNS 192.168.1.254) ».
+    /// « 192.168.1.1 (propose 192.168.1.50, passerelle 192.168.1.1, DNS 192.168.1.1) ».
     pub fn label(&self) -> String {
         let mut details = Vec::new();
         if let Some(offered) = self.offered {
@@ -394,7 +394,7 @@ mod tests {
         message.extend_from_slice(&MAGIC_COOKIE);
         message.extend_from_slice(&[53, 1, kind, 54, 4]);
         message.extend_from_slice(&server);
-        message.extend_from_slice(&[3, 4, 192, 168, 1, 254, 6, 8, 192, 168, 1, 254, 1, 1, 1, 1]);
+        message.extend_from_slice(&[3, 4, 192, 168, 1, 1, 6, 8, 192, 168, 1, 1, 1, 1, 1, 1]);
         message.extend_from_slice(&[0, 0, 255]);
         message
     }
@@ -417,23 +417,23 @@ mod tests {
 
     #[test]
     fn reads_an_offer() {
-        let found = parse_offer(&offer(9, [192, 168, 1, 254], 2), 9).unwrap();
+        let found = parse_offer(&offer(9, [192, 168, 1, 1], 2), 9).unwrap();
         assert_eq!(
             found,
             DhcpServer {
-                server: Ipv4Addr::new(192, 168, 1, 254),
+                server: Ipv4Addr::new(192, 168, 1, 1),
                 offered: Some(Ipv4Addr::new(192, 168, 1, 50)),
-                router: Some(Ipv4Addr::new(192, 168, 1, 254)),
-                dns: vec![Ipv4Addr::new(192, 168, 1, 254), Ipv4Addr::new(1, 1, 1, 1)],
+                router: Some(Ipv4Addr::new(192, 168, 1, 1)),
+                dns: vec![Ipv4Addr::new(192, 168, 1, 1), Ipv4Addr::new(1, 1, 1, 1)],
             }
         );
         assert_eq!(
             found.label(),
-            "192.168.1.254 (propose 192.168.1.50, passerelle 192.168.1.254, DNS 192.168.1.254, 1.1.1.1)"
+            "192.168.1.1 (propose 192.168.1.50, passerelle 192.168.1.1, DNS 192.168.1.1, 1.1.1.1)"
         );
-        assert!(parse_offer(&offer(9, [192, 168, 1, 254], 2), 10).is_none());
-        assert!(parse_offer(&offer(9, [192, 168, 1, 254], 6), 9).is_none());
-        let mut truncated = offer(9, [192, 168, 1, 254], 2);
+        assert!(parse_offer(&offer(9, [192, 168, 1, 1], 2), 10).is_none());
+        assert!(parse_offer(&offer(9, [192, 168, 1, 1], 6), 9).is_none());
+        let mut truncated = offer(9, [192, 168, 1, 1], 2);
         truncated.truncate(BOOTP_LEN + 8);
         assert!(parse_offer(&truncated, 9).is_none());
     }
@@ -443,16 +443,16 @@ mod tests {
         let mut servers = Vec::new();
         add(
             &mut servers,
-            parse_offer(&offer(1, [192, 168, 1, 254], 2), 1).unwrap(),
+            parse_offer(&offer(1, [192, 168, 1, 1], 2), 1).unwrap(),
         );
-        add(
-            &mut servers,
-            parse_offer(&offer(1, [192, 168, 1, 254], 2), 1).unwrap(),
-        );
-        assert!(verdict(&servers).starts_with("Un seul serveur DHCP : 192.168.1.254"));
         add(
             &mut servers,
             parse_offer(&offer(1, [192, 168, 1, 1], 2), 1).unwrap(),
+        );
+        assert!(verdict(&servers).starts_with("Un seul serveur DHCP : 192.168.1.1"));
+        add(
+            &mut servers,
+            parse_offer(&offer(1, [192, 168, 1, 2], 2), 1).unwrap(),
         );
         assert!(verdict(&servers).starts_with("Attention : 2 serveurs DHCP répondent"));
         assert!(verdict(&[]).starts_with("Aucun serveur DHCP"));
@@ -462,9 +462,9 @@ mod tests {
     fn failure_falls_back_on_the_known_server() {
         let failed = Err("port 68 indisponible : accès refusé".to_owned());
         assert_eq!(
-            report(&failed, Dhcp::Server(Ipv4Addr::new(192, 168, 1, 254))),
+            report(&failed, Dhcp::Server(Ipv4Addr::new(192, 168, 1, 1))),
             "Recherche des serveurs DHCP impossible : port 68 indisponible : accès refusé. \
-             Serveur DHCP de cet ordinateur : 192.168.1.254. Un second serveur ne se voit pas \
+             Serveur DHCP de cet ordinateur : 192.168.1.1. Un second serveur ne se voit pas \
              sans la recherche, mais les conflits d'adresses qu'il provoque sont signalés au scan."
         );
         assert!(report(&failed, Dhcp::Unknown).ends_with("accès refusé."));

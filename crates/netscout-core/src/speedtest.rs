@@ -433,7 +433,7 @@ mod tests {
 
     #[test]
     fn only_local_addresses() {
-        assert!(is_local(Ipv4Addr::new(192, 168, 1, 20)));
+        assert!(is_local(Ipv4Addr::new(192, 168, 100, 20)));
         assert!(is_local(Ipv4Addr::new(10, 0, 0, 1)));
         assert!(is_local(Ipv4Addr::new(169, 254, 3, 4)));
         assert!(!is_local(Ipv4Addr::new(8, 8, 8, 8)));

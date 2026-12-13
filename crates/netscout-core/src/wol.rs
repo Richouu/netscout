@@ -92,7 +92,7 @@ mod tests {
             is_default: true,
         };
         let inside = targets(
-            Ipv4Addr::new(192, 168, 1, 10),
+            Ipv4Addr::new(192, 168, 1, 30),
             std::slice::from_ref(&interface),
             9,
         );

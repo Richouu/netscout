@@ -233,18 +233,18 @@ mod tests {
 
     #[test]
     fn free_addresses_skip_taken_ones() {
-        let set = TargetSet::parse("192.168.1.0/24").unwrap();
+        let set = TargetSet::parse("192.0.2.0/24").unwrap();
         let taken = [
-            "192.168.1.1",
-            "192.168.1.20",
-            "192.168.1.21",
-            "192.168.1.254",
+            "192.0.2.1",
+            "192.0.2.20",
+            "192.0.2.21",
+            "192.0.2.254",
             "10.0.0.1",
         ]
         .map(|ip| ip.parse::<Ipv4Addr>().unwrap());
         let free = set.without(taken);
         assert_eq!(free.len(), 254 - 4);
-        assert_eq!(free.to_text(), "192.168.1.2-19, 192.168.1.22-253");
+        assert_eq!(free.to_text(), "192.0.2.2-19, 192.0.2.22-253");
         assert_eq!(TargetSet::parse(&free.to_text()).unwrap(), free);
         let crossing = TargetSet::parse("10.0.0.250-10.0.1.5").unwrap();
         let free = crossing.without([Ipv4Addr::new(10, 0, 0, 252)]);
@@ -349,10 +349,10 @@ mod tests {
 
     #[test]
     fn imports_list_with_comments() {
-        let text = "# bureau\n192.168.1.10\n\n10.0.0.0/30  # labo\n192.168.1.20-25, 172.16.0.1\n";
+        let text = "# bureau\n192.0.2.10\n\n10.0.0.0/30  # labo\n192.0.2.20-25, 172.16.0.1\n";
         assert_eq!(
             import_list(text).unwrap(),
-            "192.168.1.10, 10.0.0.0/30, 192.168.1.20-25, 172.16.0.1"
+            "192.0.2.10, 10.0.0.0/30, 192.0.2.20-25, 172.16.0.1"
         );
         assert_eq!(import_list("# rien\n"), Err(RangeError::Empty));
         assert!(import_list("bonjour").is_err());
