@@ -459,7 +459,7 @@ Workgroup|WORKGROUP|NAS
     #[test]
     fn credentials_hide_password_in_debug() {
         let credentials = Credentials {
-            user: "raphael".into(),
+            user: "alice".into(),
             password: "secret".into(),
         };
         assert!(!format!("{credentials:?}").contains("secret"));
