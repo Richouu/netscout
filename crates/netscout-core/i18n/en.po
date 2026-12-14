@@ -432,7 +432,7 @@ msgid " Cet ordinateur a une adresse fixe."
 msgstr " This computer has a static address."
 
 msgid " Serveur DHCP de cet ordinateur : {}. Un second serveur ne se voit pas sans la recherche, mais les conflits d'adresses qu'il provoque sont signalés au scan."
-msgstr " DHCP server for this computer: {}. A second server cannot be detected without the search, but the address conflicts it causes are reported by the scan."
+msgstr " DHCP server for this computer: {}. Use the DHCP server check to look for other servers. A regular scan can report any IP address conflicts it detects."
 
 msgid ", dont {} qui ignore le ping (ping puis ARP)"
 msgstr ", including {} that ignores ping (ping, then ARP)"
@@ -480,10 +480,10 @@ msgid "Appareil instable : {}, {} micro-coupures en {}{}"
 msgstr "Unstable device: {}, {} short outages in {}{}"
 
 msgid "Appareil jamais vu sur le réseau"
-msgstr "Device never seen on the network"
+msgstr "Device seen on this network for the first time"
 
 msgid "Appareils absents ({})"
-msgstr "Devices gone ({})"
+msgstr "Devices missing from this scan ({})"
 
 msgid "Appareils en ligne ({})"
 msgstr "Online devices ({})"
@@ -498,10 +498,10 @@ msgid "Arrivée : {}"
 msgstr "Connected: {}"
 
 msgid "Arrivée d'un appareil jamais vu : {}"
-msgstr "New device connected, never seen before: {}"
+msgstr "Device seen for the first time: {}"
 
 msgid "Attention : {} serveurs DHCP répondent ({}). Un second serveur, souvent une box ou un routeur branché par erreur, distribue des adresses qui coupent les appareils du réseau."
-msgstr "Warning: {} DHCP servers are replying ({}). A second server, often an internet box or a router plugged in by mistake, hands out addresses that cut devices off the network."
+msgstr "Warning: {} DHCP servers replied ({}). An unexpected server, such as a second router, can hand out conflicting settings and knock devices offline."
 
 msgid "Aucun appareil instable pendant la période."
 msgstr "No unstable devices during the period."
@@ -519,7 +519,7 @@ msgid "Aucun conflit d'adresse IP."
 msgstr "No IP address conflicts."
 
 msgid "Aucun serveur DHCP n'a répondu : les adresses sont peut-être fixes, ou le serveur ne répond pas à cet ordinateur."
-msgstr "No DHCP server replied: addresses may be static, or the server does not reply to this computer."
+msgstr "No DHCP server replied to this check. Devices may use static IP addresses, or a DHCP server may not have replied to this computer."
 
 msgid "Bureau à distance (RDP)"
 msgstr "Remote desktop (RDP)"
@@ -546,13 +546,13 @@ msgid "Conflit d'adresse IP"
 msgstr "IP address conflict"
 
 msgid "Conflit d'adresses : {} cartes répondent pour {} ({}). Deux appareils ont la même adresse IP et se coupent l'un l'autre : vérifiez les adresses fixes, ou cherchez un second serveur DHCP."
-msgstr "Address conflict: {} network cards answer for {} ({}). Two devices have the same IP address and cut each other off: check static addresses, or look for a second DHCP server."
+msgstr "IP address conflict: {} network interfaces replied for {} ({}). This can disrupt connections. Check static IP settings or look for an unexpected DHCP server."
 
 msgid "Coupures"
 msgstr "Outages"
 
 msgid "Critère"
-msgstr "Criterion"
+msgstr "Detection rule"
 
 msgid "Date"
 msgstr "Date"
@@ -699,7 +699,7 @@ msgid "Nouveaux appareils ({})"
 msgstr "New devices ({})"
 
 msgid "Nouveaux appareils, jamais vus avant ({})"
-msgstr "New devices, never seen before ({})"
+msgstr "Devices seen for the first time ({})"
 
 msgid "POP3 (courrier)"
 msgstr "POP3 (email)"
@@ -750,7 +750,7 @@ msgid "Rapport établi le {}"
 msgstr "Report created on {}"
 
 msgid "Rapport établi le {} sur {}"
-msgstr "Report created on {} on {}"
+msgstr "Report created on {} by {}"
 
 msgid "Recherche des serveurs DHCP impossible : {}.{}"
 msgstr "Could not search for DHCP servers: {}.{}"
@@ -771,10 +771,10 @@ msgid "Scan du {}"
 msgstr "Scan on {}"
 
 msgid "ScanDisk est introuvable : installez le paquet scandisk (commande scandisk), puis relancez l'analyse"
-msgstr "ScanDisk was not found: install the scandisk package (scandisk command), then run the analysis again"
+msgstr "ScanDisk was not found: install it so that the scandisk command is available, then try again"
 
 msgid "ScanDisk est introuvable : installez-le avec son programme d'installation (dossier Program Files\\ScanDisk), puis relancez l'analyse"
-msgstr "ScanDisk was not found: install it with its installer (Program Files\\ScanDisk folder), then run the analysis again"
+msgstr "ScanDisk was not found: use the ScanDisk installer (Program Files\\ScanDisk), then try again"
 
 msgid "Second serveur DHCP"
 msgstr "Second DHCP server"
@@ -861,7 +861,7 @@ msgid "Windows XP x64 ou Server 2003"
 msgstr "Windows XP x64 or Server 2003"
 
 msgid "Windows a refusé le lancement (invite d'administrateur refusée ?)"
-msgstr "Windows refused to start it (administrator prompt declined?)"
+msgstr "Windows did not start the program. If you declined the administrator prompt, try again and approve it."
 
 msgid "absents depuis la visite"
 msgstr "gone since the last scan"
@@ -978,7 +978,7 @@ msgid "faible"
 msgstr "weak"
 
 msgid "fichier OUI illisible : {}"
-msgstr "could not read the OUI file: {}"
+msgstr "Could not read the MAC vendor list (OUI file): {}"
 
 msgid "fichier {} illisible : {}"
 msgstr "could not read file {}: {}"
@@ -990,7 +990,7 @@ msgid "identifiants refusés"
 msgstr "credentials rejected"
 
 msgid "il en reste"
-msgstr "some left"
+msgstr "Some remaining"
 
 msgid "il faut au moins un port pour le repli TCP ou des pings ICMP"
 msgstr "at least one port for the TCP fallback, or ICMP pings, is required"
@@ -1026,16 +1026,16 @@ msgid "la communauté SNMP doit faire 1 à 64 caractères ASCII visibles"
 msgstr "the SNMP community must be 1 to 64 printable ASCII characters"
 
 msgid "la concurrence doit être comprise entre {} et {}"
-msgstr "concurrency must be between {} and {}"
+msgstr "the number of simultaneous probes must be between {} and {}"
 
 msgid "la fenêtre d'instabilité doit être de {} à {} min"
-msgstr "the instability window must be {} to {} min"
+msgstr "the time window for counting short outages must be between {} and {} min"
 
 msgid "la sonde de suivi doit avoir lieu toutes les {} à {} s"
 msgstr "the follow-up probe must run every {} to {} s"
 
 msgid "la table des voisins n'a pas répondu à temps"
-msgstr "the neighbor table did not respond in time"
+msgstr "timed out while reading the system's neighbor table"
 
 msgid "lancement de ScanDisk impossible : {}"
 msgstr "could not start ScanDisk: {}"
@@ -1053,13 +1053,13 @@ msgid "le fichier OUI ne contient aucune entrée exploitable"
 msgstr "the OUI file contains no usable entries"
 
 msgid "le helper ne répond pas"
-msgstr "the helper is not responding"
+msgstr "the ARP helper is not responding"
 
 msgid "le nombre de pings doit être compris entre 0 et {}"
 msgstr "the number of pings must be between 0 and {}"
 
 msgid "le partage n'est pas monté et gio est absent : ouvrez-le d'abord dans le gestionnaire de fichiers, puis relancez l'analyse"
-msgstr "the share is not mounted and gio is missing: open it in the file manager first, then run the analysis again"
+msgstr "the share is not mounted and gio is unavailable: open the share in your file manager, then try again"
 
 msgid "le port Wake-on-LAN ne peut pas être 0"
 msgstr "the Wake-on-LAN port cannot be 0"
@@ -1068,7 +1068,7 @@ msgid "le serveur demande des identifiants"
 msgstr "the server requires credentials"
 
 msgid "le seuil d'instabilité doit être de {} à {} micro-coupures"
-msgstr "the instability threshold must be {} to {} short outages"
+msgstr "the short-outage threshold must be between {} and {}"
 
 msgid "le système refuse d'accorder CAP_NET_RAW au helper (conteneur ou no_new_privs)"
 msgstr "the system refuses to grant CAP_NET_RAW to the helper (container or no_new_privs)"
@@ -1083,7 +1083,7 @@ msgid "moins de 0,1"
 msgstr "less than 0.1"
 
 msgid "montage du partage impossible ({}) : ouvrez-le dans le gestionnaire de fichiers pour saisir vos identifiants, puis relancez l'analyse"
-msgstr "could not mount the share ({}): open it in the file manager to enter your credentials, then run the analysis again"
+msgstr "could not mount the share ({}): open it in your file manager, sign in, then try again"
 
 msgid "moyen"
 msgstr "fair"
@@ -1098,7 +1098,7 @@ msgid "nom de partage invalide : « {} »"
 msgstr "invalid share name: \"{}\""
 
 msgid "non disponible (SNMP désactivé ou imprimante USB)"
-msgstr "not available (SNMP disabled or USB printer)"
+msgstr "Unavailable. SNMP may be disabled, or this may be a USB printer."
 
 msgid "non mesuré"
 msgstr "not measured"
@@ -1116,7 +1116,7 @@ msgid "partage monté, mais sans dossier local : le service gvfsd-fuse ne tourne
 msgstr "share mounted, but without a local folder: the gvfsd-fuse service is not running"
 
 msgid "pas de réponse d'internet"
-msgstr "no reply from the internet"
+msgstr "the public IP lookup timed out"
 
 msgid "passerelle {}"
 msgstr "gateway {}"
@@ -1131,7 +1131,7 @@ msgid "ping interdit sur ce système"
 msgstr "ping is not allowed on this system"
 
 msgid "place restante {} %"
-msgstr "space left {}%"
+msgstr "{}% capacity remaining"
 
 msgid "plage « {} » inversée : la fin précède le début"
 msgstr "range \"{}\" is reversed: the end comes before the start"
@@ -1248,16 +1248,16 @@ msgid "{} a échoué : {}"
 msgstr "{} failed: {}"
 
 msgid "{} adresse libre : {}."
-msgstr "{} available address: {}."
+msgstr "{} available IP address: {}."
 
 msgid "{} adresses : la surveillance est limitée à {} adresses (un réseau local en /20)"
 msgstr "{} addresses: monitoring is limited to {} addresses (a /20 local network)"
 
 msgid "{} adresses libres : {}."
-msgstr "{} available addresses: {}."
+msgstr "{} available IP addresses: {}."
 
 msgid "{} appareil absent"
-msgstr "{} device gone"
+msgstr "{} device missing from this scan"
 
 msgid "{} appareil hors ligne à la fin de la période."
 msgstr "{} device offline at the end of the period."
@@ -1266,13 +1266,13 @@ msgid "Un appareil instable : {1}."
 msgstr "One unstable device: {1}."
 
 msgid "{} appareil jamais vu avant"
-msgstr "{} device never seen before"
+msgstr "{} device seen for the first time"
 
 msgid "{} appareil répond sur le réseau {} au moment du scan."
 msgstr "{} device was responding on network {} at scan time."
 
 msgid "{} appareils absents"
-msgstr "{} devices gone"
+msgstr "{} devices missing from this scan"
 
 msgid "{} appareils hors ligne à la fin de la période."
 msgstr "{} devices offline at the end of the period."
@@ -1281,7 +1281,7 @@ msgid "{0} appareils instables : {1}."
 msgstr "{0} unstable devices: {1}."
 
 msgid "{} appareils jamais vus avant"
-msgstr "{} devices never seen before"
+msgstr "{} devices seen for the first time"
 
 msgid "{} appareils répondent sur le réseau {} au moment du scan."
 msgstr "{} devices were responding on network {} at scan time."
@@ -1293,7 +1293,7 @@ msgid "{} conflit d'adresse IP : deux appareils se disputent une adresse."
 msgstr "{} IP address conflict: two devices are using the same address."
 
 msgid "{} conflits d'adresses IP : deux appareils se disputent une adresse."
-msgstr "{} IP address conflicts: in each, two devices are using the same address."
+msgstr "{} IP address conflicts: multiple devices are claiming the same IP addresses."
 
 msgid "{} coupure"
 msgstr "{} outage"
