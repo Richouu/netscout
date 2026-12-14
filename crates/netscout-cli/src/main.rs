@@ -17,7 +17,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
 use netscout_core::arp;
 use netscout_core::dhcp;
 use netscout_core::export::ExportHost;
@@ -212,7 +213,21 @@ fn main() -> ExitCode {
     // Avant le moindre fil : ensuite, l'heure locale ne peut plus être lue sous Linux.
     netscout_core::history::init_local_offset();
     let argv: Vec<OsString> = std::env::args_os().collect();
-    i18n::set(language_arg(&argv).unwrap_or_else(saved_language));
+    let lang = language_arg(&argv);
+    i18n::set(lang.unwrap_or_else(saved_language));
+    if language_values(&argv).len() > 1 {
+        Args::command()
+            .error(
+                ErrorKind::ArgumentConflict,
+                tr("l'option --lang est donnée plusieurs fois : indiquez une seule langue"),
+            )
+            .exit();
+    }
+    let argv = if lang.is_some() {
+        without_language(argv)
+    } else {
+        argv
+    };
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(error) => {
@@ -235,30 +250,53 @@ fn main() -> ExitCode {
 /// Langue demandée par `--lang fr|en` (ou `--lang=en`), lue avant clap pour que l'aide et
 /// les erreurs d'arguments soient déjà dans cette langue. Mêmes valeurs que clap, casse
 /// indifférente (« EN ») : une valeur absente ou refusée (« de », « -- ») ou une option répétée
-/// donnent `None`, puis clap signale l'erreur.
+/// donnent `None`, puis l'erreur est signalée.
 fn language_arg(args: &[OsString]) -> Option<Lang> {
+    match language_values(args)[..] {
+        [Some(value)] => Lang::ALL
+            .into_iter()
+            .find(|lang| lang.code().eq_ignore_ascii_case(value)),
+        _ => None,
+    }
+}
+
+/// Valeur de chaque `--lang` avant `--`, `None` pour une option sans valeur. Une option
+/// répétée est refusée, avant comme après la sous-commande.
+fn language_values(args: &[OsString]) -> Vec<Option<&str>> {
     let mut args = args.iter().skip(1).map(|arg| arg.to_str().unwrap_or(""));
-    let mut found = None;
+    let mut values = Vec::new();
     while let Some(arg) = args.next() {
         if arg == "--" {
             break;
         }
-        let value = match arg.strip_prefix("--lang") {
-            Some("") => args.next(),
-            Some(rest) if rest.starts_with('=') => Some(&rest[1..]),
-            _ => continue,
-        };
-        if found.is_some() {
-            return None;
+        match arg.strip_prefix("--lang") {
+            Some("") => values.push(args.next()),
+            Some(rest) if rest.starts_with('=') => values.push(Some(&rest[1..])),
+            _ => {}
         }
-        let value = value?;
-        found = Some(
-            Lang::ALL
-                .into_iter()
-                .find(|lang| lang.code().eq_ignore_ascii_case(value))?,
-        );
     }
-    found
+    values
+}
+
+/// `args` sans leur `--lang` valide, déjà appliqué. Après une option de premier niveau, clap
+/// ne reconnaît plus de sous-commande : `--lang en watch` lisait « watch » comme une adresse.
+fn without_language(args: Vec<OsString>) -> Vec<OsString> {
+    let mut args = args.into_iter();
+    let mut kept: Vec<OsString> = args.next().into_iter().collect();
+    while let Some(arg) = args.next() {
+        match arg.to_str() {
+            Some("--") => {
+                kept.push(arg);
+                kept.extend(args.by_ref());
+            }
+            Some("--lang") => {
+                args.next();
+            }
+            Some(text) if text.starts_with("--lang=") => {}
+            _ => kept.push(arg),
+        }
+    }
+    kept
 }
 
 /// Sans `--lang` : la langue choisie dans les réglages de NetScout, sinon celle de
@@ -941,6 +979,19 @@ mod tests {
         assert_eq!(language_arg(&argv(&["--language", "en"])), None);
         assert_eq!(language_arg(&argv(&["--lang", "fr", "--lang", "en"])), None);
         assert_eq!(language_arg(&argv(&["--lang"])), None);
+        let twice = argv(&[
+            "--lang",
+            "en",
+            "watch",
+            "--lang",
+            "en",
+            "--background",
+            "status",
+        ]);
+        assert_eq!(language_values(&twice), [Some("en"), Some("en")]);
+        assert_eq!(language_arg(&twice), None);
+        assert_eq!(language_values(&argv(&["watch", "--", "--lang", "en"])), []);
+        assert!(Args::try_parse_from(argv(&["--lang", "fr", "--lang", "en"])).is_err());
         for args in [
             &["--lang", "en", "192.0.2.0/24"][..],
             &["watch", "--mode", "low-traffic", "--lang", "en"],
@@ -953,6 +1004,29 @@ mod tests {
             assert!(language_arg(&argv(args)).is_some(), "{args:?}");
         }
         assert!(Args::try_parse_from(argv(&["--lang", "de"])).is_err());
+    }
+
+    /// Le `--lang` appliqué est retiré avant clap : une sous-commande qui le suit reste reconnue.
+    #[test]
+    fn language_before_a_subcommand_keeps_the_subcommand() {
+        let before = argv(&["--lang", "en", "watch", "--background", "status"]);
+        assert!(Args::try_parse_from(&before).is_err());
+        let args = Args::try_parse_from(without_language(before)).unwrap();
+        assert!(matches!(args.command, Some(Command::Watch(_))));
+        assert_eq!(
+            without_language(argv(&[
+                "--lang=EN",
+                "ports",
+                "192.0.2.20",
+                "--",
+                "--lang=fr"
+            ])),
+            argv(&["ports", "192.0.2.20", "--", "--lang=fr"])
+        );
+        assert_eq!(
+            without_language(argv(&["--interfaces", "--lang", "fr"])),
+            argv(&["--interfaces"])
+        );
     }
 
     /// Aides de la commande et de chaque sous-commande, telles que `--help` les affiche.
