@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::Args;
-use netscout_core::diagnose::count;
+use netscout_core::i18n::{plural, pluralf, tr, trf};
 use netscout_core::iface;
 use netscout_core::portscan::{self, PortEvent};
 use tokio::sync::mpsc;
@@ -15,17 +15,18 @@ use crate::watch::ctrl_c_token;
 
 #[derive(Args, Debug)]
 pub struct PortsArgs {
-    /// Adresse IP d'un seul appareil (jamais une plage)
+    #[arg(help = tr("Adresse IP d'un seul appareil (jamais une plage)"))]
     ip: Ipv4Addr,
-    /// Ports à essayer : 1-1024, ou une liste comme « 3389, 8080-8090 »
-    #[arg(long, default_value = portscan::DEFAULT_PORTS)]
+    #[arg(long, default_value = portscan::DEFAULT_PORTS, help = tr(
+        "Ports à essayer : 1-1024, ou une liste comme « 3389, 8080-8090 »"
+    ))]
     ports: String,
-    /// Résultat en JSON
-    #[arg(long)]
+    #[arg(long, help = tr("Résultat en JSON"))]
     json: bool,
-    /// Accepte une adresse hors du réseau local (seulement sur un réseau sous votre
-    /// responsabilité). 0.0.0.0, la diffusion et la multidiffusion restent refusées.
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "Accepte une adresse hors du réseau local (seulement sur un réseau sous votre \
+         responsabilité). 0.0.0.0, la diffusion et la multidiffusion restent refusées"
+    ))]
     outside_lan: bool,
 }
 
@@ -39,10 +40,13 @@ pub async fn run(args: PortsArgs) -> Result<ExitCode> {
     let cancel = ctrl_c_token();
     eprintln!("{}", portscan::warning());
     eprintln!(
-        "Scan de {} sur {} (connexions TCP, {} à la fois). Ctrl+C pour arrêter.",
-        count(ports.len() as u64, "port"),
-        args.ip,
-        portscan::CONCURRENCY
+        "{}",
+        pluralf(
+            ports.len() as u64,
+            "Scan de {} port sur {} (connexions TCP, {} à la fois). Ctrl+C pour arrêter.",
+            "Scan de {} ports sur {} (connexions TCP, {} à la fois). Ctrl+C pour arrêter.",
+            &[&args.ip, &portscan::CONCURRENCY]
+        )
     );
     let show_progress = std::io::stderr().is_terminal();
     let (events_tx, mut events) = mpsc::channel(256);
@@ -64,7 +68,7 @@ pub async fn run(args: PortsArgs) -> Result<ExitCode> {
                 if show_progress {
                     eprint!("\r\x1b[K");
                 }
-                println!("ouvert  {}", port.label());
+                println!("{}  {}", tr("ouvert"), port.label());
             }
             PortEvent::Progress { done, total } if show_progress => {
                 eprint!("\r{done}/{total}");
@@ -87,10 +91,15 @@ pub async fn run(args: PortsArgs) -> Result<ExitCode> {
         println!("{}", serde_json::to_string_pretty(&document)?);
     } else {
         println!(
-            "{} sur {}{}",
-            count(open.len() as u64, "port ouvert"),
-            count(tried as u64, "port essayé"),
-            if complete { "" } else { " (interrompu)" }
+            "{}{}",
+            trf(
+                "{} sur {}",
+                &[
+                    &plural(open.len() as u64, "{} port ouvert", "{} ports ouverts"),
+                    &plural(tried as u64, "{} port essayé", "{} ports essayés"),
+                ]
+            ),
+            if complete { "" } else { tr(" (interrompu)") }
         );
     }
     Ok(if complete {

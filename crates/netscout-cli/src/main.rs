@@ -8,6 +8,7 @@ mod shares;
 mod watch;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::io::{IsTerminal, Write};
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
@@ -19,11 +20,11 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use netscout_core::arp;
 use netscout_core::dhcp;
-use netscout_core::diagnose::count;
 use netscout_core::export::ExportHost;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{self, History};
 use netscout_core::host::{Detection, HostRecord, HostStatus, Presence};
+use netscout_core::i18n::{self, Lang, plural, pluralf, tr, trf};
 use netscout_core::iface::{self, NetInterface};
 use netscout_core::inspect::SystemInspector;
 use netscout_core::neighbor::SystemNeighbors;
@@ -49,137 +50,224 @@ pub(crate) const EXIT_INTERRUPTED: u8 = 130;
 #[derive(Parser)]
 #[command(
     version,
-    about = "Scanne un réseau local sans privilège root",
+    about = tr("Scanne un réseau local sans privilège root"),
     args_conflicts_with_subcommands = true
 )]
 struct Args {
     #[command(subcommand)]
     command: Option<Command>,
 
-    /// Plages à scanner : 192.168.1.0/24, 192.168.1.1-254, IP isolées, séparées par des virgules.
-    /// Par défaut : le réseau de l'interface active.
+    #[arg(help = tr(
+        "Plages à scanner : 192.168.1.0/24, 192.168.1.1-254, IP isolées, séparées par des \
+         virgules. Par défaut : le réseau de l'interface active"
+    ))]
     ranges: Vec<String>,
 
-    /// Résultat au format JSON sur la sortie standard
-    #[arg(long)]
+    #[arg(long, help = tr("Résultat au format JSON sur la sortie standard"))]
     json: bool,
 
-    /// Délai de chaque sonde, en millisecondes
-    #[arg(long, default_value_t = scanner::DEFAULT_TIMEOUT.as_millis() as u64)]
+    #[arg(
+        long,
+        default_value_t = scanner::DEFAULT_TIMEOUT.as_millis() as u64,
+        help = tr("Délai de chaque sonde, en millisecondes")
+    )]
     timeout_ms: u64,
 
-    /// Hôtes sondés et connexions TCP simultanés
-    #[arg(long, default_value_t = scanner::DEFAULT_CONCURRENCY)]
+    #[arg(
+        long,
+        default_value_t = scanner::DEFAULT_CONCURRENCY,
+        help = tr("Hôtes sondés et connexions TCP simultanés")
+    )]
     concurrency: usize,
 
-    /// Ports du repli TCP, séparés par des virgules
-    #[arg(long, value_delimiter = ',')]
+    #[arg(long, value_delimiter = ',', help = tr("Ports du repli TCP, séparés par des virgules"))]
     ports: Option<Vec<u16>>,
 
-    /// Ports testés pour détecter les services, séparés par des virgules
-    #[arg(long, value_delimiter = ',', conflicts_with = "no_services")]
+    #[arg(
+        long,
+        value_delimiter = ',',
+        conflicts_with = "no_services",
+        help = tr("Ports testés pour détecter les services, séparés par des virgules")
+    )]
     services: Option<Vec<u16>>,
 
-    /// Ne cherche pas les services ouverts
-    #[arg(long)]
+    #[arg(long, help = tr("Ne cherche pas les services ouverts"))]
     no_services: bool,
 
-    /// Ne cherche pas les noms d'hôte (DNS inverse, mDNS, NetBIOS)
-    #[arg(long)]
+    #[arg(long, help = tr("Ne cherche pas les noms d'hôte (DNS inverse, mDNS, NetBIOS)"))]
     no_names: bool,
 
-    /// N'utilise pas le balayage ARP, même si netscout-arp-helper a le privilège nécessaire
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "N'utilise pas le balayage ARP, même si netscout-arp-helper a le privilège nécessaire"
+    ))]
     no_arp: bool,
 
-    /// Ne cherche pas le système des hôtes (connexions SSH, SMB, RDP et web vers chacun)
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "Ne cherche pas le système des hôtes (connexions SSH, SMB, RDP et web vers chacun)"
+    ))]
     no_os: bool,
 
-    /// Ne lit pas le titre de la page des appareils web
-    #[arg(long)]
+    #[arg(long, help = tr("Ne lit pas le titre de la page des appareils web"))]
     no_titles: bool,
 
-    /// Désactive le ping ICMP : sondes TCP et table des voisins uniquement
-    #[arg(long)]
+    #[arg(long, help = tr("Désactive le ping ICMP : sondes TCP et table des voisins uniquement"))]
     no_icmp: bool,
 
-    /// Inclut aussi les hôtes hors ligne dans le résultat
-    #[arg(long)]
+    #[arg(long, help = tr("Inclut aussi les hôtes hors ligne dans le résultat"))]
     all: bool,
 
-    /// Lance le scan même au-delà de 65 536 adresses
-    #[arg(long)]
+    #[arg(long, help = tr("Lance le scan même au-delà de 65 536 adresses"))]
     yes: bool,
 
-    /// Liste les interfaces réseau au lieu de scanner
-    #[arg(long)]
+    #[arg(long, help = tr("Liste les interfaces réseau au lieu de scanner"))]
     interfaces: bool,
 
-    /// Liste aussi les adresses libres de la plage : sans réponse pendant ce scan
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "Liste aussi les adresses libres de la plage : sans réponse pendant ce scan"
+    ))]
     free: bool,
 
-    /// Affiche la fiche du réseau (passerelle, DNS, serveur DHCP, débit, Wi-Fi, et le nom du
-    /// réseau s'il est dans le carnet) au lieu de scanner
-    #[arg(long, conflicts_with = "interfaces")]
+    #[arg(long, conflicts_with = "interfaces", help = tr(
+        "Affiche la fiche du réseau (passerelle, DNS, serveur DHCP, débit, Wi-Fi, et le nom du \
+         réseau s'il est dans le carnet) au lieu de scanner"
+    ))]
     network: bool,
 
-    /// Avec --network : ajoute l'IP publique, demandée par une requête DNS à OpenDNS (internet)
-    #[arg(long, requires = "network")]
+    #[arg(long, requires = "network", help = tr(
+        "Avec --network : ajoute l'IP publique, demandée par une requête DNS à OpenDNS (internet)"
+    ))]
     public_ip: bool,
 
-    /// Cherche les serveurs DHCP du réseau au lieu de scanner : un seul DHCPDISCOVER, aucune
-    /// offre acceptée, aucun bail pris. Plus d'un serveur : un second serveur est branché
-    #[arg(long, conflicts_with_all = ["interfaces", "network"])]
+    #[arg(long, conflicts_with_all = ["interfaces", "network"], help = tr(
+        "Cherche les serveurs DHCP du réseau au lieu de scanner : un seul DHCPDISCOVER, aucune \
+         offre acceptée, aucun bail pris. Plus d'un serveur : un second serveur est branché"
+    ))]
     dhcp: bool,
 
-    /// Écrit aussi le rapport de réseau (.pdf, .html ou .csv) : résumé, fiche du réseau et second
-    /// serveur DHCP, nouveautés depuis la dernière visite, bilan de la dernière surveillance
-    /// (journal, moins de 24 h), appareils instables, conflits, appareils et adresses libres
-    #[arg(long, visible_alias = "pdf", value_name = "FICHIER", value_parser = report_file)]
+    #[arg(
+        long,
+        visible_alias = "pdf",
+        value_name = tr("FICHIER"),
+        value_parser = report_file,
+        help = tr(
+            "Écrit aussi le rapport de réseau (.pdf, .html ou .csv) : résumé, fiche du réseau et \
+             second serveur DHCP, nouveautés depuis la dernière visite, bilan de la dernière \
+             surveillance (journal, moins de 24 h), appareils instables, conflits, appareils et \
+             adresses libres"
+        )
+    )]
     report: Option<PathBuf>,
+
+    #[arg(
+        long,
+        global = true,
+        value_name = "fr|en",
+        value_parser = ["fr", "en"],
+        ignore_case = true,
+        help = tr(
+            "Langue des messages et de l'aide : fr ou en (par défaut, celle choisie dans \
+             NetScout, sinon celle du système)"
+        )
+    )]
+    lang: Option<String>,
 }
 
 #[derive(Subcommand)]
 enum Command {
-    /// Surveille le réseau : arrivées, départs et changements d'IP des appareils
+    #[command(about = tr(
+        "Surveille le réseau : arrivées, départs et changements d'IP des appareils"
+    ))]
     Watch(watch::WatchArgs),
-    /// Diagnostic d'un appareil : une sonde à intervalle fixe, coupures et disponibilité
+    #[command(about = tr(
+        "Diagnostic d'un appareil : une sonde à intervalle fixe, coupures et disponibilité"
+    ))]
     Monitor(monitor::MonitorArgs),
-    /// Scan de ports TCP d'un seul appareil (1-1024 par défaut), à faire sur votre réseau
+    #[command(about = tr(
+        "Scan de ports TCP d'un seul appareil (1-1024 par défaut), à faire sur votre réseau"
+    ))]
     Ports(ports::PortsArgs),
-    /// Encre ou toner et compteur de pages d'une imprimante, par SNMP en lecture seule
+    #[command(about = tr(
+        "Encre ou toner et compteur de pages d'une imprimante, par SNMP en lecture seule"
+    ))]
     Printer(printer::PrinterArgs),
-    /// Test de débit entre deux PC du réseau local, dans les deux sens (à la demande)
+    #[command(about = tr(
+        "Test de débit entre deux PC du réseau local, dans les deux sens (à la demande)"
+    ))]
     Debit(debit::DebitArgs),
-    /// Partages disque de serveurs SMB, sans identifiants (inventaire avant une migration)
+    #[command(about = tr(
+        "Partages disque de serveurs SMB, sans identifiants (inventaire avant une migration)"
+    ))]
     Shares(shares::SharesArgs),
-    /// Ouvre un partage dans ScanDisk : \\serveur\partage sous Windows, son montage sous Linux
-    /// (monté par gio s'il ne l'est pas encore)
+    #[command(about = tr(
+        "Ouvre un partage dans ScanDisk : \\\\serveur\\partage sous Windows, son montage sous \
+         Linux (monté par gio s'il ne l'est pas encore)"
+    ))]
     Scandisk(shares::ScanDiskArgs),
 }
 
 fn main() -> ExitCode {
     // Avant le moindre fil : ensuite, l'heure locale ne peut plus être lue sous Linux.
     netscout_core::history::init_local_offset();
+    let argv: Vec<OsString> = std::env::args_os().collect();
+    i18n::set(language_arg(&argv).unwrap_or_else(saved_language));
     let runtime = match tokio::runtime::Runtime::new() {
         Ok(runtime) => runtime,
         Err(error) => {
-            eprintln!("Erreur : impossible de démarrer tokio : {error}");
+            eprintln!(
+                "{}",
+                trf("Erreur : impossible de démarrer tokio : {}", &[&error])
+            );
             return ExitCode::FAILURE;
         }
     };
-    match runtime.block_on(run()) {
+    match runtime.block_on(run(argv)) {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("Erreur : {error:#}");
+            eprintln!("{}", trf("Erreur : {}", &[&format!("{error:#}")]));
             ExitCode::FAILURE
         }
     }
 }
 
-async fn run() -> Result<ExitCode> {
+/// Langue demandée par `--lang fr|en` (ou `--lang=en`), lue avant clap pour que l'aide et
+/// les erreurs d'arguments soient déjà dans cette langue. Mêmes valeurs que clap, casse
+/// indifférente (« EN ») : une valeur absente ou refusée (« de », « -- ») ou une option répétée
+/// donnent `None`, puis clap signale l'erreur.
+fn language_arg(args: &[OsString]) -> Option<Lang> {
+    let mut args = args.iter().skip(1).map(|arg| arg.to_str().unwrap_or(""));
+    let mut found = None;
+    while let Some(arg) = args.next() {
+        if arg == "--" {
+            break;
+        }
+        let value = match arg.strip_prefix("--lang") {
+            Some("") => args.next(),
+            Some(rest) if rest.starts_with('=') => Some(&rest[1..]),
+            _ => continue,
+        };
+        if found.is_some() {
+            return None;
+        }
+        let value = value?;
+        found = Some(
+            Lang::ALL
+                .into_iter()
+                .find(|lang| lang.code().eq_ignore_ascii_case(value))?,
+        );
+    }
+    found
+}
+
+/// Sans `--lang` : la langue choisie dans les réglages de NetScout, sinon celle de
+/// l'installation, sinon celle du système.
+fn saved_language() -> Lang {
+    Paths::detect()
+        .and_then(|paths| Settings::load(&paths.settings_file()).ok())
+        .unwrap_or_default()
+        .ui_language()
+}
+
+async fn run(argv: Vec<OsString>) -> Result<ExitCode> {
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn")),
@@ -187,7 +275,7 @@ async fn run() -> Result<ExitCode> {
         .with_writer(std::io::stderr)
         .init();
 
-    let mut args = Args::parse();
+    let mut args = Args::parse_from(argv);
     if let Some(Command::Watch(watch)) = &args.command
         && let Some(argv) = watch.report_command()
     {
@@ -212,7 +300,7 @@ async fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     if args.network {
-        let interface = iface::pick_active(&interfaces).context("Aucune interface active.")?;
+        let interface = iface::pick_active(&interfaces).context(tr("Aucune interface active."))?;
         let sheet = netinfo::read(interface).await;
         let public_ip = if args.public_ip {
             Some(netinfo::public_ip().await)
@@ -228,7 +316,7 @@ async fn run() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     if args.dhcp {
-        let interface = iface::pick_active(&interfaces).context("Aucune interface active.")?;
+        let interface = iface::pick_active(&interfaces).context(tr("Aucune interface active."))?;
         eprintln!("{}", dhcp::explanation());
         let status = arp::detect().await;
         let result = dhcp::find_servers(interface, status.helper()).await;
@@ -254,17 +342,17 @@ async fn run() -> Result<ExitCode> {
 
     let targets = resolve_targets(&args, &interfaces)?;
     if targets.len() > LARGE_SCAN_THRESHOLD && !args.yes {
-        bail!(
+        bail!(trf(
             "{} adresses à scanner, cela peut être très long. Ajoutez --yes pour confirmer.",
-            targets.len()
-        );
+            &[&targets.len()]
+        ));
     }
 
     if args.free && targets.len() > FREE_LIST_MAX {
-        bail!(
-            "--free : {} adresses, la liste des adresses libres s'arrête à {FREE_LIST_MAX}.",
-            targets.len()
-        );
+        bail!(trf(
+            "--free : {} adresses, la liste des adresses libres s'arrête à {}.",
+            &[&targets.len(), &FREE_LIST_MAX]
+        ));
     }
     let scanned = targets.clone();
     let mut config = ScanConfig::new(targets);
@@ -300,7 +388,7 @@ async fn run() -> Result<ExitCode> {
         sweeper
     };
     if !prober.icmp_available() && !args.no_icmp {
-        eprintln!("Ping ICMP indisponible : sondes TCP uniquement.");
+        eprintln!("{}", tr("Ping ICMP indisponible : sondes TCP uniquement."));
     }
 
     let cancel = CancellationToken::new();
@@ -328,10 +416,13 @@ async fn run() -> Result<ExitCode> {
         cancel,
     ));
     let hosts = collect_hosts(events, args.all).await;
-    let summary = scan.await.context("arrêt anormal du scan")??;
+    let summary = scan.await.context(tr("arrêt anormal du scan"))??;
 
     if !summary.neighbors_available {
-        eprintln!("Table des voisins illisible : adresses MAC non disponibles.");
+        eprintln!(
+            "{}",
+            tr("Table des voisins illisible : adresses MAC indisponibles.")
+        );
     }
     let free = args.free.then(|| {
         let taken = hosts
@@ -346,7 +437,10 @@ async fn run() -> Result<ExitCode> {
         scanned.without(taken)
     });
     if args.free && summary.cancelled {
-        eprintln!("Scan interrompu : pas de liste des adresses libres.");
+        eprintln!(
+            "{}",
+            tr("Scan interrompu : pas de liste des adresses libres.")
+        );
     }
     let free = free.filter(|_| !summary.cancelled);
     if args.json {
@@ -354,24 +448,29 @@ async fn run() -> Result<ExitCode> {
     } else {
         print_table(&hosts, &summary)?;
         for note in hosts.values().filter_map(HostRecord::conflict_note) {
-            println!("\nAlerte : {note}");
+            println!("\n{}", trf("Alerte : {}", &[&note]));
         }
         if let Some(free) = &free {
+            let list = if free.is_empty() {
+                tr("aucune").to_owned()
+            } else {
+                free.to_text()
+            };
             println!(
-                "\n{} : {}\n{}",
-                count(free.len(), "adresse libre"),
-                if free.is_empty() {
-                    "aucune".to_owned()
-                } else {
-                    free.to_text()
-                },
+                "\n{}\n{}",
+                pluralf(
+                    free.len(),
+                    "{} adresse libre : {}",
+                    "{} adresses libres : {}",
+                    &[&list]
+                ),
                 free_caveat()
             );
         }
     }
     if let Some(path) = &args.report {
         if summary.cancelled {
-            eprintln!("Scan interrompu : pas de rapport.");
+            eprintln!("{}", tr("Scan interrompu : pas de rapport."));
         } else {
             let range = if args.ranges.is_empty() {
                 scanned.to_text()
@@ -480,17 +579,18 @@ async fn write_report(
     let mut bytes = Vec::new();
     report::write_report(&report, ReportFormat::from_path(path), &mut bytes)?;
     std::fs::write(path, bytes)
-        .with_context(|| format!("écriture du rapport {}", path.display()))?;
-    eprintln!(
-        "Rapport enregistré : {}{}",
-        path.display(),
-        previous
-            .map(|previous| format!(
-                " (comparé au scan du {})",
-                history::format_timestamp(previous.started_ms)
-            ))
-            .unwrap_or_default()
-    );
+        .with_context(|| trf("écriture du rapport {}", &[&path.display()]))?;
+    let saved = match previous {
+        Some(previous) => trf(
+            "Rapport enregistré : {} (comparé au scan du {})",
+            &[
+                &path.display(),
+                &history::format_timestamp(previous.started_ms),
+            ],
+        ),
+        None => trf("Rapport enregistré : {}", &[&path.display()]),
+    };
+    eprintln!("{saved}");
     Ok(())
 }
 
@@ -500,9 +600,9 @@ fn report_file(value: &str) -> std::result::Result<PathBuf, String> {
     let path = PathBuf::from(value);
     match ReportFormat::from_extension(&path) {
         Some(_) => Ok(path),
-        None => Err(format!(
+        None => Err(trf(
             "extension « .{} » non reconnue : le rapport s'écrit en .pdf, .html ou .csv",
-            path.extension().unwrap_or_default().to_string_lossy()
+            &[&path.extension().unwrap_or_default().to_string_lossy()],
         )),
     }
 }
@@ -513,8 +613,10 @@ fn resolve_targets(args: &Args, interfaces: &[NetInterface]) -> Result<TargetSet
     }
     let network = iface::pick_active(interfaces)
         .and_then(NetInterface::suggested_network)
-        .context("Aucune interface active : indiquez une plage à scanner.")?;
-    eprintln!("Réseau détecté : {network}");
+        .context(tr(
+            "Aucune interface active : indiquez une plage à scanner.",
+        ))?;
+    eprintln!("{}", trf("Réseau détecté : {}", &[&network]));
     Ok(TargetSet::from_network(network))
 }
 
@@ -533,11 +635,10 @@ async fn collect_hosts(
                 }
             }
             ScanEvent::Progress { done, total } if show_progress => {
-                let shown = hosts.len();
-                let s = if shown > 1 { "s" } else { "" };
                 eprint!(
-                    "\r{}, {shown} hôte{s} affiché{s}",
-                    addresses(done, total, "adresse")
+                    "\r{}, {}",
+                    addresses(done, total, false),
+                    plural(hosts.len() as u64, "{} hôte affiché", "{} hôtes affichés")
                 );
                 let _ = std::io::stderr().flush();
             }
@@ -578,8 +679,16 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
     let mut out = std::io::stdout().lock();
     writeln!(
         out,
-        "{:<10} {:<16} {:<24} {:<18} {:<10} {:<16} {:<22} {:<28} FABRICANT",
-        "STATUT", "IP", "NOM", "MAC", "TEMPS", "DÉTECTION", "SERVICES", "SYSTÈME"
+        "{:<10} {:<16} {:<24} {:<18} {:<10} {:<16} {:<22} {:<28} {}",
+        tr("STATUT"),
+        "IP",
+        tr("NOM"),
+        "MAC",
+        tr("TEMPS"),
+        tr("DÉTECTION"),
+        "SERVICES",
+        tr("SYSTÈME"),
+        tr("FABRICANT")
     )?;
     for host in hosts.values() {
         let status = status_cell(host.presence(false), color);
@@ -591,8 +700,8 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
             .map_or_else(|| "-".to_owned(), |rtt| format!("{rtt:.1} ms"));
         let vendor = match (&host.vendor, host.mac, host.randomized_mac) {
             (Some(vendor), _, _) => vendor.as_str(),
-            (None, Some(_), true) => "Inconnu (MAC aléatoire)",
-            (None, Some(_), false) => "Inconnu",
+            (None, Some(_), true) => tr("Inconnu (MAC aléatoire)"),
+            (None, Some(_), false) => tr("Inconnu"),
             (None, None, _) => "-",
         };
         let name = host
@@ -617,12 +726,17 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
     }
     writeln!(
         out,
-        "\n{} en ligne, {} en {:.1} s{}",
-        summary.online,
-        addresses(summary.probed, summary.total, "adresse sondée"),
-        summary.duration_ms as f64 / 1000.0,
+        "\n{}{}",
+        trf(
+            "{} en ligne, {} en {} s",
+            &[
+                &summary.online,
+                &addresses(summary.probed, summary.total, true),
+                &format!("{:.1}", summary.duration_ms as f64 / 1000.0),
+            ]
+        ),
         if summary.cancelled {
-            " (interrompu)"
+            tr(" (interrompu)")
         } else {
             ""
         },
@@ -630,9 +744,14 @@ fn print_table(hosts: &BTreeMap<Ipv4Addr, HostRecord>, summary: &ScanSummary) ->
     Ok(())
 }
 
-/// « 0/1 adresse », « 3/254 adresses sondées » : l'accord suit le total.
-fn addresses(done: u64, total: u64, words: &str) -> String {
-    format!("{done}/{}", count(total, words))
+/// « 0/1 adresse », « 3/254 adresses sondées » (`probed`) : l'accord suit le total.
+fn addresses(done: u64, total: u64, probed: bool) -> String {
+    let total = if probed {
+        plural(total, "{} adresse sondée", "{} adresses sondées")
+    } else {
+        plural(total, "{} adresse", "{} adresses")
+    };
+    format!("{done}/{total}")
 }
 
 /// Coupe un texte trop long pour sa colonne, en le signalant par « … ».
@@ -649,8 +768,8 @@ fn detection_label(detection: Option<Detection>) -> String {
     match detection {
         Some(Detection::Icmp) => "ICMP".to_owned(),
         Some(Detection::Tcp { port, open: true }) => format!("TCP {port}"),
-        Some(Detection::Tcp { port, open: false }) => format!("TCP {port} refusé"),
-        Some(Detection::Neighbor) => "ARP seul".to_owned(),
+        Some(Detection::Tcp { port, open: false }) => trf("TCP {} refusé", &[&port]),
+        Some(Detection::Neighbor) => tr("ARP seul").to_owned(),
         Some(Detection::Arp) => "ARP".to_owned(),
         None => "-".to_owned(),
     }
@@ -679,13 +798,13 @@ fn print_network(
     }
     let mut rows = sheet.rows();
     if let Some(client) = client {
-        rows.insert(0, ("Réseau", client.to_owned()));
+        rows.insert(0, (tr("Réseau"), client.to_owned()));
     }
     if let Some(public_ip) = public_ip {
         rows.push((
-            "IP publique",
+            tr("IP publique"),
             public_ip.map_or_else(
-                |error| format!("non disponible ({error})"),
+                |error| trf("non disponible ({})", &[&error]),
                 |address| address.to_string(),
             ),
         ));
@@ -705,7 +824,7 @@ fn print_interfaces(interfaces: &[NetInterface], json: bool) -> Result<()> {
     for interface in interfaces {
         let networks: Vec<_> = interface.networks.iter().map(ToString::to_string).collect();
         println!(
-            "{} {:<12} {:<9} {:<5} {:<18} passerelle {:<16} {}",
+            "{} {:<12} {:<9} {:<6} {:<18} {} {:<16} {}",
             if active == Some(interface.index) {
                 "*"
             } else {
@@ -713,10 +832,11 @@ fn print_interfaces(interfaces: &[NetInterface], json: bool) -> Result<()> {
             },
             interface.name,
             format!("{:?}", interface.kind).to_lowercase(),
-            if interface.is_up { "actif" } else { "—" },
+            if interface.is_up { tr("actif") } else { "—" },
             interface
                 .mac
                 .map_or_else(|| "-".to_owned(), |mac| mac.to_string()),
+            tr("passerelle"),
             interface
                 .gateway
                 .map_or_else(|| "-".to_owned(), |gateway| gateway.to_string()),
@@ -729,6 +849,7 @@ fn print_interfaces(interfaces: &[NetInterface], json: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::CommandFactory;
 
     #[test]
     fn watch_is_a_subcommand_and_ranges_still_scan() {
@@ -783,13 +904,85 @@ mod tests {
 
     #[test]
     fn addresses_agree_with_the_total() {
-        assert_eq!(addresses(0, 1, "adresse"), "0/1 adresse");
-        assert_eq!(addresses(1, 1, "adresse sondée"), "1/1 adresse sondée");
-        assert_eq!(addresses(1, 254, "adresse"), "1/254 adresses");
+        let _french = i18n::scoped(Lang::Fr);
+        assert_eq!(addresses(0, 1, false), "0/1 adresse");
+        assert_eq!(addresses(1, 1, true), "1/1 adresse sondée");
+        assert_eq!(addresses(1, 254, false), "1/254 adresses");
+        assert_eq!(addresses(254, 254, true), "254/254 adresses sondées");
+        let _english = i18n::scoped(Lang::En);
+        assert_eq!(addresses(1, 1, true), "1/1 address probed");
+        assert_eq!(addresses(254, 254, true), "254/254 addresses probed");
+    }
+
+    fn argv(args: &[&str]) -> Vec<OsString> {
+        std::iter::once("netscout-cli")
+            .chain(args.iter().copied())
+            .map(OsString::from)
+            .collect()
+    }
+
+    #[test]
+    fn language_option_is_read_before_clap_and_accepted_by_it() {
+        assert_eq!(language_arg(&argv(&["--lang", "en"])), Some(Lang::En));
+        assert_eq!(language_arg(&argv(&["watch", "--lang=fr"])), Some(Lang::Fr));
         assert_eq!(
-            addresses(254, 254, "adresse sondée"),
-            "254/254 adresses sondées"
+            language_arg(&argv(&["ports", "192.0.2.20", "--lang", "EN"])),
+            Some(Lang::En)
         );
+        assert_eq!(language_arg(&argv(&["--lang", "de"])), None);
+        assert_eq!(language_arg(&argv(&["--", "--lang", "en"])), None);
+        assert_eq!(language_arg(&argv(&["--language", "en"])), None);
+        assert_eq!(language_arg(&argv(&["--lang", "fr", "--lang", "en"])), None);
+        assert_eq!(language_arg(&argv(&["--lang"])), None);
+        for args in [
+            &["--lang", "en", "192.0.2.0/24"][..],
+            &["watch", "--mode", "low-traffic", "--lang", "en"],
+            &["monitor", "192.0.2.20", "--lang=fr"],
+            &["debit", "recevoir", "--lang", "en"],
+            &["--interfaces", "--lang", "FR"],
+        ] {
+            let parsed = Args::try_parse_from(argv(args)).unwrap();
+            assert!(parsed.lang.is_some(), "{args:?}");
+            assert!(language_arg(&argv(args)).is_some(), "{args:?}");
+        }
+        assert!(Args::try_parse_from(argv(&["--lang", "de"])).is_err());
+    }
+
+    /// Aides de la commande et de chaque sous-commande, telles que `--help` les affiche.
+    fn all_help() -> String {
+        let mut command = Args::command();
+        let mut text = command.render_long_help().to_string();
+        let mut pending: Vec<clap::Command> = command.get_subcommands().cloned().collect();
+        while let Some(mut sub) = pending.pop() {
+            pending.extend(sub.get_subcommands().cloned());
+            text.push_str(&sub.render_long_help().to_string());
+        }
+        text
+    }
+
+    #[test]
+    fn help_follows_the_language() {
+        let english = {
+            let _english = i18n::scoped(Lang::En);
+            all_help()
+        };
+        let french = {
+            let _french = i18n::scoped(Lang::Fr);
+            all_help()
+        };
+        assert!(french.contains("Plages à scanner"), "{french}");
+        assert!(french.contains("discret (toutes les 5 min)"), "{french}");
+        assert!(english.contains("Ranges to scan"), "{english}");
+        assert!(english.contains("low-traffic (every 5 min)"), "{english}");
+        assert!(english.contains("<FILE>"), "{english}");
+        for word in [
+            " le ", " la ", " les ", " des ", " une ", " sans ", " pour ", " à ", "é",
+        ] {
+            assert!(
+                !english.contains(word),
+                "{word:?} reste en français :\n{english}"
+            );
+        }
     }
 
     #[test]
@@ -821,6 +1014,7 @@ mod tests {
 
     #[test]
     fn report_with_an_unknown_extension_is_refused_before_scanning() {
+        let _french = i18n::scoped(Lang::Fr);
         for argv in [
             &["netscout-cli", "10.0.0.0/24", "--report", "x.txt"][..],
             &["netscout-cli", "watch", "--report", "x.txt"],
@@ -840,6 +1034,7 @@ mod tests {
 
     #[test]
     fn offline_status_is_red_and_keeps_its_width() {
+        let _french = i18n::scoped(Lang::Fr);
         assert_eq!(status_cell(Presence::Online, true), "en ligne  ");
         assert_eq!(status_cell(Presence::Free, true), "libre     ");
         assert_eq!(status_cell(Presence::Offline, false), "hors-ligne");

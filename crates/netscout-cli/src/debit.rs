@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
+use netscout_core::i18n::{pluralf, tr, trf};
 use netscout_core::iface;
 use netscout_core::speedtest::{self, ListenEvent};
 
@@ -14,21 +15,23 @@ use crate::watch::ctrl_c_token;
 pub struct DebitArgs {
     #[command(subcommand)]
     action: DebitAction,
-    /// Résultat en JSON
-    #[arg(long, global = true)]
+    #[arg(long, global = true, help = tr("Résultat en JSON"))]
     json: bool,
 }
 
 #[derive(Subcommand, Debug)]
 enum DebitAction {
-    /// Attend un test (2 minutes au plus, un seul test) et affiche le code à donner
+    #[command(visible_alias = "receive", about = tr(
+        "Attend un test (2 minutes au plus, un seul test) et affiche le code à donner"
+    ))]
     Recevoir,
-    /// Mesure le débit vers un PC qui attend, avec son code
+    #[command(visible_alias = "send", about = tr(
+        "Mesure le débit vers un PC qui attend, avec son code"
+    ))]
     Envoyer {
-        /// Adresse IP du PC qui attend
+        #[arg(help = tr("Adresse IP du PC qui attend"))]
         ip: Ipv4Addr,
-        /// Code à 6 chiffres affiché par ce PC
-        #[arg(long)]
+        #[arg(long, help = tr("Code à 6 chiffres affiché par ce PC"))]
         code: String,
     },
 }
@@ -37,8 +40,11 @@ pub async fn run(args: DebitArgs) -> Result<ExitCode> {
     let result = match args.action {
         DebitAction::Envoyer { ip, code } if speedtest::is_local(ip) => {
             eprintln!(
-                "Test de débit vers {ip} : {} s dans chaque sens…",
-                speedtest::DURATION.as_secs()
+                "{}",
+                trf(
+                    "Test de débit vers {} : {} s dans chaque sens…",
+                    &[&ip, &speedtest::DURATION.as_secs()]
+                )
             );
             speedtest::send(ip, &code).await
         }
@@ -48,24 +54,34 @@ pub async fn run(args: DebitArgs) -> Result<ExitCode> {
             let address = iface::pick_active(&interfaces)
                 .and_then(|interface| interface.networks.first())
                 .map(|network| network.addr())
-                .context("Aucune interface active.")?;
+                .context(tr("Aucune interface active."))?;
             let code = speedtest::new_code();
             eprintln!(
-                "En attente sur {address}, port TCP {}. Code : {code}\nSur l'autre PC : \
-                 netscout-cli debit envoyer {address} --code {code}, ou Outils › Test de débit. \
-                 Arrêt après un test, après 2 minutes ou après {} codes faux ; Ctrl+C pour \
-                 arrêter.",
-                speedtest::PORT,
-                speedtest::MAX_FAILURES
+                "{}",
+                trf(
+                    "En attente sur {0}, port TCP {1}. Code : {2}\nSur l'autre PC : \
+                     netscout-cli debit envoyer {0} --code {2}, ou Outils › Test de débit. Arrêt \
+                     après un test, après 2 minutes ou après {3} codes faux ; Ctrl+C pour \
+                     arrêter.",
+                    &[&address, &speedtest::PORT, &code, &speedtest::MAX_FAILURES]
+                )
             );
             let (events_tx, mut events) = tokio::sync::mpsc::unbounded_channel();
             let printer = tokio::spawn(async move {
                 while let Some(event) = events.recv().await {
                     match event {
-                        ListenEvent::Refused { peer, left } => {
-                            eprintln!("Code faux venant de {peer} ({left} essai(s) restant(s)).");
+                        ListenEvent::Refused { peer, left } => eprintln!(
+                            "{}",
+                            pluralf(
+                                u64::from(left),
+                                "Code faux venant de {1} ({0} essai restant).",
+                                "Code faux venant de {1} ({0} essais restants).",
+                                &[&peer]
+                            )
+                        ),
+                        ListenEvent::Testing { peer } => {
+                            eprintln!("{}", trf("Test en cours avec {}…", &[&peer]));
                         }
-                        ListenEvent::Testing { peer } => eprintln!("Test en cours avec {peer}…"),
                     }
                 }
             });
@@ -84,7 +100,7 @@ pub async fn run(args: DebitArgs) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Err(error) => {
-            eprintln!("Test de débit : {error}");
+            eprintln!("{}", trf("Test de débit : {}", &[&error]));
             Ok(ExitCode::FAILURE)
         }
     }

@@ -7,34 +7,33 @@ use std::process::ExitCode;
 use anyhow::{Result, bail};
 use clap::Args;
 use netscout_core::actions::Missing;
+use netscout_core::i18n::{tr, trf};
 use netscout_core::scandisk;
 use netscout_core::smb::{self, ShareLister};
 use netscout_core::tools::Toolbox;
 
 #[derive(Args, Debug)]
 pub struct SharesArgs {
-    /// Adresses IP des serveurs
-    #[arg(required = true)]
+    #[arg(required = true, help = tr("Adresses IP des serveurs"))]
     ips: Vec<Ipv4Addr>,
-    /// Résultat en JSON
-    #[arg(long)]
+    #[arg(long, help = tr("Résultat en JSON"))]
     json: bool,
 }
 
 #[derive(Args, Debug)]
 pub struct ScanDiskArgs {
-    /// Adresse IP du serveur
+    #[arg(help = tr("Adresse IP du serveur"))]
     ip: Ipv4Addr,
-    /// Nom du partage
+    #[arg(help = tr("Nom du partage"))]
     share: String,
 }
 
 pub async fn shares(args: SharesArgs) -> Result<ExitCode> {
     let Some(lister) = ShareLister::detect(&Toolbox::detect()) else {
-        bail!(
+        bail!(trf(
             "Programme manquant : installez {}.",
-            Missing::Smbclient.packages()
-        );
+            &[&Missing::Smbclient.packages()]
+        ));
     };
     let inventory = smb::inventory(&lister, &args.ips).await;
     if args.json {
@@ -59,13 +58,15 @@ pub async fn shares(args: SharesArgs) -> Result<ExitCode> {
     } else {
         for (ip, result) in &inventory {
             match result {
-                Ok(shares) if shares.is_empty() => println!("{ip} : aucun partage disque visible"),
+                Ok(shares) if shares.is_empty() => {
+                    println!("{}", trf("{} : aucun partage disque visible", &[ip]));
+                }
                 Ok(shares) => {
                     for share in shares {
                         println!("\\\\{ip}\\{}\t{}", share.name, share.comment);
                     }
                 }
-                Err(error) => println!("{ip} : {error}"),
+                Err(error) => println!("{}", trf("{} : {}", &[ip, error])),
             }
         }
     }
@@ -79,11 +80,11 @@ pub async fn shares(args: SharesArgs) -> Result<ExitCode> {
 pub async fn scandisk(args: ScanDiskArgs) -> Result<ExitCode> {
     match scandisk::analyse(args.ip, &args.share).await {
         Ok(target) => {
-            println!("ScanDisk analyse {}.", target.display());
+            println!("{}", trf("ScanDisk analyse {}.", &[&target.display()]));
             Ok(ExitCode::SUCCESS)
         }
         Err(error) => {
-            eprintln!("Erreur : {error}");
+            eprintln!("{}", trf("Erreur : {}", &[&error]));
             Ok(ExitCode::FAILURE)
         }
     }

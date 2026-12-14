@@ -9,9 +9,10 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::Args;
 use netscout_core::diagnose::{
-    self, DiagnoseConfig, Method, OutageChange, Sample, Summary, SystemPinger, count, format_clock,
+    self, DiagnoseConfig, Method, OutageChange, Sample, Summary, SystemPinger, format_clock,
     format_length, format_ms, format_seconds,
 };
+use netscout_core::i18n::{plural, pluralf, tr, trf};
 use netscout_core::scanner::DEFAULT_TCP_PORTS;
 use netscout_core::watch::parse_duration;
 use tokio::sync::mpsc;
@@ -20,22 +21,26 @@ use crate::watch::ctrl_c_token;
 
 #[derive(Args, Debug)]
 pub struct MonitorArgs {
-    /// Adresse IP de l'appareil
+    #[arg(help = tr("Adresse IP de l'appareil"))]
     ip: Ipv4Addr,
-    /// Intervalle entre deux sondes, de 0,5 à 10 s (1s, 500ms, 2,5s)
-    #[arg(long, default_value = "1s", value_parser = diagnose::parse_interval)]
+    #[arg(
+        long,
+        default_value = "1s",
+        value_parser = diagnose::parse_interval,
+        help = tr("Intervalle entre deux sondes, de 0,5 à 10 s (1s, 500ms, 2,5s)")
+    )]
     interval: Duration,
-    /// Durée du diagnostic (30s, 10m, 1h) ; sans elle, jusqu'à Ctrl+C
-    #[arg(long, value_parser = parse_duration)]
+    #[arg(long, value_parser = parse_duration, help = tr(
+        "Durée du diagnostic (30s, 10m, 1h) ; sans elle, jusqu'à Ctrl+C"
+    ))]
     duration: Option<Duration>,
-    /// Enregistre toutes les sondes dans ce fichier CSV à la fin
-    #[arg(long)]
+    #[arg(long, help = tr("Enregistre toutes les sondes dans ce fichier CSV à la fin"))]
     csv: Option<PathBuf>,
-    /// Une ligne JSON par sonde, puis le bilan en JSON
-    #[arg(long)]
+    #[arg(long, help = tr("Une ligne JSON par sonde, puis le bilan en JSON"))]
     json: bool,
-    /// Ports TCP essayés si l'appareil ignore le ping (par défaut ceux du scan)
-    #[arg(long, value_delimiter = ',')]
+    #[arg(long, value_delimiter = ',', help = tr(
+        "Ports TCP essayés si l'appareil ignore le ping (par défaut ceux du scan)"
+    ))]
     ports: Vec<u16>,
 }
 
@@ -48,16 +53,18 @@ pub async fn run(args: MonitorArgs) -> Result<ExitCode> {
             cancel.cancel();
         });
     }
+    let stop = if args.duration.is_some() {
+        tr("Ctrl+C pour arrêter avant la fin.")
+    } else {
+        tr("Ctrl+C pour arrêter.")
+    };
     eprintln!(
-        "Diagnostic de {} : une sonde toutes les {} (ICMP, repli TCP si l'appareil ignore le \
-         ping). {}",
-        args.ip,
-        format_seconds(args.interval),
-        if args.duration.is_some() {
-            "Ctrl+C pour arrêter avant la fin."
-        } else {
-            "Ctrl+C pour arrêter."
-        }
+        "{}",
+        trf(
+            "Diagnostic de {} : une sonde toutes les {} (ICMP, repli TCP si l'appareil ignore le \
+             ping). {}",
+            &[&args.ip, &format_seconds(args.interval), &stop]
+        )
     );
     let config = DiagnoseConfig {
         ip: args.ip,
@@ -89,14 +96,16 @@ pub async fn run(args: MonitorArgs) -> Result<ExitCode> {
             }
             if sample.method != method {
                 let why = match sample.method {
-                    Method::Icmp => "l'appareil répond au ping",
-                    Method::Tcp(_) => "l'appareil ignore le ping",
+                    Method::Icmp => trf(
+                        "l'appareil répond au ping : sondes en {}",
+                        &[&sample.method],
+                    ),
+                    Method::Tcp(_) => trf(
+                        "l'appareil ignore le ping : sondes en {}",
+                        &[&sample.method],
+                    ),
                 };
-                println!(
-                    "{}  {why} : sondes en {}",
-                    format_clock(sample.at_ms),
-                    sample.method
-                );
+                println!("{}  {why}", format_clock(sample.at_ms));
                 method = sample.method;
             }
             print_change(change);
@@ -109,19 +118,23 @@ pub async fn run(args: MonitorArgs) -> Result<ExitCode> {
             kept.push(sample);
         }
     }
-    task.await.context("arrêt anormal du diagnostic")?;
+    task.await.context(tr("arrêt anormal du diagnostic"))?;
     if live {
         eprintln!("\r\x1b[K");
     }
     print_summary(&summary, args.json);
     if let Some(path) = &args.csv {
-        let csv = diagnose::samples_csv(&kept).context("CSV des sondes")?;
+        let csv = diagnose::samples_csv(&kept).context(tr("CSV des sondes"))?;
         std::fs::write(path, csv)
-            .with_context(|| format!("impossible d'écrire {}", path.display()))?;
+            .with_context(|| trf("impossible d'écrire {}", &[&path.display()]))?;
         eprintln!(
-            "{} dans {}",
-            count(kept.len() as u64, "sonde enregistrée"),
-            path.display()
+            "{}",
+            pluralf(
+                kept.len() as u64,
+                "{} sonde enregistrée dans {}",
+                "{} sondes enregistrées dans {}",
+                &[&path.display()]
+            )
         );
     }
     Ok(ExitCode::SUCCESS)
@@ -139,14 +152,19 @@ fn sample_json(sample: &Sample) -> serde_json::Value {
 fn print_change(change: Option<OutageChange>) {
     match change {
         Some(OutageChange::Started(outage)) => println!(
-            "{}  coupure : plus de réponse",
-            format_clock(outage.start_ms)
+            "{}  {}",
+            format_clock(outage.start_ms),
+            tr("coupure : plus de réponse")
         ),
         Some(OutageChange::Ended(outage)) => println!(
-            "{}  de retour après {} ({} sondes perdues)",
+            "{}  {}",
             format_clock(outage.end_ms.unwrap_or(outage.start_ms)),
-            format_length(outage.duration(0)),
-            outage.lost
+            pluralf(
+                u64::from(outage.lost),
+                "de retour après {1} ({0} sonde perdue)",
+                "de retour après {1} ({0} sondes perdues)",
+                &[&format_length(outage.duration(0))]
+            )
         ),
         None => {}
     }
@@ -155,13 +173,14 @@ fn print_change(change: Option<OutageChange>) {
 /// Ligne d'état, réécrite à chaque sonde dans un terminal.
 fn status(summary: &Summary, sample: &Sample) -> String {
     let last = sample.rtt.map_or_else(
-        || "perdue".to_owned(),
+        || tr("perdue").to_owned(),
         |rtt| format!("{} ms", format_ms(rtt)),
     );
     format!(
-        "{}, {}, dernière : {last}",
-        count(summary.sent, "sonde"),
-        count(summary.sent - summary.answered, "perdue")
+        "{}, {}, {}",
+        plural(summary.sent, "{} sonde", "{} sondes"),
+        plural(summary.sent - summary.answered, "{} perdue", "{} perdues"),
+        trf("dernière : {}", &[&last])
     )
 }
 
@@ -194,18 +213,25 @@ fn print_summary(summary: &Summary, json: bool) {
         );
         return;
     }
-    println!("Bilan : {}", summary.describe());
+    println!("{}", trf("Bilan : {}", &[&summary.describe()]));
     for outage in &summary.outages {
+        let ongoing = if outage.end_ms.is_none() {
+            tr(" (en cours)")
+        } else {
+            ""
+        };
         println!(
-            "  coupure à {} : {}{}, {} sondes perdues",
-            format_clock(outage.start_ms),
-            format_length(outage.duration(now_ms)),
-            if outage.end_ms.is_none() {
-                " (en cours)"
-            } else {
-                ""
-            },
-            outage.lost
+            "  {}",
+            pluralf(
+                u64::from(outage.lost),
+                "coupure à {1} : {2}{3}, {0} sonde perdue",
+                "coupure à {1} : {2}{3}, {0} sondes perdues",
+                &[
+                    &format_clock(outage.start_ms),
+                    &format_length(outage.duration(now_ms)),
+                    &ongoing,
+                ]
+            )
         );
     }
 }

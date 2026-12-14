@@ -5,18 +5,17 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use clap::Args;
+use netscout_core::i18n::{tr, trf};
 use netscout_core::settings::{self, DEFAULT_SNMP_COMMUNITY};
 use netscout_core::snmp;
 
 #[derive(Args, Debug)]
 pub struct PrinterArgs {
-    /// Adresse IP de l'imprimante
+    #[arg(help = tr("Adresse IP de l'imprimante"))]
     ip: Ipv4Addr,
-    /// Communauté SNMP (lecture seule)
-    #[arg(long, default_value = DEFAULT_SNMP_COMMUNITY)]
+    #[arg(long, default_value = DEFAULT_SNMP_COMMUNITY, help = tr("Communauté SNMP (lecture seule)"))]
     community: String,
-    /// Résultat en JSON
-    #[arg(long)]
+    #[arg(long, help = tr("Résultat en JSON"))]
     json: bool,
 }
 
@@ -36,7 +35,10 @@ pub async fn run(args: PrinterArgs) -> Result<ExitCode> {
                     println!("{line}");
                 }
             }
-            Err(error) => println!("Encre et compteur de {} : {error}", args.ip),
+            Err(error) => println!(
+                "{}",
+                trf("Encre et compteur de {} : {}", &[&args.ip, &error])
+            ),
         }
     }
     Ok(if result.is_ok() {

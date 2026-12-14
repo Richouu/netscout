@@ -280,14 +280,14 @@ const FIXED: [(&str, &str); 9] = [
     ("crash.rs", "NetScout {}, arrêt sur erreur"),
 ];
 
-/// Aucun texte en français n'échappe à la traduction dans le cœur et la fenêtre : chaque
-/// chaîne accentuée hors des tests passe par tr() et ses variantes, sauf les textes fixes.
+/// Aucun texte en français n'échappe à la traduction dans le cœur, la fenêtre et le CLI :
+/// chaque chaîne accentuée hors des tests passe par tr() et ses variantes, sauf les textes fixes.
 #[test]
 fn no_french_text_escapes_translation() {
     let mut problems = Vec::new();
     for path in sources() {
         let name = path.display().to_string().replace('\\', "/");
-        if name.contains("netscout-cli/") || name.ends_with("test_support.rs") {
+        if name.ends_with("test_support.rs") {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();

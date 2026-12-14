@@ -1477,3 +1477,429 @@ msgstr "display loop error"
 
 msgid "dossier des données de NetScout introuvable"
 msgstr "NetScout data folder not found"
+
+msgid "Scanne un réseau local sans privilège root"
+msgstr "Scans a local network without root privileges"
+
+msgid "Plages à scanner : 192.168.1.0/24, 192.168.1.1-254, IP isolées, séparées par des virgules. Par défaut : le réseau de l'interface active"
+msgstr "Ranges to scan: 192.168.1.0/24, 192.168.1.1-254, single IP addresses, separated by commas. Default: the network of the active interface"
+
+msgid "Résultat au format JSON sur la sortie standard"
+msgstr "Prints the result as JSON on standard output"
+
+msgid "Délai de chaque sonde, en millisecondes"
+msgstr "Timeout of each probe, in milliseconds"
+
+msgid "Hôtes sondés et connexions TCP simultanés"
+msgstr "Hosts probed and TCP connections at the same time"
+
+msgid "Ports du repli TCP, séparés par des virgules"
+msgstr "Ports for the TCP fallback, separated by commas"
+
+msgid "Ports testés pour détecter les services, séparés par des virgules"
+msgstr "Ports checked to detect services, separated by commas"
+
+msgid "Ne cherche pas les services ouverts"
+msgstr "Does not look for open services"
+
+msgid "Ne cherche pas les noms d'hôte (DNS inverse, mDNS, NetBIOS)"
+msgstr "Does not look up host names (reverse DNS, mDNS, NetBIOS)"
+
+msgid "N'utilise pas le balayage ARP, même si netscout-arp-helper a le privilège nécessaire"
+msgstr "Does not use the ARP sweep, even if netscout-arp-helper has the required privilege"
+
+msgid "Ne cherche pas le système des hôtes (connexions SSH, SMB, RDP et web vers chacun)"
+msgstr "Does not detect the operating system of hosts (SSH, SMB, RDP and web connections to each one)"
+
+msgid "Ne lit pas le titre de la page des appareils web"
+msgstr "Does not read the page title of web devices"
+
+msgid "Désactive le ping ICMP : sondes TCP et table des voisins uniquement"
+msgstr "Turns off ICMP ping: TCP probes and the neighbor table only"
+
+msgid "Inclut aussi les hôtes hors ligne dans le résultat"
+msgstr "Also includes offline hosts in the result"
+
+msgid "Lance le scan même au-delà de 65 536 adresses"
+msgstr "Runs the scan even beyond 65,536 addresses"
+
+msgid "Liste les interfaces réseau au lieu de scanner"
+msgstr "Lists the network interfaces instead of scanning"
+
+msgid "Liste aussi les adresses libres de la plage : sans réponse pendant ce scan"
+msgstr "Also lists the available IP addresses in the range: those with no reply during this scan"
+
+msgid "Affiche la fiche du réseau (passerelle, DNS, serveur DHCP, débit, Wi-Fi, et le nom du réseau s'il est dans le carnet) au lieu de scanner"
+msgstr "Shows the network details (gateway, DNS, DHCP server, link speed, Wi-Fi, and the network name if it is a saved network) instead of scanning"
+
+msgid "Avec --network : ajoute l'IP publique, demandée par une requête DNS à OpenDNS (internet)"
+msgstr "With --network: adds the public IP address, obtained with a DNS query to OpenDNS (internet)"
+
+msgid "Cherche les serveurs DHCP du réseau au lieu de scanner : un seul DHCPDISCOVER, aucune offre acceptée, aucun bail pris. Plus d'un serveur : un second serveur est branché"
+msgstr "Looks for the DHCP servers on the network instead of scanning: a single DHCPDISCOVER, no offer accepted, no lease taken. More than one server means an extra server is connected"
+
+msgid "Écrit aussi le rapport de réseau (.pdf, .html ou .csv) : résumé, fiche du réseau et second serveur DHCP, nouveautés depuis la dernière visite, bilan de la dernière surveillance (journal, moins de 24 h), appareils instables, conflits, appareils et adresses libres"
+msgstr "Also writes the network report (.pdf, .html or .csv): summary, network details and extra DHCP server, changes since the last scan, results of the last monitoring session (log, less than 24 h old), unstable devices, conflicts, devices and available IP addresses"
+
+msgid "Langue des messages et de l'aide : fr ou en (par défaut, celle choisie dans NetScout, sinon celle du système)"
+msgstr "Language of messages and help: fr or en (default: the language chosen in NetScout, otherwise the system language)"
+
+msgid "FICHIER"
+msgstr "FILE"
+
+msgid "Surveille le réseau : arrivées, départs et changements d'IP des appareils"
+msgstr "Monitors the network: devices that arrive, leave or change IP address"
+
+msgid "Diagnostic d'un appareil : une sonde à intervalle fixe, coupures et disponibilité"
+msgstr "Diagnostics of one device: a probe at a fixed interval, outages and availability"
+
+msgid "Scan de ports TCP d'un seul appareil (1-1024 par défaut), à faire sur votre réseau"
+msgstr "TCP port scan of a single device (1-1024 by default), for use on your own network"
+
+msgid "Encre ou toner et compteur de pages d'une imprimante, par SNMP en lecture seule"
+msgstr "Ink or toner levels and page count of a printer, over read-only SNMP"
+
+msgid "Test de débit entre deux PC du réseau local, dans les deux sens (à la demande)"
+msgstr "Speed test between two PCs on the local network, in both directions (on demand)"
+
+msgid "Partages disque de serveurs SMB, sans identifiants (inventaire avant une migration)"
+msgstr "Disk shares of SMB servers, without credentials (inventory before a migration)"
+
+msgid "Ouvre un partage dans ScanDisk : \\\\serveur\\partage sous Windows, son montage sous Linux (monté par gio s'il ne l'est pas encore)"
+msgstr "Opens a share in ScanDisk: \\\\server\\share on Windows, its mount point on Linux (mounted with gio if needed)"
+
+msgid "Plages à surveiller (par défaut : le réseau de l'interface active)"
+msgstr "Ranges to monitor (default: the network of the active interface)"
+
+msgid "rapide (toutes les 10 s), normal (toutes les minutes), discret (toutes les 5 min) ou personnalise (intervalle enregistré, ou --interval)"
+msgstr "fast (every 10 s), normal (every minute), low-traffic (every 5 min) or custom (saved interval, or --interval)"
+
+msgid "Intervalle entre deux passages, de 5 s à 1 h (30s, 2m…) : mode personnalisé"
+msgstr "Time between two scans, from 5 s to 1 h (30s, 2m…): custom mode"
+
+msgid "Absence avant de déclarer un appareil hors ligne, en secondes ou avec une unité, de 10 s à 24 h (10 par défaut), jamais moins de deux sondes de suivi. Un téléphone en veille peut se taire quelques minutes : un délai plus long (5m) ne garde que les vrais départs"
+msgstr "How long a device must be silent before it is reported offline, in seconds or with a unit, from 10 s to 24 h (10 by default), never less than two follow-up probes. A phone on standby can stay silent for a few minutes: a longer delay (5m) reports only real departures"
+
+msgid "Ne notifie que les appareils jamais vus (ni surveillés, ni en favori, ni dans l'historique)"
+msgstr "Only notifies devices never seen before (not monitored, not a favorite, not in the history)"
+
+msgid "Joue un son avec chaque notification"
+msgstr "Plays a sound with each notification"
+
+msgid "Pas de notification du bureau ; le journal est toujours tenu"
+msgstr "No desktop notifications; the log is always kept"
+
+msgid "Coupe la détection des appareils instables (micro-coupures) et sa sonde de suivi"
+msgstr "Turns off unstable device detection (short outages) and its follow-up probe"
+
+msgid "Sonde de suivi des appareils présents, de 5 à 60 s (5s par défaut) : un ping, puis l'ARP s'il reste sans réponse"
+msgstr "Follow-up probe of present devices, from 5 to 60 s (5s by default): a ping, then ARP if there is no reply"
+
+msgid "Micro-coupures qui rendent un appareil instable, de 2 à 20 (3 par défaut). Une micro-coupure : plus de réponse, ni au ping ni à l'ARP, puis un retour en moins de 2 min"
+msgstr "Short outages that make a device unstable, from 2 to 20 (3 by default). A short outage: no reply to ping or ARP, then back within 2 min"
+
+msgid "Fenêtre dans laquelle elles sont comptées, de 5 min à 1 h (10m par défaut) ; l'alerte n'est relancée qu'après autant de temps sans coupure"
+msgstr "Period in which they are counted, from 5 min to 1 h (10m by default); the alert is raised again only after the same time without an outage"
+
+msgid "Événements en JSON, un par ligne"
+msgstr "Events as JSON, one per line"
+
+msgid "Affiche le journal des arrivées et départs, puis quitte"
+msgstr "Shows the log of arrivals and departures, then exits"
+
+msgid "Envoie une notification d'essai, puis quitte"
+msgstr "Sends a test notification, then exits"
+
+msgid "Surveillance fenêtre fermée : on (maintenant et à chaque ouverture de session), off (l'arrête et la retire) ou status"
+msgstr "Monitoring with the window closed: on (now and at each login), off (stops and removes it) or status"
+
+msgid "Écrit le rapport de réseau (.pdf, .html ou .csv) de la surveillance en cours ou de la dernière (son journal), avec un scan du réseau surveillé, puis quitte sans surveiller"
+msgstr "Writes the network report (.pdf, .html or .csv) of the current or last monitoring session (its log), with a scan of the monitored network, then exits without monitoring"
+
+msgid "Adresse IP de l'appareil"
+msgstr "IP address of the device"
+
+msgid "Intervalle entre deux sondes, de 0,5 à 10 s (1s, 500ms, 2,5s)"
+msgstr "Time between two probes, from 0.5 to 10 s (1s, 500ms, 2.5s)"
+
+msgid "Durée du diagnostic (30s, 10m, 1h) ; sans elle, jusqu'à Ctrl+C"
+msgstr "Length of the diagnostics (30s, 10m, 1h); without it, until Ctrl+C"
+
+msgid "Enregistre toutes les sondes dans ce fichier CSV à la fin"
+msgstr "Saves all probes to this CSV file at the end"
+
+msgid "Une ligne JSON par sonde, puis le bilan en JSON"
+msgstr "One JSON line per probe, then the summary as JSON"
+
+msgid "Ports TCP essayés si l'appareil ignore le ping (par défaut ceux du scan)"
+msgstr "TCP ports tried if the device ignores ping (default: those of the scan)"
+
+msgid "Adresse IP d'un seul appareil (jamais une plage)"
+msgstr "IP address of a single device (never a range)"
+
+msgid "Ports à essayer : 1-1024, ou une liste comme « 3389, 8080-8090 »"
+msgstr "Ports to try: 1-1024, or a list such as \"3389, 8080-8090\""
+
+msgid "Résultat en JSON"
+msgstr "Result as JSON"
+
+msgid "Accepte une adresse hors du réseau local (seulement sur un réseau sous votre responsabilité). 0.0.0.0, la diffusion et la multidiffusion restent refusées"
+msgstr "Accepts an address outside the local network (only on a network you are responsible for). 0.0.0.0, broadcast and multicast addresses are still refused"
+
+msgid "Adresse IP de l'imprimante"
+msgstr "IP address of the printer"
+
+msgid "Communauté SNMP (lecture seule)"
+msgstr "SNMP community (read-only)"
+
+msgid "Adresses IP des serveurs"
+msgstr "IP addresses of the servers"
+
+msgid "Adresse IP du serveur"
+msgstr "IP address of the server"
+
+msgid "Nom du partage"
+msgstr "Share name"
+
+msgid "Attend un test (2 minutes au plus, un seul test) et affiche le code à donner"
+msgstr "Waits for a test (2 minutes at most, a single test) and shows the code to enter on the other PC"
+
+msgid "Mesure le débit vers un PC qui attend, avec son code"
+msgstr "Measures the speed with a PC that is waiting, using its code"
+
+msgid "Adresse IP du PC qui attend"
+msgstr "IP address of the waiting PC"
+
+msgid "Code à 6 chiffres affiché par ce PC"
+msgstr "6-digit code shown by that PC"
+
+msgid "Erreur : impossible de démarrer tokio : {}"
+msgstr "Error: could not start tokio: {}"
+
+msgid "{} adresses à scanner, cela peut être très long. Ajoutez --yes pour confirmer."
+msgstr "{} addresses to scan, this can take a very long time. Add --yes to confirm."
+
+msgid "--free : {} adresses, la liste des adresses libres s'arrête à {}."
+msgstr "--free: {} addresses, the list of available IP addresses stops at {}."
+
+msgid "Ping ICMP indisponible : sondes TCP uniquement."
+msgstr "ICMP ping unavailable: TCP probes only."
+
+msgid "arrêt anormal du scan"
+msgstr "the scan stopped unexpectedly"
+
+msgid "Scan interrompu : pas de liste des adresses libres."
+msgstr "Scan interrupted: no list of available IP addresses."
+
+msgid "Alerte : {}"
+msgstr "Alert: {}"
+
+msgid "{} adresse libre : {}"
+msgstr "{} available IP address: {}"
+
+msgid "{} adresses libres : {}"
+msgstr "{} available IP addresses: {}"
+
+msgid "Scan interrompu : pas de rapport."
+msgstr "Scan interrupted: no report."
+
+msgid "écriture du rapport {}"
+msgstr "writing the report {}"
+
+msgid "Rapport enregistré : {} (comparé au scan du {})"
+msgstr "Report saved: {} (compared with the scan of {})"
+
+msgid "extension « .{} » non reconnue : le rapport s'écrit en .pdf, .html ou .csv"
+msgstr "unrecognized extension \".{}\": the report is written as .pdf, .html or .csv"
+
+msgid "Réseau détecté : {}"
+msgstr "Network detected: {}"
+
+msgid "{} hôte affiché"
+msgstr "{} host shown"
+
+msgid "{} hôtes affichés"
+msgstr "{} hosts shown"
+
+msgid "{} adresse"
+msgstr "{} address"
+
+msgid "{} adresses"
+msgstr "{} addresses"
+
+msgid "{} adresse sondée"
+msgstr "{} address probed"
+
+msgid "{} adresses sondées"
+msgstr "{} addresses probed"
+
+msgid "STATUT"
+msgstr "STATUS"
+
+msgid "NOM"
+msgstr "NAME"
+
+msgid "TEMPS"
+msgstr "TIME"
+
+msgid "DÉTECTION"
+msgstr "DETECTION"
+
+msgid "SYSTÈME"
+msgstr "SYSTEM"
+
+msgid "FABRICANT"
+msgstr "VENDOR"
+
+msgid "{} en ligne, {} en {} s"
+msgstr "{} online, {} in {} s"
+
+msgid "Réseau"
+msgstr "Network"
+
+msgid "IP publique"
+msgstr "Public IP"
+
+msgid "non disponible ({})"
+msgstr "unavailable ({})"
+
+msgid "actif"
+msgstr "up"
+
+msgid "passerelle"
+msgstr "gateway"
+
+msgid "arrêt anormal de l'affichage"
+msgstr "the display stopped unexpectedly"
+
+msgid " (allongé à deux passages)"
+msgstr " (extended to two scans)"
+
+msgid "Surveillance en mode {} : un passage toutes les {}, déconnexion après {} d'absence{}. Ctrl+C pour arrêter."
+msgstr "Monitoring in {} mode: one scan every {}, offline after {} of silence{}. Ctrl+C to stop."
+
+msgid "Appareils instables : {} micro-coupures en {} (silence complet, ni ping ni ARP, de moins de 2 min) ; sonde de suivi toutes les {}."
+msgstr "Unstable devices: {} short outages in {} (no reply to ping or ARP, for less than 2 min); follow-up probe every {}."
+
+msgid "Détection des appareils instables coupée."
+msgstr "Unstable device detection is off."
+
+msgid "arrêt anormal de la surveillance"
+msgstr "monitoring stopped unexpectedly"
+
+msgid "présent : {}"
+msgstr "present: {}"
+
+msgid "sonde de suivi : {}"
+msgstr "follow-up probe: {}"
+
+msgid "chemin de netscout-cli introuvable"
+msgstr "could not find the path of netscout-cli"
+
+msgid "programme de surveillance introuvable à côté de netscout-cli"
+msgstr "monitoring program not found next to netscout-cli"
+
+msgid "Surveillance en tâche de fond activée : elle démarre maintenant et à chaque ouverture de session ({})."
+msgstr "Background monitoring enabled: it starts now and at each login ({})."
+
+msgid "Surveillance en tâche de fond désactivée et retirée."
+msgstr "Background monitoring disabled and removed."
+
+msgid "activée"
+msgstr "enabled"
+
+msgid "oui"
+msgstr "yes"
+
+msgid "non"
+msgstr "no"
+
+msgid "Tâche de fond : {}\nSurveillance en cours : {}"
+msgstr "Background task: {}\nMonitoring running: {}"
+
+msgid "Journal vide : aucune surveillance n'a encore tourné."
+msgstr "Empty log: no monitoring session has run yet."
+
+msgid "Ctrl+C pour arrêter avant la fin."
+msgstr "Ctrl+C to stop before the end."
+
+msgid "Ctrl+C pour arrêter."
+msgstr "Ctrl+C to stop."
+
+msgid "Diagnostic de {} : une sonde toutes les {} (ICMP, repli TCP si l'appareil ignore le ping). {}"
+msgstr "Diagnostics of {}: one probe every {} (ICMP, TCP fallback if the device ignores ping). {}"
+
+msgid "l'appareil répond au ping : sondes en {}"
+msgstr "the device replies to ping: probing with {}"
+
+msgid "l'appareil ignore le ping : sondes en {}"
+msgstr "the device ignores ping: probing with {}"
+
+msgid "arrêt anormal du diagnostic"
+msgstr "the diagnostics stopped unexpectedly"
+
+msgid "CSV des sondes"
+msgstr "probe CSV"
+
+msgid "impossible d'écrire {}"
+msgstr "could not write {}"
+
+msgid "{} sonde enregistrée dans {}"
+msgstr "{} probe saved to {}"
+
+msgid "{} sondes enregistrées dans {}"
+msgstr "{} probes saved to {}"
+
+msgid "coupure : plus de réponse"
+msgstr "outage: no reply"
+
+msgid "de retour après {1} ({0} sonde perdue)"
+msgstr "back after {1} ({0} probe lost)"
+
+msgid "de retour après {1} ({0} sondes perdues)"
+msgstr "back after {1} ({0} probes lost)"
+
+msgid "dernière : {}"
+msgstr "last: {}"
+
+msgid "Bilan : {}"
+msgstr "Summary: {}"
+
+msgid " (en cours)"
+msgstr " (ongoing)"
+
+msgid "coupure à {1} : {2}{3}, {0} sonde perdue"
+msgstr "outage at {1}: {2}{3}, {0} probe lost"
+
+msgid "coupure à {1} : {2}{3}, {0} sondes perdues"
+msgstr "outage at {1}: {2}{3}, {0} probes lost"
+
+msgid "Scan de {} port sur {} (connexions TCP, {} à la fois). Ctrl+C pour arrêter."
+msgstr "Scanning {} port on {} (TCP connections, {} at a time). Ctrl+C to stop."
+
+msgid "Scan de {} ports sur {} (connexions TCP, {} à la fois). Ctrl+C pour arrêter."
+msgstr "Scanning {} ports on {} (TCP connections, {} at a time). Ctrl+C to stop."
+
+msgid "ouvert"
+msgstr "open"
+
+msgid "Encre et compteur de {} : {}"
+msgstr "Ink and page count of {}: {}"
+
+msgid "{} : aucun partage disque visible"
+msgstr "{}: no visible disk share"
+
+msgid "Test de débit vers {} : {} s dans chaque sens…"
+msgstr "Speed test with {}: {} s in each direction…"
+
+msgid "En attente sur {0}, port TCP {1}. Code : {2}\nSur l'autre PC : netscout-cli debit envoyer {0} --code {2}, ou Outils › Test de débit. Arrêt après un test, après 2 minutes ou après {3} codes faux ; Ctrl+C pour arrêter."
+msgstr "Listening on {0}, TCP port {1}. Code: {2}\nOn the other PC: netscout-cli debit send {0} --code {2}, or Tools › Speed test. Stops after one test, after 2 minutes or after {3} wrong codes; Ctrl+C to stop."
+
+msgid "Code faux venant de {1} ({0} essai restant)."
+msgstr "Wrong code from {1} ({0} attempt left)."
+
+msgid "Code faux venant de {1} ({0} essais restants)."
+msgstr "Wrong code from {1} ({0} attempts left)."
+
+msgid "Test de débit : {}"
+msgstr "Speed test: {}"

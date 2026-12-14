@@ -9,7 +9,7 @@ fn ports_refuses_what_is_not_a_local_device() {
     let home = std::env::temp_dir().join(format!("netscout-ports-target-{}", std::process::id()));
     let ports = |ip: &str| {
         let output = Command::new(env!("CARGO_BIN_EXE_netscout-cli"))
-            .args(["ports", ip, "--ports", "1"])
+            .args(["ports", ip, "--ports", "1", "--lang", "fr"])
             .env("HOME", &home)
             .env("XDG_CONFIG_HOME", home.join("config"))
             .env("XDG_DATA_HOME", home.join("data"))

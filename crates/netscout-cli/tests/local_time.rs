@@ -12,7 +12,7 @@ fn watch_prints_local_time() {
     std::fs::create_dir_all(&home).unwrap();
     // Fuseau fixe UTC+14, sans heure d'été : jamais confondu avec UTC.
     let mut child = Command::new(env!("CARGO_BIN_EXE_netscout-cli"))
-        .args(["watch", "127.0.0.1/32"])
+        .args(["watch", "127.0.0.1/32", "--lang", "fr"])
         .env("TZ", "UTC-14")
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", home.join("config"))

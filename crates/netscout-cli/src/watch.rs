@@ -8,6 +8,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use clap::{Args, ValueEnum};
 use netscout_core::history;
+use netscout_core::i18n::{tr, trf};
 use netscout_core::settings::Settings;
 use netscout_core::store::Paths;
 use netscout_core::watch::background::{self, Background};
@@ -22,74 +23,88 @@ use tokio_util::sync::CancellationToken;
 
 #[derive(Args, Debug, Default, PartialEq)]
 pub struct WatchArgs {
-    /// Plages à surveiller (par défaut : le réseau de l'interface active)
+    #[arg(help = tr("Plages à surveiller (par défaut : le réseau de l'interface active)"))]
     ranges: Vec<String>,
 
-    /// rapide (toutes les 10 s), normal (toutes les minutes), discret (toutes les 5 min)
-    /// ou personnalise (intervalle enregistré, ou --interval)
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "rapide (toutes les 10 s), normal (toutes les minutes), discret (toutes les 5 min) ou \
+         personnalise (intervalle enregistré, ou --interval)"
+    ))]
     mode: Option<WatchMode>,
 
-    /// Intervalle entre deux passages, de 5 s à 1 h (30s, 2m…) : mode personnalisé
-    #[arg(long, value_parser = parse_duration, conflicts_with = "mode")]
+    #[arg(long, value_parser = parse_duration, conflicts_with = "mode", help = tr(
+        "Intervalle entre deux passages, de 5 s à 1 h (30s, 2m…) : mode personnalisé"
+    ))]
     interval: Option<Duration>,
 
-    /// Absence avant de déclarer un appareil hors ligne, en secondes ou avec une unité, de 10 s à
-    /// 24 h (10 par défaut), jamais moins de deux sondes de suivi. Un téléphone en veille peut se
-    /// taire quelques minutes : un délai plus long (5m) ne garde que les vrais départs.
-    #[arg(long, value_parser = parse_duration)]
+    #[arg(long, value_parser = parse_duration, help = tr(
+        "Absence avant de déclarer un appareil hors ligne, en secondes ou avec une unité, de \
+         10 s à 24 h (10 par défaut), jamais moins de deux sondes de suivi. Un téléphone en \
+         veille peut se taire quelques minutes : un délai plus long (5m) ne garde que les vrais \
+         départs"
+    ))]
     grace: Option<Duration>,
 
-    /// Ne notifie que les appareils jamais vus (ni surveillés, ni en favori, ni dans l'historique)
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "Ne notifie que les appareils jamais vus (ni surveillés, ni en favori, ni dans \
+         l'historique)"
+    ))]
     unknown_only: bool,
 
-    /// Joue un son avec chaque notification
-    #[arg(long)]
+    #[arg(long, help = tr("Joue un son avec chaque notification"))]
     sound: bool,
 
-    /// Pas de notification du bureau ; le journal est toujours tenu
-    #[arg(long)]
+    #[arg(long, help = tr("Pas de notification du bureau ; le journal est toujours tenu"))]
     no_notify: bool,
 
-    /// N'utilise pas le balayage ARP, même si netscout-arp-helper a le privilège nécessaire
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "N'utilise pas le balayage ARP, même si netscout-arp-helper a le privilège nécessaire"
+    ))]
     no_arp: bool,
 
-    /// Coupe la détection des appareils instables (micro-coupures) et sa sonde de suivi
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "Coupe la détection des appareils instables (micro-coupures) et sa sonde de suivi"
+    ))]
     no_instability: bool,
 
-    /// Sonde de suivi des appareils présents, de 5 à 60 s (5s par défaut) : un ping, puis
-    /// l'ARP s'il reste sans réponse
-    #[arg(long, value_parser = parse_duration)]
+    #[arg(long, value_parser = parse_duration, help = tr(
+        "Sonde de suivi des appareils présents, de 5 à 60 s (5s par défaut) : un ping, puis \
+         l'ARP s'il reste sans réponse"
+    ))]
     followup: Option<Duration>,
 
-    /// Micro-coupures qui rendent un appareil instable, de 2 à 20 (3 par défaut). Une
-    /// micro-coupure : plus de réponse, ni au ping ni à l'ARP, puis un retour en moins de 2 min
-    #[arg(long)]
+    #[arg(long, help = tr(
+        "Micro-coupures qui rendent un appareil instable, de 2 à 20 (3 par défaut). Une \
+         micro-coupure : plus de réponse, ni au ping ni à l'ARP, puis un retour en moins de 2 min"
+    ))]
     unstable: Option<u32>,
 
-    /// Fenêtre dans laquelle elles sont comptées, de 5 min à 1 h (10m par défaut) ; l'alerte
-    /// n'est relancée qu'après autant de temps sans coupure
-    #[arg(long, value_parser = parse_duration)]
+    #[arg(long, value_parser = parse_duration, help = tr(
+        "Fenêtre dans laquelle elles sont comptées, de 5 min à 1 h (10m par défaut) ; l'alerte \
+         n'est relancée qu'après autant de temps sans coupure"
+    ))]
     unstable_window: Option<Duration>,
 
-    /// Événements en JSON, un par ligne
-    #[arg(long)]
+    #[arg(long, help = tr("Événements en JSON, un par ligne"))]
     json: bool,
 
-    /// Affiche le journal des arrivées et départs, puis quitte
-    #[arg(long)]
+    #[arg(long, help = tr("Affiche le journal des arrivées et départs, puis quitte"))]
     journal: bool,
 
-    /// Envoie une notification d'essai, puis quitte
-    #[arg(long, conflicts_with = "journal")]
+    #[arg(long, conflicts_with = "journal", help = tr(
+        "Envoie une notification d'essai, puis quitte"
+    ))]
     test_notification: bool,
 
-    /// Surveillance fenêtre fermée : on (maintenant et à chaque ouverture de session),
-    /// off (l'arrête et la retire) ou status
-    #[arg(long, value_enum, conflicts_with_all = ["journal", "test_notification"])]
+    #[arg(
+        long,
+        value_enum,
+        conflicts_with_all = ["journal", "test_notification"],
+        help = tr(
+            "Surveillance fenêtre fermée : on (maintenant et à chaque ouverture de session), \
+             off (l'arrête et la retire) ou status"
+        )
+    )]
     background: Option<BackgroundAction>,
 
     /// Surveillance de la tâche de fond : réglages enregistrés, attend son tour si NetScout
@@ -97,13 +112,16 @@ pub struct WatchArgs {
     #[arg(long, hide = true)]
     service: bool,
 
-    /// Écrit le rapport de réseau (.pdf, .html ou .csv) de la surveillance en cours ou de la
-    /// dernière (son journal), avec un scan du réseau surveillé, puis quitte sans surveiller
     #[arg(
         long,
-        value_name = "FICHIER",
+        value_name = tr("FICHIER"),
         value_parser = crate::report_file,
-        conflicts_with_all = ["journal", "test_notification", "background"]
+        conflicts_with_all = ["journal", "test_notification", "background"],
+        help = tr(
+            "Écrit le rapport de réseau (.pdf, .html ou .csv) de la surveillance en cours ou de \
+             la dernière (son journal), avec un scan du réseau surveillé, puis quitte sans \
+             surveiller"
+        )
     )]
     report: Option<PathBuf>,
 }
@@ -159,7 +177,7 @@ impl WatchArgs {
 }
 
 pub async fn run(args: WatchArgs) -> Result<ExitCode> {
-    let paths = Paths::detect().context("dossier des données de NetScout introuvable")?;
+    let paths = Paths::detect().context(tr("dossier des données de NetScout introuvable"))?;
     if args.journal {
         print_journal(&paths, args.json)?;
         return Ok(ExitCode::SUCCESS);
@@ -172,7 +190,9 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
         let (updates_tx, updates) = mpsc::channel(64);
         let printer = tokio::spawn(print_updates(updates, args.json, None));
         run_service(paths, updates_tx, ctrl_c_token()).await?;
-        printer.await.context("arrêt anormal de l'affichage")??;
+        printer
+            .await
+            .context(tr("arrêt anormal de l'affichage"))??;
         return Ok(ExitCode::SUCCESS);
     }
     let mut settings = Settings::load(&paths.settings_file())?;
@@ -184,36 +204,47 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
     if args.test_notification {
         DesktopNotifier::new().notify(&Notice {
             title: "NetScout".into(),
-            body: "Les notifications de la surveillance fonctionnent.".into(),
+            body: tr("Les notifications de la surveillance fonctionnent.").into(),
             sound: settings.watch.sound,
         })?;
-        println!("Notification envoyée.");
+        println!("{}", tr("Notification envoyée."));
         return Ok(ExitCode::SUCCESS);
     }
 
     let watch_settings = &settings.watch;
+    let raised = if watch_settings.grace_raised() {
+        tr(" (allongé à deux passages)")
+    } else {
+        ""
+    };
     eprintln!(
-        "Surveillance en mode {} : un passage toutes les {}, déconnexion après {} d'absence{}. \
-         Ctrl+C pour arrêter.",
-        watch_settings.mode.name(),
-        format_duration(watch_settings.interval()),
-        format_duration(watch_settings.grace()),
-        if watch_settings.grace_raised() {
-            " (allongé à deux passages)"
-        } else {
-            ""
-        },
+        "{}",
+        trf(
+            "Surveillance en mode {} : un passage toutes les {}, déconnexion après {} \
+             d'absence{}. Ctrl+C pour arrêter.",
+            &[
+                &watch_settings.mode.local_name(),
+                &format_duration(watch_settings.interval()),
+                &format_duration(watch_settings.grace()),
+                &raised,
+            ]
+        )
     );
     let followup = watch_settings.followup();
     match followup {
         Some(every) => eprintln!(
-            "Appareils instables : {} micro-coupures en {} (silence complet, ni ping ni ARP, de \
-             moins de 2 min) ; sonde de suivi toutes les {}.",
-            watch_settings.unstable_outages(),
-            format_duration(watch_settings.unstable_window()),
-            format_duration(every)
+            "{}",
+            trf(
+                "Appareils instables : {} micro-coupures en {} (silence complet, ni ping ni ARP, \
+                 de moins de 2 min) ; sonde de suivi toutes les {}.",
+                &[
+                    &watch_settings.unstable_outages(),
+                    &format_duration(watch_settings.unstable_window()),
+                    &format_duration(every),
+                ]
+            )
         ),
-        None => eprintln!("Détection des appareils instables coupée."),
+        None => eprintln!("{}", tr("Détection des appareils instables coupée.")),
     }
     let (updates_tx, updates) = mpsc::channel(64);
     let watch = tokio::spawn(run_system(
@@ -227,7 +258,9 @@ pub async fn run(args: WatchArgs) -> Result<ExitCode> {
         ctrl_c_token(),
     ));
     print_updates(updates, args.json, followup).await?;
-    watch.await.context("arrêt anormal de la surveillance")??;
+    watch
+        .await
+        .context(tr("arrêt anormal de la surveillance"))??;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -272,7 +305,7 @@ async fn print_updates(
             WatchUpdate::Entry(entry) => print_entry(&entry, json)?,
             WatchUpdate::Present(devices) if !json && !inventory_shown => {
                 for device in &devices {
-                    println!("    présent : {}", device.label());
+                    println!("    {}", trf("présent : {}", &[&device.label()]));
                 }
                 inventory_shown = true;
             }
@@ -280,8 +313,11 @@ async fn print_updates(
             WatchUpdate::Followup(load) if !json && !traffic_shown => {
                 if let Some(every) = followup {
                     println!(
-                        "    sonde de suivi : {}",
-                        watch::describe_followup_traffic(load, every)
+                        "    {}",
+                        trf(
+                            "sonde de suivi : {}",
+                            &[&watch::describe_followup_traffic(load, every)]
+                        )
                     );
                 }
                 traffic_shown = true;
@@ -310,32 +346,45 @@ fn manage_background(action: BackgroundAction, paths: &Paths) -> Result<()> {
     let tasks = Background::new()?;
     match action {
         BackgroundAction::On => {
-            let exe = std::env::current_exe().context("chemin de netscout-cli introuvable")?;
-            let program = background::program_beside(&exe)
-                .context("programme de surveillance introuvable à côté de netscout-cli")?;
+            let exe = std::env::current_exe().context(tr("chemin de netscout-cli introuvable"))?;
+            let program = background::program_beside(&exe).context(tr(
+                "programme de surveillance introuvable à côté de netscout-cli",
+            ))?;
             tasks.enable(&program)?;
             println!(
-                "Surveillance en tâche de fond activée : elle démarre maintenant et à chaque \
-                 ouverture de session ({}).",
-                program.display()
+                "{}",
+                trf(
+                    "Surveillance en tâche de fond activée : elle démarre maintenant et à chaque \
+                     ouverture de session ({}).",
+                    &[&program.display()]
+                )
             );
         }
         BackgroundAction::Off => {
             tasks.disable()?;
-            println!("Surveillance en tâche de fond désactivée et retirée.");
+            println!(
+                "{}",
+                tr("Surveillance en tâche de fond désactivée et retirée.")
+            );
         }
         BackgroundAction::Status => {
             let state = if tasks.is_enabled() {
-                "activée"
+                tr("activée")
             } else {
-                "désactivée"
+                tr("désactivée")
             };
             let running = if watch::is_running(paths) {
-                "oui"
+                tr("oui")
             } else {
-                "non"
+                tr("non")
             };
-            println!("Tâche de fond : {state}\nSurveillance en cours : {running}");
+            println!(
+                "{}",
+                trf(
+                    "Tâche de fond : {}\nSurveillance en cours : {}",
+                    &[&state, &running]
+                )
+            );
         }
     }
     Ok(())
@@ -381,7 +430,10 @@ fn entry_line(entry: &JournalEntry, color: bool) -> String {
 fn print_journal(paths: &Paths, json: bool) -> Result<()> {
     let entries = watch::read_journal(&watch::journal_file(paths))?;
     if entries.is_empty() && !json {
-        eprintln!("Journal vide : aucune surveillance n'a encore tourné.");
+        eprintln!(
+            "{}",
+            tr("Journal vide : aucune surveillance n'a encore tourné.")
+        );
     }
     for entry in &entries {
         print_entry(entry, json)?;
