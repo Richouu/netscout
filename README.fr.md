@@ -4,7 +4,7 @@
 
 Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP Scanner. Il trouve les appareils d'un réseau local avec leur nom, leur adresse MAC, leur fabricant, leur système et leurs services ouverts, sans droits administrateur.
 
-Version actuelle : **0.7.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.md`](CHANGELOG.md), également affiché dans Aide › Nouveautés.
+Version actuelle : **0.7.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.fr.md`](CHANGELOG.fr.md), également affiché dans Aide › Nouveautés.
 
 ## Fonctions
 
@@ -22,6 +22,8 @@ Version actuelle : **0.7.1**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la pol
 - Carnet des réseaux des clients, reconnus par la MAC de leur passerelle, et rapport de réseau (PDF, HTML ou CSV) au nom du client : résumé, fiche du réseau et second serveur DHCP, nouveautés depuis la dernière visite, bilan de la surveillance (chronologie, appareils instables, hors-ligne), conflits et adresses libres (police standard du PDF : les idéogrammes et les emoji y deviennent « ? »).
 - Partages du réseau : inventaire des partages disque des serveurs et NAS, « Analyser avec ScanDisk » (`\\serveur\partage` sous Windows ; sous Linux, le montage existant, sinon `gio mount`).
 - Test de débit entre deux PC du réseau local, dans les deux sens, à la demande et protégé par un code à 6 chiffres.
+
+NetScout est en français et en anglais : la fenêtre, la ligne de commande et les rapports de réseau. L'installateur demande la langue, et Réglages › Langue la change à tout moment (Système, Français ou English), tout de suite. Avec « Système », NetScout est en français sur un système en français, en anglais sinon.
 
 ## Installation
 
@@ -49,7 +51,7 @@ Testé sous Fedora 44. Le helper ARP va dans `/usr/libexec/netscout/`, avec sa c
 
 ### Windows 10 et 11 (64 bits)
 
-- **Installateur** `netscout-0.7.1-windows-x64-setup.exe` : il propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». En ligne de commande, `/PORTABLE` choisit la version portable et `/DIR="dossier"` le dossier ; `/SILENT` installe sans l'assistant, par exemple `/SILENT /PORTABLE /DIR="C:\NetScout"`. Installé sur cet ordinateur avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation. Sinon (version portable, ou sans droits administrateur), Windows peut demander l'autorisation à la première attente d'un test de débit.
+- **Installateur** `netscout-0.7.1-windows-x64-setup.exe` : il demande d'abord la langue (anglais ou français), puis propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». NetScout s'ouvre dans la langue choisie ici. En ligne de commande, `/PORTABLE` choisit la version portable, `/DIR="dossier"` le dossier et `/LANG=french` ou `/LANG=english` la langue ; `/SILENT` installe sans l'assistant, par exemple `/SILENT /PORTABLE /LANG=french /DIR="C:\NetScout"`. Installé sur cet ordinateur avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation. Sinon (version portable, ou sans droits administrateur), Windows peut demander l'autorisation à la première attente d'un test de débit.
 - **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
 - NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Ne continuer que si le fichier vient de la page des versions de ce dépôt et que son SHA-256 correspond à `SHA256SUMS` (voir plus bas ; pour le .zip, vérifier l'archive avant de la décompresser) : cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
 
@@ -71,6 +73,8 @@ Téléchargez aussi `SHA256SUMS`, dans le même dossier que le paquet.
 | Table des fabricants complémentaire | `oui.csv` dans le dossier de données | — |
 
 **Mode portable** : un fichier `portable.txt` à côté de l'exécutable suffit ; réglages, favoris et historique vont alors dans le sous-dossier `donnees/` à côté de lui. L'archive `.zip` et l'option « Version portable » de l'installateur posent ce fichier. Aide › À propos indique l'emplacement utilisé.
+
+**Langue** : `language` dans `settings.toml` (`"system"`, `"fr"` ou `"en"`), réglé par Réglages › Langue. Tant qu'il n'est pas réglé, NetScout prend la langue choisie dans l'installateur (`language.txt` à côté de `netscout.exe`), sinon celle du système. `netscout-cli` suit le même choix, et `--lang fr` ou `--lang en` le remplace pour une commande.
 
 **Mode ARP (Linux)** : le balayage ARP est plus fiable que le ping mais demande `CAP_NET_RAW`. Les paquets Arch et Fedora accordent la capacité eux-mêmes. Sur une compilation locale, lancer à la main :
 
@@ -118,9 +122,10 @@ netscout-cli printer 192.168.1.30 --community public
 netscout-cli shares 192.0.2.10 192.0.2.11 --json
 netscout-cli scandisk 192.0.2.10 Documents  # ouvre le partage dans ScanDisk
 netscout-cli debit recevoir                  # sur l'autre PC : debit envoyer <ip> --code <code>
+netscout-cli --interfaces --lang en          # une commande en anglais
 ```
 
-Options : `--json`, `--timeout-ms` (1000 par défaut), `--concurrency` (512), `--ports`, `--services`, `--no-services`, `--no-names`, `--no-arp`, `--no-icmp`, `--no-os`, `--all` (hôtes hors ligne compris), `--yes` (au-delà de 65 536 adresses), `--interfaces`, `--network` (avec `--public-ip`), `--dhcp`, `--free`, `--no-titles`, `--pdf FICHIER`. Détail : `netscout-cli --help`. Options de `watch` : `--mode rapide|normal|discret|personnalise`, `--interval`, `--grace`, `--unknown-only`, `--sound`, `--no-notify`, `--no-arp`, `--json`, `--journal`, `--test-notification`, `--background on|off|status`, `--no-instability`, `--followup`, `--unstable`, `--unstable-window` ; détail : `netscout-cli watch --help`. Options de `monitor` : `--interval` (1s par défaut, de 0,5 à 10 s), `--duration`, `--csv`, `--json`, `--ports` ; à la fin, un bilan avec la disponibilité, la latence et la liste des coupures.
+Options : `--json`, `--timeout-ms` (1000 par défaut), `--concurrency` (512), `--ports`, `--services`, `--no-services`, `--no-names`, `--no-arp`, `--no-icmp`, `--no-os`, `--all` (hôtes hors ligne compris), `--yes` (au-delà de 65 536 adresses), `--interfaces`, `--network` (avec `--public-ip`), `--dhcp`, `--free`, `--no-titles`, `--pdf FICHIER`, et pour toutes les commandes `--lang fr|en`. Détail : `netscout-cli --help`. Options de `watch` : `--mode rapide|normal|discret|personnalise` (ou les noms anglais `fast`, `low-traffic` et `custom`), `--interval`, `--grace`, `--unknown-only`, `--sound`, `--no-notify`, `--no-arp`, `--json`, `--journal`, `--test-notification`, `--background on|off|status`, `--no-instability`, `--followup`, `--unstable`, `--unstable-window` ; détail : `netscout-cli watch --help`. Options de `monitor` : `--interval` (1s par défaut, de 0,5 à 10 s), `--duration`, `--csv`, `--json`, `--ports` ; à la fin, un bilan avec la disponibilité, la latence et la liste des coupures.
 
 ## Raccourcis
 
@@ -167,6 +172,8 @@ cargo test --workspace
 
 Pour explorer sans toucher à ses propres données, lancer l'application avec `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pointant vers des dossiers jetables.
 
+Les textes sont écrits en français dans le code, puis traduits dans `crates/netscout-core/i18n/en.po` (cœur et ligne de commande) et `crates/netscout-gui/i18n/en/LC_MESSAGES/netscout-gui.po` (fenêtre). Les tests échouent si un texte n'a pas de traduction anglaise ou si un texte français échappe à la traduction.
+
 ### Construire les livrables
 
 - **Sources** : `sh packaging/source-tarball.sh` écrit `dist/netscout-<version>.tar.gz` ; avec `--vendor`, il ajoute `dist/netscout-<version>-vendor.tar.gz` pour construire hors ligne sous Fedora.
@@ -174,4 +181,4 @@ Pour explorer sans toucher à ses propres données, lancer l'application avec `X
 - **Fedora** : `rpmbuild -ba packaging/fedora/netscout.spec` dans un conteneur `registry.fedoraproject.org/fedora:44` avec `rpm-build`, `cargo`, `rust`, `gcc`, `pkgconfig(fontconfig)`, `desktop-file-utils` et `libappstream-glib`.
 - **Windows** : `sh packaging/windows/build-windows.sh` produit `dist/netscout-<version>-windows-x64.zip` ; `--installer` ajoute le `-setup.exe` par Inno Setup sous Wine (`ISCC` et `WINEPREFIX` désignent l'installation à utiliser). Prérequis : cible `x86_64-pc-windows-gnu`, `mingw-w64-gcc`, `python3`.
 
-Une nouvelle version se déclare dans `Cargo.toml`, `CHANGELOG.md`, `packaging/arch/PKGBUILD`, `packaging/fedora/netscout.spec` (et son `%changelog`), le `metainfo.xml` et `packaging/windows/`.
+Une nouvelle version se déclare dans `Cargo.toml`, `CHANGELOG.md` et `CHANGELOG.fr.md`, `packaging/arch/PKGBUILD`, `packaging/fedora/netscout.spec` (et son `%changelog`), le `metainfo.xml` et `packaging/windows/`.
