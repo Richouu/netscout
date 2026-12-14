@@ -1,6 +1,8 @@
 //! Catalogue anglais complet : chaque texte passé à tr(), trf() ou tr_in() dans le cœur, la
 //! fenêtre et le CLI y a une traduction, avec les mêmes marqueurs de valeurs, et le catalogue
-//! ne garde aucune entrée inutilisée.
+//! ne garde aucune entrée inutilisée. Le catalogue est embarqué ; les contrôles qui lisent les
+//! sources s'affichent en SKIP là où elles sont absentes (machine de test Windows, qui ne
+//! reçoit que les exécutables).
 
 #![allow(clippy::unwrap_used)]
 
@@ -9,8 +11,18 @@ use std::path::{Path, PathBuf};
 
 use netscout_core::i18n::{EN_PO, placeholders, po};
 
-fn sources() -> Vec<PathBuf> {
+/// Sources Rust du cœur, de la fenêtre et du CLI ; `None` hors du dépôt.
+fn sources() -> Option<Vec<PathBuf>> {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    if !["netscout-core", "netscout-gui", "netscout-cli"]
+        .iter()
+        .all(|name| crates.join(name).join("src").is_dir())
+    {
+        eprintln!(
+            "SKIP   sources absentes (exécutable copié hors du dépôt) : contrôle fait sur l'hôte"
+        );
+        return None;
+    }
     let mut files = Vec::new();
     for name in ["netscout-core", "netscout-gui", "netscout-cli"] {
         let mut pending = vec![crates.join(name).join("src")];
@@ -28,7 +40,7 @@ fn sources() -> Vec<PathBuf> {
         }
     }
     files.sort();
-    files
+    Some(files)
 }
 
 /// Chaîne Rust ordinaire qui commence `text`, échappements résolus, et sa longueur.
@@ -73,12 +85,12 @@ fn literal(text: &str) -> Option<(String, usize)> {
     None
 }
 
-/// Textes passés à tr(), trf(), tr_in() et plural() ; les appels dont le texte n'est pas une chaîne
-/// littérale sont signalés dans `problems`.
-fn used(problems: &mut Vec<String>) -> BTreeSet<String> {
+/// Textes passés à tr(), trf(), tr_in() et plural() dans `sources` ; les appels dont le texte
+/// n'est pas une chaîne littérale sont signalés dans `problems`.
+fn used(sources: &[PathBuf], problems: &mut Vec<String>) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
-    for path in sources() {
-        let text = std::fs::read_to_string(&path).unwrap();
+    for path in sources {
+        let text = std::fs::read_to_string(path).unwrap();
         let name = path.display().to_string();
         for (at, _) in text.match_indices("tr") {
             let before = text[..at].chars().next_back();
@@ -113,14 +125,14 @@ fn used(problems: &mut Vec<String>) -> BTreeSet<String> {
             }
         }
     }
-    plural_calls(&mut found, problems);
+    plural_calls(sources, &mut found, problems);
     found
 }
 
 /// Textes des appels plural(n, "un", "plusieurs") et pluralf(n, "un", "plusieurs", valeurs).
-fn plural_calls(found: &mut BTreeSet<String>, problems: &mut Vec<String>) {
-    for path in sources() {
-        let text = std::fs::read_to_string(&path).unwrap();
+fn plural_calls(sources: &[PathBuf], found: &mut BTreeSet<String>, problems: &mut Vec<String>) {
+    for path in sources {
+        let text = std::fs::read_to_string(path).unwrap();
         for (at, _) in text.match_indices("plural") {
             let before = text[..at].chars().next_back();
             if before.is_some_and(|c| c.is_alphanumeric() || c == '_')
@@ -284,8 +296,11 @@ const FIXED: [(&str, &str); 9] = [
 /// chaque chaîne accentuée hors des tests passe par tr() et ses variantes, sauf les textes fixes.
 #[test]
 fn no_french_text_escapes_translation() {
+    let Some(sources) = sources() else {
+        return;
+    };
     let mut problems = Vec::new();
-    for path in sources() {
+    for path in sources {
         let name = path.display().to_string().replace('\\', "/");
         if name.ends_with("test_support.rs") {
             continue;
@@ -312,7 +327,6 @@ fn no_french_text_escapes_translation() {
 #[test]
 fn every_text_has_an_english_translation() {
     let mut problems = Vec::new();
-    let used = used(&mut problems);
     let entries = po::parse(EN_PO).unwrap();
     let mut known = BTreeSet::new();
     for entry in entries.iter().filter(|entry| !entry.msgid.is_empty()) {
@@ -328,11 +342,14 @@ fn every_text_has_an_english_translation() {
             _ => problems.push(format!("sans traduction : {:?}", entry.msgid)),
         }
     }
-    for missing in used.difference(&known) {
-        problems.push(format!("absent de en.po : {missing:?}"));
-    }
-    for unused in known.difference(&used) {
-        problems.push(format!("inutilisé dans en.po : {unused:?}"));
+    if let Some(sources) = sources() {
+        let used = used(&sources, &mut problems);
+        for missing in used.difference(&known) {
+            problems.push(format!("absent de en.po : {missing:?}"));
+        }
+        for unused in known.difference(&used) {
+            problems.push(format!("inutilisé dans en.po : {unused:?}"));
+        }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

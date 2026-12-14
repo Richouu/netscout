@@ -1,6 +1,8 @@
 //! Traduction anglaise de la fenêtre : chaque @tr() des fichiers .slint a sa traduction, avec
 //! les mêmes marqueurs, le catalogue ne garde aucune entrée inutilisée, et aucun texte affiché
-//! n'échappe à @tr().
+//! n'échappe à @tr(). Le catalogue est embarqué ; la comparaison avec les fichiers .slint
+//! s'affiche en SKIP là où ils sont absents (machine de test Windows, qui ne reçoit que les
+//! exécutables).
 
 #![allow(clippy::unwrap_used)]
 
@@ -11,9 +13,15 @@ use netscout_core::i18n::{placeholders, po};
 
 const CATALOG: &str = include_str!("../i18n/en/LC_MESSAGES/netscout-gui.po");
 
-/// Fichiers .slint de la fenêtre, avec leur nom.
-fn slint_files() -> Vec<(String, String)> {
+/// Fichiers .slint de la fenêtre, avec leur nom ; `None` hors du dépôt.
+fn slint_files() -> Option<Vec<(String, String)>> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+    if !dir.is_dir() {
+        eprintln!(
+            "SKIP   sources absentes (exécutable copié hors du dépôt) : contrôle fait sur l'hôte"
+        );
+        return None;
+    }
     let mut files: Vec<(String, String)> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
@@ -24,7 +32,7 @@ fn slint_files() -> Vec<(String, String)> {
         })
         .collect();
     files.sort();
-    files
+    Some(files)
 }
 
 /// Chaînes d'une ligne de .slint, hors commentaire : (début, contenu tel qu'écrit).
@@ -64,7 +72,8 @@ fn strings(line: &str) -> Vec<(usize, &str)> {
 fn every_window_text_has_an_english_translation() {
     let mut problems = Vec::new();
     let mut used = BTreeSet::new();
-    for (name, text) in slint_files() {
+    let slint = slint_files();
+    for (name, text) in slint.iter().flatten() {
         for (number, line) in text.lines().enumerate() {
             for (start, value) in strings(line) {
                 let before = line[..start].trim_end();
@@ -107,11 +116,13 @@ fn every_window_text_has_an_english_translation() {
             _ => problems.push(format!("sans traduction : {:?}", entry.msgid)),
         }
     }
-    for missing in used.difference(&known) {
-        problems.push(format!("absent du catalogue : {missing:?}"));
-    }
-    for unused in known.difference(&used) {
-        problems.push(format!("inutilisé dans le catalogue : {unused:?}"));
+    if slint.is_some() {
+        for missing in used.difference(&known) {
+            problems.push(format!("absent du catalogue : {missing:?}"));
+        }
+        for unused in known.difference(&used) {
+            problems.push(format!("inutilisé dans le catalogue : {unused:?}"));
+        }
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
