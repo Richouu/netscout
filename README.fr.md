@@ -66,8 +66,8 @@ Téléchargez aussi `SHA256SUMS`, dans le même dossier que le paquet.
 
 | Élément | Linux | Windows |
 |---|---|---|
-| Réglages, favoris | `$XDG_CONFIG_HOME/netscout`, sinon `~/.config/netscout` | `%APPDATA%\netscout` |
-| Historique, données | `$XDG_DATA_HOME/netscout`, sinon `~/.local/share/netscout` | `%APPDATA%\netscout` |
+| Réglages `settings.toml` | `$XDG_CONFIG_HOME/netscout`, sinon `~/.config/netscout` | `%APPDATA%\netscout\config` |
+| Favoris, historique, données | `$XDG_DATA_HOME/netscout`, sinon `~/.local/share/netscout` | `%APPDATA%\netscout\data` |
 | Rapport de plantage `crash.log` | dossier des données | dossier des données |
 | Carnet des réseaux `networks.json` | dossier des données | dossier des données |
 | Table des fabricants complémentaire | `oui.csv` dans le dossier de données | — |

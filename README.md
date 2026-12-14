@@ -66,8 +66,8 @@ Also download `SHA256SUMS` into the same folder as the package.
 
 | Item | Linux | Windows |
 |---|---|---|
-| Settings, favorites | `$XDG_CONFIG_HOME/netscout`, otherwise `~/.config/netscout` | `%APPDATA%\netscout` |
-| History, data | `$XDG_DATA_HOME/netscout`, otherwise `~/.local/share/netscout` | `%APPDATA%\netscout` |
+| Settings `settings.toml` | `$XDG_CONFIG_HOME/netscout`, otherwise `~/.config/netscout` | `%APPDATA%\netscout\config` |
+| Favorites, history, data | `$XDG_DATA_HOME/netscout`, otherwise `~/.local/share/netscout` | `%APPDATA%\netscout\data` |
 | Crash report `crash.log` | data folder | data folder |
 | Network book `networks.json` | data folder | data folder |
 | Additional manufacturer table | `oui.csv` in the data folder | — |
