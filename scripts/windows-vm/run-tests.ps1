@@ -45,8 +45,9 @@ Log ''
 foreach ($exe in Get-ChildItem "$Work\bin\tests\*.exe" | Sort-Object Name) {
     $out = Join-Path $Results ("test-" + $exe.BaseName + ".txt")
     Push-Location $Work
-    # Les tests ignorés (vraie notification…) sont faits pour cette VM jetable.
-    & $exe.FullName --test-threads=4 --include-ignored > $out 2>&1
+    # Les tests ignorés (vraie notification…) sont faits pour cette VM jetable. Les SKIP des
+    # contrôles qui lisent les sources, absentes ici, restent visibles (--show-output).
+    & $exe.FullName --test-threads=4 --include-ignored --show-output > $out 2>&1
     $code = $LASTEXITCODE
     Pop-Location
     $summary = (Select-String -Path $out -Pattern '^test result:' | Select-Object -Last 1).Line
