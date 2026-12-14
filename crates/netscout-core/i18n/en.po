@@ -1438,3 +1438,42 @@ msgstr "… and {} more"
 
 msgid "… et {} autres"
 msgstr "… and {} more"
+
+msgid "Mesure le débit entre ce PC et un autre PC du réseau local qui a NetScout, dans les deux sens ({} s chacun). Sur un des deux PC, choisissez « Attendre un test » : il écoute sur le port TCP {} de son adresse locale, avec un code à 6 chiffres, et s'arrête après un test, après 2 minutes ou après {} codes faux."
+msgstr "Measures the throughput between this PC and another PC on the local network that has NetScout, in both directions ({} s each). On one of the two PCs, choose \"Wait for a test\": it listens on TCP port {} of its local address, with a 6-digit code, and stops after one test, after 2 minutes or after {} wrong codes."
+
+msgid "NetScout diffuse un seul message DHCPDISCOVER (« quels serveurs DHCP sont là ? »), au nom de cette carte réseau, et écoute les offres pendant 3 secondes. Aucune offre n'est acceptée : aucun bail n'est pris et l'adresse de cet ordinateur ne change pas."
+msgstr "NetScout broadcasts a single DHCPDISCOVER message (\"which DHCP servers are there?\") on behalf of this network card, and listens for offers for 3 seconds. No offer is accepted: no lease is taken and this computer's address does not change."
+
+msgid "Passage plus long que l'intervalle ({} pour {}) : pause de {} avant le suivant. Un mode plus lent ou une plage plus petite l'évite."
+msgstr "Scan took longer than the interval ({} for {}): pausing {} before the next one. A slower mode or a smaller range avoids this."
+
+msgid "SIP (téléphonie)"
+msgstr "SIP (telephony)"
+
+msgid "aucune destination"
+msgstr "no destination"
+
+msgid "la recherche des serveurs DHCP passe par netscout-arp-helper, indisponible (voir Réglages › Balayage ARP)"
+msgstr "the DHCP server check uses netscout-arp-helper, which is unavailable (see Settings › ARP sweep)"
+
+msgid "systemctl introuvable"
+msgstr "systemctl not found"
+
+msgid "« {} » n'est pas l'adresse IPv4 d'un appareil : le scan de ports se fait sur une seule adresse, jamais sur une plage."
+msgstr "\"{}\" is not the IPv4 address of a device: a port scan checks a single address, never a range."
+
+msgid "impossible de créer la fenêtre"
+msgstr "could not create the window"
+
+msgid "impossible de démarrer le runtime tokio"
+msgstr "could not start the tokio runtime"
+
+msgid "impossible de démarrer la réception des résultats"
+msgstr "could not start receiving results"
+
+msgid "erreur de la boucle d'affichage"
+msgstr "display loop error"
+
+msgid "dossier des données de NetScout introuvable"
+msgstr "NetScout data folder not found"

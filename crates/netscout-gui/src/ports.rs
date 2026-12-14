@@ -65,10 +65,10 @@ pub fn start(window: &AppWindow, state: &mut UiState) {
     let ip_text = window.get_ports_ip();
     let Ok(ip) = ip_text.trim().parse::<Ipv4Addr>() else {
         window.set_ports_error(
-            format!(
+            trf(
                 "« {} » n'est pas l'adresse IPv4 d'un appareil : le scan de ports se fait sur \
                  une seule adresse, jamais sur une plage.",
-                ip_text.trim()
+                &[&ip_text.trim()],
             )
             .into(),
         );

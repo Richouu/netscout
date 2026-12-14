@@ -77,12 +77,14 @@ pub enum WatchUpdate {
 
 /// « Passage plus long que l'intervalle (1 min 04 s pour 30 s) : pause de 15 s avant le suivant. »
 pub fn describe_slow_pass(took: Duration, interval: Duration, pause: Duration) -> String {
-    format!(
+    crate::i18n::trf(
         "Passage plus long que l'intervalle ({} pour {}) : pause de {} avant le suivant. Un mode \
          plus lent ou une plage plus petite l'évite.",
-        format_duration(took),
-        format_duration(interval),
-        format_duration(pause)
+        &[
+            &format_duration(took),
+            &format_duration(interval),
+            &format_duration(pause),
+        ],
     )
 }
 

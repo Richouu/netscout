@@ -114,7 +114,7 @@ pub fn service_name(port: u16) -> Option<&'static str> {
         3389 => tr("RDP (bureau à distance)"),
         5000 => "Synology DSM (web)",
         5001 => "Synology DSM (HTTPS)",
-        5060 | 5061 => "SIP (téléphonie)",
+        5060 | 5061 => tr("SIP (téléphonie)"),
         5353 => "mDNS",
         5432 => "PostgreSQL",
         5900..=5909 => tr("VNC (bureau à distance)"),

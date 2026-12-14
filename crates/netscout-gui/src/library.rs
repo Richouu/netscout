@@ -591,7 +591,7 @@ pub fn save_network(window: &AppWindow, state: &mut UiState, keep: bool) {
 }
 
 pub fn show_dhcp(window: &AppWindow) {
-    window.set_dhcp_explanation(dhcp::EXPLANATION.into());
+    window.set_dhcp_explanation(dhcp::explanation().into());
     window.set_dhcp_open(true);
 }
 

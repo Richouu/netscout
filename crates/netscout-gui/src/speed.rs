@@ -44,14 +44,16 @@ pub enum SpeedUpdate {
 
 pub fn show(window: &AppWindow) {
     window.set_speed_intro(
-        format!(
+        trf(
             "Mesure le débit entre ce PC et un autre PC du réseau local qui a NetScout, dans les \
              deux sens ({} s chacun). Sur un des deux PC, choisissez « Attendre un test » : il \
              écoute sur le port TCP {} de son adresse locale, avec un code à 6 chiffres, et \
              s'arrête après un test, après 2 minutes ou après {} codes faux.",
-            speedtest::DURATION.as_secs(),
-            speedtest::PORT,
-            speedtest::MAX_FAILURES
+            &[
+                &speedtest::DURATION.as_secs(),
+                &speedtest::PORT,
+                &speedtest::MAX_FAILURES,
+            ],
         )
         .into(),
     );

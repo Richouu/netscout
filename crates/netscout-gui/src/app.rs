@@ -109,7 +109,7 @@ impl UiState {
 impl App {
     pub fn new() -> Result<Self> {
         select_renderer();
-        let window = AppWindow::new().context("impossible de créer la fenêtre")?;
+        let window = AppWindow::new().context(tr("impossible de créer la fenêtre"))?;
         apply_language(i18n::system());
         if !cfg!(windows) {
             window.set_font_family(SharedString::new());
@@ -119,7 +119,7 @@ impl App {
         if let Err(error) = slint::set_xdg_app_id(APP_ID) {
             tracing::warn!(%error, "identifiant d'application non défini");
         }
-        let runtime = Runtime::new().context("impossible de démarrer le runtime tokio")?;
+        let runtime = Runtime::new().context(tr("impossible de démarrer le runtime tokio"))?;
         let (ui_tx, ui_rx) = mpsc::unbounded_channel();
         let cancel = Rc::new(RefCell::new(None));
 
@@ -195,7 +195,7 @@ impl App {
 
         connect_callbacks(&window, &state);
         slint::spawn_local(receive_messages(ui_rx, window.as_weak(), Rc::clone(&state)))
-            .context("impossible de démarrer la réception des résultats")?;
+            .context(tr("impossible de démarrer la réception des résultats"))?;
         let public_ip = state.borrow().settings.public_ip;
         engine::spawn_startup(runtime.handle(), public_ip, ui_tx);
         let watch_status = watch::watch_status_timer(&window, &state);
@@ -217,7 +217,7 @@ impl App {
     pub fn run(self) -> Result<()> {
         self.window
             .run()
-            .context("erreur de la boucle d'affichage")?;
+            .context(tr("erreur de la boucle d'affichage"))?;
         if let Some(cancel) = self.cancel.borrow().as_ref() {
             cancel.cancel();
         }

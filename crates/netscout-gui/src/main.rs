@@ -5,6 +5,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
+use netscout_core::i18n::{self, tr};
+use netscout_core::settings::Settings;
 use netscout_core::store::Paths;
 use netscout_core::watch::background::{Background, WINDOWS_ARG};
 use netscout_core::watch::system::run_service;
@@ -22,6 +24,12 @@ fn main() -> ExitCode {
         )
         .with_writer(std::io::stderr)
         .init();
+    // Dès le départ : messages d'erreur de démarrage, notifications et journal de la
+    // surveillance en tâche de fond suivent eux aussi la langue choisie.
+    let settings = Paths::detect()
+        .and_then(|paths| Settings::load(&paths.settings_file()).ok())
+        .unwrap_or_default();
+    i18n::set(settings.ui_language());
     // Sans fenêtre (tâche de fond), aucune boîte de dialogue : le journal suffit.
     let windowed = !std::env::args().any(|arg| arg == WINDOWS_ARG);
     let crash_log = Paths::detect().map(|paths| paths.data.join("crash.log"));
@@ -45,7 +53,7 @@ fn main() -> ExitCode {
 /// Surveillance sans fenêtre, lancée à l'ouverture de session sous Windows. S'arrête dans
 /// les 5 s quand la tâche de fond est désactivée (valeur Run retirée).
 fn watch_in_background() -> Result<()> {
-    let paths = Paths::detect().context("dossier des données de NetScout introuvable")?;
+    let paths = Paths::detect().context(tr("dossier des données de NetScout introuvable"))?;
     tokio::runtime::Runtime::new()?.block_on(async move {
         let cancel = CancellationToken::new();
         tokio::spawn({

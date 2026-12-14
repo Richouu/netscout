@@ -169,6 +169,146 @@ fn plural_calls(found: &mut BTreeSet<String>, problems: &mut Vec<String>) {
     }
 }
 
+/// Chaînes littérales d'un source Rust (ordinaires et brutes), avec leur début et leur fin
+/// (guillemets compris) ; commentaires et caractères sont sautés. Le texte est rendu tel
+/// qu'écrit, échappements compris.
+fn string_literals(text: &str) -> Vec<(usize, usize, &str)> {
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let rest = &text[at..];
+        if rest.starts_with("//") {
+            at += rest.find('\n').unwrap_or(rest.len());
+        } else if rest.starts_with("/*") {
+            at += rest.find("*/").map_or(rest.len(), |end| end + 2);
+        } else if let Some(quoted) = rest.strip_prefix('\'') {
+            // Caractère (« 'a' », « '\'' », « '\u{202f}' ») ou durée de vie (« 'static »).
+            let close = quoted
+                .char_indices()
+                .skip(1)
+                .find(|(_, c)| *c == '\'')
+                .map(|(index, _)| index);
+            at += match close {
+                Some(close) if close < 10 && !quoted[..close].contains(' ') => close + 2,
+                _ => 1,
+            };
+        } else if let Some(raw) = rest.strip_prefix('r').filter(|_| {
+            !text[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        }) && raw.trim_start_matches('#').starts_with('"')
+        {
+            let hashes = raw.len() - raw.trim_start_matches('#').len();
+            let body = 1 + hashes + 1;
+            let close = format!("\"{}", "#".repeat(hashes));
+            let end = rest[body..]
+                .find(&close)
+                .map_or(rest.len(), |end| body + end);
+            found.push((at, at + end + close.len(), &rest[body..end]));
+            at += end + close.len();
+        } else if rest.starts_with('"') {
+            let mut end = 1;
+            while end < rest.len() && rest.as_bytes()[end] != b'"' {
+                end += if rest.as_bytes()[end] == b'\\' { 2 } else { 1 };
+            }
+            let end = end.min(rest.len());
+            found.push((at, at + end + 1, &rest[1..end]));
+            at += end + 1;
+        } else {
+            at += rest.chars().next().map_or(1, char::len_utf8);
+        }
+    }
+    found
+}
+
+/// Vrai si le littéral en `at` est un argument direct de tr(), trf(), tr_in(), plural() ou
+/// pluralf(), ou d'une trace (warn!, info!…, pour le développeur) : la parenthèse ouvrante qui
+/// le contient suit l'un de ces noms. `literals` permet de sauter les autres chaînes.
+fn translated_or_traced(text: &str, at: usize, literals: &[(usize, usize, &str)]) -> bool {
+    let mut depth = 0;
+    for (index, c) in text[..at].char_indices().rev() {
+        if literals
+            .iter()
+            .any(|(start, end, _)| (*start..*end).contains(&index))
+        {
+            continue;
+        }
+        match c {
+            ')' | ']' => depth += 1,
+            '(' | '[' if depth > 0 => depth -= 1,
+            '[' => return false,
+            '(' => {
+                let before = text[..index].trim_end();
+                let (before, traced) = match before.strip_suffix('!') {
+                    Some(before) => (before, true),
+                    None => (before, false),
+                };
+                let name: String = before
+                    .chars()
+                    .rev()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev()
+                    .collect();
+                return if traced {
+                    ["warn", "error", "info", "debug", "trace"].contains(&name.as_str())
+                } else {
+                    ["tr", "trf", "tr_in", "plural", "pluralf"].contains(&name.as_str())
+                };
+            }
+            ';' | '{' | '}' if depth == 0 => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Textes français volontairement fixes : en-têtes de l'export CSV (lus par des scripts),
+/// valeur de saisie acceptée, journal de plantage et unité systemd (lus par le développeur).
+const FIXED: [(&str, &str); 9] = [
+    ("export.rs", "Nom personnalisé"),
+    ("export.rs", "Détection"),
+    ("export.rs", "Système"),
+    ("watch/mod.rs", "personnalisé"),
+    ("watch/background.rs", "# Écrit par NetScout"),
+    ("crash.rs", "NetScout {}, fil « {} »"),
+    ("crash.rs", "journal des paniques"),
+    ("crash.rs", "journal des plantages"),
+    ("crash.rs", "NetScout {}, arrêt sur erreur"),
+];
+
+/// Aucun texte en français n'échappe à la traduction dans le cœur et la fenêtre : chaque
+/// chaîne accentuée hors des tests passe par tr() et ses variantes, sauf les textes fixes.
+#[test]
+fn no_french_text_escapes_translation() {
+    let mut problems = Vec::new();
+    for path in sources() {
+        let name = path.display().to_string().replace('\\', "/");
+        if name.contains("netscout-cli/") || name.ends_with("test_support.rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let code = text
+            .find("#[cfg(test)]")
+            .map_or(text.as_str(), |end| &text[..end]);
+        let literals = string_literals(code);
+        for &(at, _, literal) in &literals {
+            let french = literal.contains(['é', 'è', 'à', 'ù', 'ç', 'â', 'ê', 'î', 'ô', 'û', '«']);
+            let fixed = FIXED
+                .iter()
+                .any(|(file, part)| name.ends_with(file) && literal.contains(part));
+            if french && !fixed && !translated_or_traced(code, at, &literals) {
+                let line = code[..at].lines().count();
+                problems.push(format!("{name}:{line} : {literal:?}"));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 #[test]
 fn every_text_has_an_english_translation() {
     let mut problems = Vec::new();

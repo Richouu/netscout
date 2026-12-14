@@ -56,7 +56,7 @@ pub async fn wake(mac: MacAddr, targets: &[SocketAddrV4]) -> io::Result<()> {
         (false, Some(error)) => Err(error),
         (false, None) => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "aucune destination",
+            crate::i18n::tr("aucune destination"),
         )),
     }
 }

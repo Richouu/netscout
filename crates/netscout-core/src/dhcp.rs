@@ -24,9 +24,13 @@ const BOOTP_LEN: usize = 236;
 const MAGIC_COOKIE: [u8; 4] = [99, 130, 83, 99];
 
 /// Ce qui part sur le réseau, à afficher avant de chercher.
-pub const EXPLANATION: &str = "NetScout diffuse un seul message DHCPDISCOVER (« quels serveurs \
-DHCP sont là ? »), au nom de cette carte réseau, et écoute les offres pendant 3 secondes. Aucune \
-offre n'est acceptée : aucun bail n'est pris et l'adresse de cet ordinateur ne change pas.";
+pub fn explanation() -> &'static str {
+    tr(
+        "NetScout diffuse un seul message DHCPDISCOVER (« quels serveurs DHCP sont là ? »), au \
+        nom de cette carte réseau, et écoute les offres pendant 3 secondes. Aucune offre n'est \
+        acceptée : aucun bail n'est pris et l'adresse de cet ordinateur ne change pas.",
+    )
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct DhcpServer {
@@ -232,10 +236,12 @@ mod sys {
         helper: Option<&Path>,
         message: &[u8],
     ) -> Result<Vec<Vec<u8>>, String> {
-        let helper = helper.ok_or(
-            "la recherche des serveurs DHCP passe par netscout-arp-helper, indisponible \
-             (voir Réglages › Balayage ARP)",
-        )?;
+        let helper = helper.ok_or_else(|| {
+            crate::i18n::tr(
+                "la recherche des serveurs DHCP passe par netscout-arp-helper, indisponible \
+                 (voir Réglages › Balayage ARP)",
+            )
+        })?;
         let hex: String = message.iter().map(|byte| format!("{byte:02x}")).collect();
         let mut child = tokio::process::Command::new(helper)
             .arg("--interface")

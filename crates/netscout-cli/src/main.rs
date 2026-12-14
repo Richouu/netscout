@@ -229,7 +229,7 @@ async fn run() -> Result<ExitCode> {
     }
     if args.dhcp {
         let interface = iface::pick_active(&interfaces).context("Aucune interface active.")?;
-        eprintln!("{}", dhcp::EXPLANATION);
+        eprintln!("{}", dhcp::explanation());
         let status = arp::detect().await;
         let result = dhcp::find_servers(interface, status.helper()).await;
         if args.json {

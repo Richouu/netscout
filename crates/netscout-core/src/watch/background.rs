@@ -171,10 +171,9 @@ mod linux {
 
         fn systemctl(&self, args: &[&str]) -> Result<(), BackgroundError> {
             let command = format!("systemctl --user {}", args.join(" "));
-            let (program, first) = self
-                .systemctl
-                .split_first()
-                .ok_or_else(|| BackgroundError::Unsupported("systemctl introuvable".into()))?;
+            let (program, first) = self.systemctl.split_first().ok_or_else(|| {
+                BackgroundError::Unsupported(crate::i18n::tr("systemctl introuvable").into())
+            })?;
             let output = Command::new(program)
                 .args(first)
                 .arg("--user")
