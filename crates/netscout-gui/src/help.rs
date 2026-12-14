@@ -27,7 +27,8 @@ struct Release {
 }
 
 /// Un titre « ## » par version, puis une ligne « - » par changement ; le reste est ignoré.
-/// Une ligne qui suit un changement sans marqueur le prolonge (texte replié à la main).
+/// Une ligne qui suit un changement sans marqueur le prolonge (texte replié à la main). Les
+/// accents graves du Markdown (`code`) sont retirés : le dialogue affiche du texte brut.
 fn parse(text: &str) -> Vec<Release> {
     let mut releases: Vec<Release> = Vec::new();
     for line in text.lines() {
@@ -43,13 +44,13 @@ fn parse(text: &str) -> Vec<Release> {
             continue;
         };
         if let Some(item) = trimmed.strip_prefix("- ") {
-            release.items.push(item.trim().to_owned());
+            release.items.push(item.trim().replace('`', ""));
         } else if !trimmed.is_empty()
             && line.starts_with(' ')
             && let Some(last) = release.items.last_mut()
         {
             last.push(' ');
-            last.push_str(trimmed);
+            last.push_str(&trimmed.replace('`', ""));
         }
     }
     releases
@@ -183,13 +184,13 @@ mod tests {
 
     #[test]
     fn changelog_parses_versions_and_items() {
-        let text = "# Titre\n\nIntro ignorée.\n\n## 1.1 — hier\n\n- Premier\n- Second,\n  suite\n\n## 1.0\n- Début\n";
+        let text = "# Titre\n\nIntro ignorée.\n\n## 1.1 — hier\n\n- Premier `--lang en`\n- Second,\n  suite `crash.log`\n\n## 1.0\n- Début\n";
         assert_eq!(
             parse(text),
             [
                 Release {
                     title: "1.1 — hier".into(),
-                    items: vec!["Premier".into(), "Second, suite".into()],
+                    items: vec!["Premier --lang en".into(), "Second, suite crash.log".into()],
                 },
                 Release {
                     title: "1.0".into(),
@@ -197,6 +198,20 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn bundled_news_show_no_markdown_backticks() {
+        for changelog in [CHANGELOG_EN, CHANGELOG_FR] {
+            assert!(
+                changelog.contains('`'),
+                "le journal emploie des accents graves"
+            );
+            let releases = parse(changelog);
+            let items = releases.iter().flat_map(|release| &release.items);
+            assert!(items.clone().all(|item| !item.contains('`')));
+            assert!(items.clone().any(|item| item.contains("--lang en")));
+        }
     }
 
     #[test]
