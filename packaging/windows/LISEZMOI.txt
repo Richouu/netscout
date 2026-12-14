@@ -11,7 +11,8 @@ Configuration requise : Windows 10 ou 11, 64 bits.
 Lancer NetScout
 ---------------
 
-Installateur : il propose deux types d'installation.
+Installateur : il demande d'abord la langue (anglais ou français), puis propose
+deux types d'installation.
 - Installer NetScout sur cet ordinateur : menu Démarrer, désinstallation dans
   les Paramètres de Windows.
 - Version portable : un dossier autonome (sur le Bureau par défaut), à copier
@@ -26,6 +27,15 @@ ordinateur » : NetScout n'est pas signé numériquement. Cliquez sur
 
 Raccourcis : Ctrl+R scanner, Échap arrêter, Ctrl+F rechercher, Ctrl+E exporter,
 Ctrl+O importer une liste d'adresses, Ctrl+H historique, Ctrl+D favori.
+
+
+Langue
+------
+
+NetScout existe en français et en anglais. Il démarre dans la langue choisie à
+l'installation, sinon dans celle de Windows (le français pour un Windows en
+français, l'anglais sinon). Outils > Réglages > Langue la change aussitôt, et ce
+choix est gardé.
 
 
 En ligne de commande

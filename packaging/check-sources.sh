@@ -32,7 +32,7 @@ else
     fi
 fi
 
-find "$dir" -mindepth 1 -maxdepth 1 -name '*.md' ! -name README.md ! -name README.fr.md ! -name CHANGELOG.md > "$work/internal"
+find "$dir" -mindepth 1 -maxdepth 1 -name '*.md' ! -name README.md ! -name README.fr.md ! -name CHANGELOG.md ! -name CHANGELOG.fr.md > "$work/internal"
 # Les bases IEEE des fabricants contiennent des adresses postales ; packaging/arch/src et pkg sont
 # les dossiers de travail de makepkg, jamais archivés.
 (cd "$dir" && grep_or_none -rIoE --exclude-dir=target --exclude-dir=dist --exclude-dir=.git \

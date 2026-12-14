@@ -81,10 +81,14 @@ fn every_packaging_file_carries_the_cargo_version() {
         format!("{VERSION}.0"),
         "netscout.exe.manifest"
     );
-    let changelog = project_file!("CHANGELOG.md");
-    let latest = changelog.lines().find(|l| l.starts_with("## ")).unwrap();
-    assert!(
-        latest.starts_with(&format!("## {VERSION} ")),
-        "CHANGELOG : {latest}"
-    );
+    for changelog in [
+        project_file!("CHANGELOG.md"),
+        project_file!("CHANGELOG.fr.md"),
+    ] {
+        let latest = changelog.lines().find(|l| l.starts_with("## ")).unwrap();
+        assert!(
+            latest.starts_with(&format!("## {VERSION} ")),
+            "CHANGELOG : {latest}"
+        );
+    }
 }

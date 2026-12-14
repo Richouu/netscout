@@ -1,114 +1,114 @@
-# Nouveautés de NetScout
+# What's new in NetScout
 
-Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
-puis une ligne « - » par changement.
+This file is shown as is in Help › What's new: one "##" heading per version, then one "-"
+line per change. French version: CHANGELOG.fr.md.
 
-## 0.7.1 — 13 décembre 2026
+## 0.7.1 — December 13, 2026
 
-- Surveillance : un appareil parti passe « Hors-ligne » plus près du délai réglé. Sur notre réseau de test, avec un délai réglé à 10 s, NetScout a signalé l'appareil hors ligne après 10 à 11 s sans réponse, contre 15 à 22 s auparavant.
-- Surveillance : quand un scan détecte qu'un autre appareil a repris l'adresse IP d'un appareil parti, les réponses du nouveau ne maintiennent plus l'ancien en ligne. L'ancien passe « Hors-ligne » après le délai réglé.
-- Ligne de commande : `--report` refuse, avant de lancer le scan, un fichier dont l'extension n'est pas .pdf, .html, .htm ou .csv. Avant, `rapport.txt` recevait un PDF. Sans extension, le rapport reste en PDF.
-- Windows : si l'interface de NetScout ne peut pas démarrer, une boîte de dialogue signale l'erreur et indique le chemin de `crash.log` si l'erreur a pu y être enregistrée. Avant, rien ne s'affichait et le double-clic semblait sans effet.
+- Monitoring: a device that leaves is marked "Offline" closer to the delay you set. On our test network, with the delay set to 10 s, NetScout reported the device offline after 10 to 11 s without a reply, instead of 15 to 22 s before.
+- Monitoring: when a scan finds that another device has taken over the IP address of a device that left, the new device's replies no longer keep the old one online. The old device is marked "Offline" after the delay you set.
+- Command line: `--report` refuses, before the scan starts, a file whose extension is not .pdf, .html, .htm or .csv. Before, `report.txt` received a PDF. Without an extension, the report is still a PDF.
+- Windows: if the NetScout window cannot start, a dialog box reports the error and gives the path to `crash.log` if the error could be saved there. Before, nothing appeared and double-clicking seemed to do nothing.
 
-## 0.7.0 — 7 décembre 2026
+## 0.7.0 — December 7, 2026
 
-- Surveillance : le délai avant « hors ligne » se règle en secondes, 10 s par défaut (de 10 s à 24 h). La sonde de suivi passe toutes les 5 s et décide du départ après deux sondes sans réponse. À la première ouverture de la 0.7.0, un délai réglé à 5 minutes passe à 10 s, même s'il avait été choisi à la main, et une sonde de suivi à 10 s passe à 5 s. Toute autre valeur est gardée. Un départ suivi d'un retour en moins de 2 minutes compte comme une micro-coupure.
-- « Hors-ligne » en rouge pour un appareil connu qui ne répond plus (départ pendant la surveillance, favori absent) : dans la liste, même avec « En ligne seulement », dans la fiche, le journal, les notifications, les exports et la ligne de commande. Une adresse sans appareil s'affiche « Libre », en gris.
-- Rapport de réseau (Fichier › Rapport de réseau…, bouton « Rapport… » de la surveillance, `netscout-cli --report` et `netscout-cli watch --report`) en PDF, HTML ou CSV : résumé en mots simples, fiche du réseau et second serveur DHCP, nouveautés, chronologie des connexions et déconnexions, appareils instables (coupures, temps hors ligne, pertes et temps de réponse) avec le critère, conflits d'adresses, appareils en ligne et adresses libres. Il lit le journal : il marche aussi pendant une surveillance en tâche de fond. Il remplace le rapport PDF du client.
-- L'alerte « appareil instable » donne les pertes et le temps de réponse relevés par la sonde de suivi.
-- Une pastille « Surveillance active » (ou « tâche de fond ») ou « Surveillance arrêtée » est toujours visible dans la fenêtre, et le titre de la fenêtre l'indique. Un clic ouvre la surveillance.
-- Réglages : la barre de progression bleue peut aller en bas de la fenêtre, au-dessus de la barre d'état (en haut par défaut).
-- Correctif : fermer NetScout pendant une surveillance ne provoque plus d'erreur.
+- Monitoring: the delay before "offline" is set in seconds, 10 s by default (from 10 s to 24 h). The follow-up probe runs every 5 s and marks a device offline after two probes without a reply. The first time 0.7.0 opens, a delay set to 5 minutes becomes 10 s, even if it was chosen by hand, and a follow-up probe set to 10 s becomes 5 s. Any other value is kept. A device that leaves and comes back within 2 minutes counts as a short outage.
+- "Offline" in red for a known device that stops replying (left during monitoring, missing favorite): in the list, even with "Online only", in the device details, the log, notifications, exports and the command line. An address without a device is shown as "Available", in gray.
+- Network report (File › Network report…, "Report…" button in monitoring, `netscout-cli --report` and `netscout-cli watch --report`) as PDF, HTML or CSV: a summary in plain words, network details and second DHCP server, changes, timeline of connections and disconnections, unstable devices (outages, time offline, packet loss and response time) with the criterion, address conflicts, online devices and available addresses. It reads the log, so it also works while monitoring runs as a background task. It replaces the client PDF report.
+- The "unstable device" alert gives the packet loss and response time measured by the follow-up probe.
+- A "Monitoring active" (or "background task") or "Monitoring stopped" badge is always visible in the window, and the window title shows it too. Clicking it opens monitoring.
+- Settings: the blue progress bar can go at the bottom of the window, above the status bar (at the top by default).
+- Fix: closing NetScout during monitoring no longer causes an error.
 
-## 0.6.1 — 3 décembre 2026
+## 0.6.1 — December 3, 2026
 
-- Scan plus rapide sur le réseau local avec le mode ARP (Linux) : quand le balayage ARP ne laisse pas de doute, une adresse restée muette est déclarée vide sans attendre le ping et le TCP. Il fait au moins trois passages et mesure combien de requêtes se perdent ; sur un lien qui en perd, il ajoute des passages, jusqu'à huit. S'il doute encore, le ping et le TCP décident comme avant : le gain ne s'applique que sur un réseau sans perte, et le scan ne perd pas plus d'appareils que la 0.6.0. Sur un réseau de test, un /24 passe de 7 à 3 s et un /22 de 28 à 6 s, avec les mêmes appareils trouvés. Derrière un routeur, sans le mode ARP ou sous Windows, rien ne change.
-- Surveillance du réseau : la fenêtre est allégée. Il reste une ligne courte sous chaque réglage, et l'explication complète s'ouvre avec le bouton « ? » à côté de son titre.
+- Faster scans on the local network with ARP mode (Linux): when the ARP sweep leaves no doubt, an address that stays silent is declared empty without waiting for ping and TCP. It makes at least three rounds and measures how many requests are lost; on a link that loses some, it adds rounds, up to eight. If it is still unsure, ping and TCP decide as before: the gain only applies on a network without loss, and the scan does not miss more devices than 0.6.0. On a test network, a /24 goes from 7 to 3 s and a /22 from 28 to 6 s, with the same devices found. Behind a router, without ARP mode or on Windows, nothing changes.
+- Network monitoring: the window is simpler. Each setting keeps one short line, and the full explanation opens with the "?" button next to its title.
 
-## 0.6.0 — 2 décembre 2026
+## 0.6.0 — December 2, 2026
 
-- Fiche du réseau sous l'en-tête : passerelle, DNS, serveur DHCP (ou adresse fixe), débit du lien, et pour le Wi-Fi le réseau et la force du signal. L'IP publique s'affiche en option (Réglages, désactivée par défaut : c'est une requête à OpenDNS, sur internet).
-- Scan › Serveurs DHCP… : NetScout demande une seule fois qui distribue des adresses, sans accepter d'offre ni prendre de bail. Plus d'un serveur répond : alerte (une deuxième box branchée par erreur, par exemple). Le dialogue dit ce qui est envoyé.
-- Conflits d'adresses : quand deux appareils répondent pour la même IP au balayage ARP, un encadré rouge le signale dans les détails.
-- Scan › Adresses libres… : les adresses sans réponse de la plage scannée, à copier, pour choisir une IP fixe. Une adresse « libre » peut être celle d'un appareil éteint, et une adresse de la plage DHCP peut être distribuée plus tard.
-- Titre de la page web des appareils (« TP-Link Archer C6 », « HP LaserJet ») : il nomme les appareils sans nom. HTTP et HTTPS, certificat non vérifié, sans identifiants. Réglage « titres web ».
-- Scan de ports d'un appareil (Outils, ou « Scanner les ports… » depuis un appareil) : ports 1 à 1024 ou une liste, un seul appareil à la fois. La CLI refuse 0.0.0.0, la diffusion, la multidiffusion, et une adresse hors du réseau local sans `--outside-lan`.
-- Imprimantes : niveau d'encre ou de toner et compteur de pages, lus par SNMP en lecture seule. Communauté « public » par défaut, modifiable dans les réglages.
-- Scan › Réseau du client… : nommez le réseau (« Cabinet Dupont »). NetScout le reconnaît à la visite suivante par la MAC de sa passerelle, avec ses favoris.
-- Fichier › Rapport PDF du client… : un rapport au nom du client, dans le style de ScanDisk, avec les nouveautés depuis la dernière visite et la liste des appareils. Limite : le PDF utilise la police standard Helvetica (jeu Windows-1252), donc un caractère hors de ce jeu, comme un idéogramme ou un emoji dans un nom, s'y écrit « ? ».
-- Scan › Partages du réseau… : les partages disque de tous les serveurs et NAS du scan, à copier pour un inventaire, avec « Analyser avec ScanDisk ». Le bouton « ScanDisk » est aussi dans les partages de la fiche d'un appareil.
-- Outils › Test de débit… : le débit réel entre deux PC du réseau local, dans les deux sens. Le PC qui reçoit attend seulement à la demande, avec un code à 6 chiffres, et s'arrête tout seul. L'installateur Windows (avec droits administrateur) ouvre le pare-feu pour NetScout sur les réseaux privés seulement.
-- Ligne de commande : `--network`, `--public-ip`, `--dhcp`, `--free`, `--no-titles`, `--pdf`, et les commandes `ports`, `printer`, `shares`, `scandisk` et `debit`.
+- Network details below the header: gateway, DNS, DHCP server (or static address), link speed, and for Wi-Fi the network name and signal strength. The public IP can be shown as an option (Settings, off by default: it is a query to OpenDNS, over the internet).
+- Scan › DHCP servers…: NetScout asks once who hands out addresses, without accepting an offer or taking a lease. If more than one server replies, an alert is shown (a second router plugged in by mistake, for example). The dialog says what is sent.
+- Address conflicts: when two devices reply for the same IP during the ARP sweep, a red box reports it in the device details.
+- Scan › Available IP addresses…: the addresses of the scanned range that did not reply, ready to copy, to choose a static IP. An "available" address may belong to a device that is turned off, and an address in the DHCP range may be handed out later.
+- Web page title of devices ("TP-Link Archer C6", "HP LaserJet"): it names devices that have no name. HTTP and HTTPS, certificate not checked, no credentials. "Web titles" setting.
+- Port scan of a device (Tools, or "Scan ports…" from a device): ports 1 to 1024 or a list, one device at a time. The command line refuses 0.0.0.0, broadcast, multicast, and an address outside the local network without `--outside-lan`.
+- Printers: ink or toner level and page count, read over SNMP in read-only mode. Community "public" by default, can be changed in the settings.
+- Scan › Client network…: give the network a name ("Smith & Co office"). NetScout recognizes it on the next visit by the MAC address of its gateway, with its favorites.
+- File › Client PDF report…: a report with the client's name, in the style of ScanDisk, with the changes since the last visit and the list of devices. Limitation: the PDF uses the standard Helvetica font (Windows-1252 character set), so a character outside that set, such as an ideogram or an emoji in a name, is written as "?".
+- Scan › Network shares…: the disk shares of all the servers and NAS devices found by the scan, ready to copy for an inventory, with "Analyze with ScanDisk". The "ScanDisk" button is also in the shares of a device's details.
+- Tools › Speed test…: the real throughput between two PCs on the local network, in both directions. The receiving PC only waits when asked, with a 6-digit code, and stops by itself. The Windows installer (with administrator rights) opens the firewall for NetScout on private networks only.
+- Command line: `--network`, `--public-ip`, `--dhcp`, `--free`, `--no-titles`, `--pdf`, and the `ports`, `printer`, `shares`, `scandisk` and `debit` commands.
 
-## 0.5.1 — 2 décembre 2026
+## 0.5.1 — December 2, 2026
 
-- Surveillance : les durées se saisissent en clair, en secondes, minutes ou heures (« 90 », « 2 min 30 », « 1 h »), pour l'intervalle personnalisé, le délai avant « déconnecté », la fenêtre des micro-coupures et la sonde de suivi. La valeur comprise s'affiche à côté (« soit 2 min 30 s »).
-- Sonde de suivi : le trafic annoncé compte aussi la requête ARP envoyée à chaque appareil qui ignore le ping, et cet ordinateur n'est plus sondé.
-- Diagnostic d'un appareil : un premier ping perdu ne fait plus passer en TCP pour de bon. NetScout bascule après 3 pings perdus d'affilée, et revient au ping dès que l'appareil y répond.
-- Les boîtes de dialogue prennent le clavier à l'ouverture : l'adresse du diagnostic se tape directement, et les touches ne vont plus à la barre de saisie de la fenêtre principale.
-- Sur un petit écran (1024 × 768), la fenêtre s'ouvre à sa taille, au lieu de dépasser à droite et en bas.
-- Après une mise à jour, ce message liste toutes les nouveautés depuis la version utilisée jusque-là, et non plus seulement la dernière.
-- En cas de plantage, un rapport est écrit dans crash.log, dans le dossier des données.
-- Paquets Linux : la fenêtre ne s'ouvrait pas sous X11 sans libxkbcommon-x11, libx11, libxcursor, libxi et libxrandr, désormais installées avec NetScout.
-- Accords corrigés : « 1 sonde, 1 réponse », « 1 appareil présent », « 1/1 adresse sondée ».
+- Monitoring: durations are typed in plain words, in seconds, minutes or hours ("90", "2 min 30", "1 h"), for the custom interval, the delay before "disconnected", the short outage window and the follow-up probe. The value understood is shown next to it ("that is 2 min 30 s").
+- Follow-up probe: the traffic shown also counts the ARP request sent to each device that ignores ping, and this computer is no longer probed.
+- Device diagnostics: a first lost ping no longer switches to TCP for good. NetScout switches after 3 pings lost in a row, and goes back to ping as soon as the device replies to it.
+- Dialog boxes take the keyboard when they open: the diagnostics address can be typed right away, and keys no longer go to the input field of the main window.
+- On a small screen (1024 × 768), the window opens at a size that fits, instead of going past the right and bottom edges.
+- After an update, this message lists all the changes since the version used until then, not only the latest one.
+- If NetScout crashes, a report is written to crash.log, in the data folder.
+- Linux packages: the window did not open under X11 without libxkbcommon-x11, libx11, libxcursor, libxi and libxrandr, which are now installed with NetScout.
+- French grammar fixes for singular counts ("1 probe, 1 reply", "1 device present", "1/1 address probed").
 
-## 0.5.0 — 1er décembre 2026
+## 0.5.0 — December 1, 2026
 
-- Appareils instables : la surveillance repère les micro-coupures, quand un appareil présent ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes. Au-delà de 3 en 10 minutes (réglable), un événement « instable » est écrit dans le journal et notifié. Un téléphone en veille ou qui ignore des pings n'est pas signalé.
-- Sonde de suivi des appareils présents toutes les 10 secondes (réglable de 5 à 60) ; la fenêtre indique le trafic qu'elle représente. Décocher la détection la coupe.
-- Diagnostic d'un appareil (clic droit, panneau de détails ou Outils › Diagnostic d'un appareil…) : une sonde toutes les 0,5 à 10 secondes, graphique de latence et de pertes, disponibilité, latence minimale, moyenne et maximale, liste des coupures avec leur heure, leur durée et les sondes perdues, export CSV.
-- Ligne de commande : netscout-cli monitor <ip> pour le même diagnostic, avec un bilan des coupures ; netscout-cli watch accepte --unstable, --unstable-window, --followup et --no-instability.
+- Unstable devices: monitoring detects short outages, when a present device stops replying to both ping and ARP, then comes back within 2 minutes. Above 3 in 10 minutes (adjustable), an "unstable" event is written to the log and notified. A phone in sleep mode or one that ignores some pings is not reported.
+- Follow-up probe of present devices every 10 seconds (adjustable from 5 to 60); the window shows the traffic it represents. Unchecking detection turns it off.
+- Device diagnostics (right-click, details panel or Tools › Device diagnostics…): one probe every 0.5 to 10 seconds, latency and packet loss chart, availability, minimum, average and maximum latency, list of outages with their time, duration and lost probes, CSV export.
+- Command line: netscout-cli monitor <ip> for the same diagnostics, with a summary of outages; netscout-cli watch accepts --unstable, --unstable-window, --followup and --no-instability.
 
-## 0.4.0 — 1er décembre 2026
+## 0.4.0 — December 1, 2026
 
-- Surveillance du réseau (Scan › Surveillance du réseau…) : NetScout repasse régulièrement sur le réseau et note dans un journal chaque appareil qui arrive, qui part ou qui change d'adresse IP.
-- Quatre rythmes au choix : Rapide (toutes les 10 secondes), Normal (toutes les minutes, conseillé), Discret (toutes les 5 minutes) ou Personnalisé. Le premier passage fait l'inventaire, sans notification.
-- Délai avant « déconnecté » réglable (5 minutes par défaut) : un téléphone en veille n'est plus annoncé parti puis revenu.
-- Notification du bureau à chaque événement, une seule notification groupée au-delà de trois ; en option, seulement pour les appareils jamais vus, et un son d'alerte.
-- Tâche de fond : la surveillance peut continuer NetScout fermé et reprendre à chaque ouverture de session. La décocher l'arrête et la retire.
-- Ligne de commande : netscout-cli watch, avec --journal pour relire le journal et --background on, off ou status.
-- Correctif du scan sous Linux : quand l'ordinateur était très chargé, des adresses sans appareil pouvaient apparaître « en ligne » (détection ICMP). Seule une vraie réponse au ping compte désormais.
+- Network monitoring (Scan › Network monitoring…): NetScout scans the network again at regular intervals and logs each device that joins, leaves or changes IP address.
+- Four rates to choose from: Fast (every 10 seconds), Normal (every minute, recommended), Low traffic (every 5 minutes) or Custom. The first scan takes an inventory, without notifications.
+- Adjustable delay before "disconnected" (5 minutes by default): a phone in sleep mode is no longer reported as leaving and coming back.
+- Desktop notification for each event, a single grouped notification above three; as options, only for devices never seen before, and an alert sound.
+- Background task: monitoring can continue with NetScout closed and resume each time you sign in. Unchecking it stops and removes it.
+- Command line: netscout-cli watch, with --journal to read the log again and --background on, off or status.
+- Scan fix on Linux: when the computer was under heavy load, addresses without a device could appear "online" (ICMP detection). Only a real ping reply counts now.
 
-## 0.3.1 — 13 novembre 2026
+## 0.3.1 — November 13, 2026
 
-- Windows : l'installateur propose deux types d'installation, « Installer NetScout sur cet ordinateur » ou « Version portable ». La version portable va dans un dossier autonome (sur le Bureau par défaut, modifiable) : ni raccourci, ni désinstallation, rien d'inscrit dans Windows.
-- Mode portable : un fichier portable.txt à côté de netscout.exe suffit pour que réglages, favoris et historique soient enregistrés dans le sous-dossier « donnees ». L'archive .zip est désormais portable de la même façon.
-- Aide › À propos indique où sont enregistrés les réglages et si NetScout est en version portable.
+- Windows: the installer offers two installation types, "Install NetScout on this computer" or "Portable version". The portable version goes in a self-contained folder (on the Desktop by default, can be changed): no shortcut, no uninstaller, nothing registered in Windows.
+- Portable mode: a portable.txt file next to netscout.exe is enough for settings, favorites and history to be saved in the "donnees" subfolder. The .zip archive is now portable in the same way.
+- Help › About shows where settings are saved and whether NetScout is the portable version.
 
-## 0.3.0 — 10 novembre 2026
+## 0.3.0 — November 10, 2026
 
-- Interface retravaillée : en-tête avec la plage et le bouton Scanner, tableau dans une carte, pastilles d'état colorées, icônes, panneau de détails en sections. Le tableau s'adapte à la largeur de la fenêtre.
-- Clic droit sur un appareil : un menu complet, identique sous Linux et Windows (détails, toutes les actions, favori, copie de l'IP, de la MAC, du nom, du lien ou de toutes les informations).
-- Loupe de zoom en bas à droite : boutons - et +, et liste des niveaux au clic sur le pourcentage.
-- NAS Synology, Ugreen et QNAP : reconnus à leur adresse MAC, avec un lien direct vers leur interface (DSM, UGOS, QTS) dans le panneau de détails et le menu du clic droit. Les ports 5000, 5001, 9443 et 9999 sont ajoutés aux services testés.
-- Bouton « Tout copier » dans le panneau de détails.
+- Redesigned interface: header with the range and the Scan button, table in a card, colored status badges, icons, details panel in sections. The table adapts to the width of the window.
+- Right-click on a device: a full menu, the same on Linux and Windows (details, all actions, favorite, copy the IP, MAC, name, link or all the information).
+- Zoom control at the bottom right: - and + buttons, and a list of levels when you click the percentage.
+- Synology, Ugreen and QNAP NAS devices: recognized by their MAC address, with a direct link to their interface (DSM, UGOS, QTS) in the details panel and the right-click menu. Ports 5000, 5001, 9443 and 9999 are added to the services checked.
+- "Copy all" button in the details panel.
 
-## 0.2.0 — 10 novembre 2026
+## 0.2.0 — November 10, 2026
 
-- Zoom de l'interface : Affichage › Zoom avant (Ctrl + +), Zoom arrière (Ctrl + -) et Taille normale (Ctrl + 0). Le niveau est gardé d'une ouverture à l'autre.
-- Scans récents : bouton « Récents » à côté de la plage et menu Scan › Scans récents, pour relancer une plage en un clic.
-- Historique des scans : bouton « Relancer » sur chaque scan enregistré.
-- Menu Aide, avec ces nouveautés et « À propos de NetScout ». Les nouveautés s'affichent d'elles-mêmes une fois après une mise à jour.
-- Windows : la fenêtre ne reste plus noire quand on la rouvre après l'avoir réduite.
+- Interface zoom: View › Zoom in (Ctrl + +), Zoom out (Ctrl + -) and Normal size (Ctrl + 0). The level is kept from one session to the next.
+- Recent scans: "Recent" button next to the range and Scan › Recent scans menu, to run a range again in one click.
+- Scan history: "Run again" button on each saved scan.
+- Help menu, with these release notes and "About NetScout". The release notes appear by themselves once after an update.
+- Windows: the window no longer stays black when you open it again after minimizing it.
 
-## 0.1.0-3 — 9 novembre 2026
+## 0.1.0-3 — November 9, 2026
 
-- Détection du système des hôtes : colonne « Système » (version de Windows, distribution Linux, appareil Apple…), avec dans le panneau de détails l'indice qui l'a révélé.
-- La détection se désactive dans Outils › Réglages, ou avec l'option --no-os de netscout-cli.
+- Detection of the hosts' operating system: "System" column (Windows version, Linux distribution, Apple device…), with the clue that revealed it in the details panel.
+- Detection can be turned off in Tools › Settings, or with the --no-os option of netscout-cli.
 
-## 0.1.0 pour Windows — 6 novembre 2026
+## 0.1.0 for Windows — November 6, 2026
 
-- Version Windows 10 et 11 : archive portable et installateur.
+- Windows 10 and 11 version: portable archive and installer.
 
-## 0.1.0-2 — 5 novembre 2026
+## 0.1.0-2 — November 5, 2026
 
-- Icône de la fenêtre et logo redessinés ; fabricant « Inconnu » au lieu de « MAC aléatoire ».
+- Redesigned window icon and logo; vendor "Unknown" instead of "Random MAC".
 
-## 0.1.0 — 5 novembre 2026
+## 0.1.0 — November 5, 2026
 
-- Première version : scan de plages IPv4 avec ping, repli TCP et table des voisins.
-- Noms des hôtes (DNS, mDNS, NetBIOS), fabricants et services ouverts.
-- Panneau de détails et actions : navigateur, SSH, partages SMB, bureau à distance, Wake-on-LAN, ping et traceroute.
-- Favoris, historique des scans avec nouveaux et disparus, exports CSV, JSON et HTML.
-- Mode ARP pour trouver les appareils qui ne répondent pas au ping.
-- Paquets pour CachyOS (Arch) et Fedora.
+- First version: scan of IPv4 ranges with ping, TCP fallback and neighbor table.
+- Host names (DNS, mDNS, NetBIOS), vendors and open services.
+- Details panel and actions: browser, SSH, SMB shares, remote desktop, Wake-on-LAN, ping and traceroute.
+- Favorites, scan history with new and missing devices, CSV, JSON and HTML exports.
+- ARP mode to find devices that do not reply to ping.
+- Packages for CachyOS (Arch) and Fedora.

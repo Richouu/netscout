@@ -71,7 +71,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#StageDir}\netscout.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\netscout-cli.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "{#StageDir}\LISEZMOI.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme
+; Le texte proposé en fin d'installation est celui de la langue choisie ; l'autre est copié aussi.
+Source: "{#StageDir}\README.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme; Languages: english
+Source: "{#StageDir}\README.txt"; DestDir: "{app}"; Flags: ignoreversion; Languages: french
+Source: "{#StageDir}\LISEZMOI.txt"; DestDir: "{app}"; Flags: ignoreversion isreadme; Languages: french
+Source: "{#StageDir}\LISEZMOI.txt"; DestDir: "{app}"; Flags: ignoreversion; Languages: english
 Source: "{#StageDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE.dependencies.txt"; DestDir: "{app}"; Flags: ignoreversion

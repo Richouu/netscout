@@ -35,6 +35,7 @@ cp "$root/target/$target/release/netscout.exe" "$root/target/$target/release/net
 # Fichiers texte en CRLF, pour le Bloc-notes et les anciens éditeurs Windows.
 crlf() { sed 's/\r*$/\r/' "$1" > "$2"; }
 crlf "$root/packaging/windows/LISEZMOI.txt" "$stage/LISEZMOI.txt"
+crlf "$root/packaging/windows/README.txt" "$stage/README.txt"
 crlf "$root/LICENSE" "$stage/LICENSE.txt"
 crlf "$root/crates/netscout-gui/ui/fonts/OFL.txt" "$stage/OFL.txt"
 # Le .zip est la version portable : réglages et historique dans son dossier.
