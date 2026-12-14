@@ -12,7 +12,7 @@ use netscout_core::iface;
 use netscout_core::networks::Networks;
 use netscout_core::range::{FREE_LIST_MAX, TargetSet, free_caveat};
 use netscout_core::scanner::ScanSummary;
-use netscout_core::settings::{self, Column, Settings};
+use netscout_core::settings::{self, Column, LanguageChoice, Settings};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{UiState, capitalize, rebuild_rows};
@@ -450,14 +450,63 @@ pub fn network_seen(window: &AppWindow, state: &mut UiState) {
         .set_network(known.as_ref().map(|(mac, _)| *mac));
     state.table.set_favorites(&state.favorites);
     rebuild_rows(state);
+    show_network_line(window, state);
+}
+
+/// Ligne sous l'en-tête : la fiche du réseau, précédée de son nom s'il est dans le carnet.
+fn show_network_line(window: &AppWindow, state: &UiState) {
+    let name = state
+        .networks
+        .as_ref()
+        .zip(state.sheet.as_ref().and_then(|sheet| sheet.gateway_mac))
+        .and_then(|(networks, mac)| networks.get(mac))
+        .map(|network| network.name.clone());
     let line = crate::app::network_line(state.sheet.as_ref(), state.public_ip.as_ref());
     window.set_network_line(
-        match known {
-            Some((_, name)) if !line.is_empty() => trf("Réseau « {} »   ·   {}", &[&name, &line]),
+        match name {
+            Some(name) if !line.is_empty() => trf("Réseau « {} »   ·   {}", &[&name, &line]),
             _ => line,
         }
         .into(),
     );
+}
+
+/// Rang du choix de langue dans Réglages ; la langue du système tant que rien n'est choisi.
+pub fn language_index(settings: &Settings) -> i32 {
+    let choice = settings.language.unwrap_or(LanguageChoice::System);
+    LanguageChoice::ALL
+        .iter()
+        .position(|candidate| *candidate == choice)
+        .and_then(|index| i32::try_from(index).ok())
+        .unwrap_or(0)
+}
+
+/// Langue choisie dans Réglages : enregistrée, puis appliquée tout de suite à la fenêtre.
+pub fn choose_language(window: &AppWindow, state: &mut UiState, index: i32) {
+    let Some(choice) = usize::try_from(index)
+        .ok()
+        .and_then(|index| LanguageChoice::ALL.get(index).copied())
+    else {
+        return;
+    };
+    state.settings.language = Some(choice);
+    save_settings_file(window, state);
+    window.set_language_choice(index);
+    crate::app::apply_language(choice.lang());
+    refresh_language(window, state);
+}
+
+/// Refait dans la langue courante les textes que le programme compose (les textes de la
+/// fenêtre suivent d'eux-mêmes).
+fn refresh_language(window: &AppWindow, state: &UiState) {
+    rebuild_rows(state);
+    details::refresh(window, state);
+    show_network_line(window, state);
+    let duration = window.get_duration().replace(',', ".");
+    window.set_duration(netscout_core::i18n::decimal(&duration).into());
+    window.set_arp_status(state.arp.describe().into());
+    crate::help::fill(window);
+    crate::watch::refresh_language(window, state);
 }
 
 fn save_networks(window: &AppWindow, state: &UiState) {

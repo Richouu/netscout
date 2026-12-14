@@ -857,3 +857,18 @@ msgstr "No events yet. The first scan lists devices already on the network witho
 
 msgid "2 min 30"
 msgstr "2 min 30"
+
+msgid "Langue"
+msgstr "Language"
+
+msgid "Langue du système"
+msgstr "System language"
+
+msgid "Langue du système : français si le système est en français, anglais sinon."
+msgstr "System language: French if the system is set to French, English otherwise."
+
+msgid "Français"
+msgstr "Français"
+
+msgid "English"
+msgstr "English"

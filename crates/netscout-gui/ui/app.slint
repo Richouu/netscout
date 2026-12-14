@@ -152,6 +152,7 @@ export component AppWindow inherits Window {
     in property <string> settings-error;
     in property <string> arp-status;
     in property <string> arp-command;
+    in property <int> language-choice;
     in-out property <string> favorite-label;
     in-out property <string> favorite-note;
     /// Plages des derniers scans, la plus récente en premier.
@@ -312,6 +313,7 @@ export component AppWindow inherits Window {
     callback show-settings();
     callback close-settings();
     callback save-settings();
+    callback choose-language(int);
     callback show-watch();
     callback close-watch();
     callback start-watch();
@@ -1325,8 +1327,12 @@ export component AppWindow inherits Window {
         error: root.settings-error;
         arp-status: root.arp-status;
         arp-command: root.arp-command;
+        language: root.language-choice;
         copy(text) => {
             root.copy-text(text);
+        }
+        choose-language(index) => {
+            root.choose-language(index);
         }
         close => {
             root.close-settings();

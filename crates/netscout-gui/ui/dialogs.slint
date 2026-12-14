@@ -1,6 +1,6 @@
 // Dialogues superposés à la fenêtre : historique des scans, réglages, nouveautés et à propos.
 
-import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 import { HistoryEntry, NetShareRow, ReleaseNotes, SettingsForm, Theme } from "types.slint";
 
 /// Fond assombri et carte centrée ; un clic hors de la carte ferme le dialogue.
@@ -187,9 +187,13 @@ export component SettingsDialog inherits Overlay {
     /// État du mode ARP sur cette machine, et la commande qui l'active s'il manque le privilège.
     in property <string> arp-status;
     in property <string> arp-command;
+    /// Rang du choix de langue : langue du système, français, anglais.
+    in property <int> language;
 
     callback save();
     callback copy(string);
+    /// Appliqué tout de suite, sans attendre l'enregistrement des autres réglages.
+    callback choose-language(int);
 
     title: @tr("Réglages");
     focuses-field: true;
@@ -202,6 +206,33 @@ export component SettingsDialog inherits Overlay {
         VerticalLayout {
             spacing: 10px;
             padding-right: 12px;
+
+            Text {
+                color: Palette.foreground;
+                font-weight: 600;
+                text: @tr("Langue");
+            }
+
+            HorizontalLayout {
+                alignment: start;
+
+                ComboBox {
+                    min-width: 220px;
+                    // Chaque langue garde son nom dans sa propre langue.
+                    model: [@tr("Langue du système"), @tr("Français"), @tr("English")];
+                    current-index: root.language;
+                    selected => {
+                        root.choose-language(self.current-index);
+                    }
+                }
+            }
+
+            Text {
+                color: Palette.foreground;
+                opacity: 0.7;
+                wrap: word-wrap;
+                text: @tr("Langue du système : français si le système est en français, anglais sinon.");
+            }
 
             Text {
                 color: Palette.foreground;

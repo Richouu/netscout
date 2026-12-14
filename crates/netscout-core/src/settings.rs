@@ -7,7 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::i18n::{tr, trf};
+use crate::i18n::{self, Lang, tr, trf};
 use crate::scanner::{self, DEFAULT_TCP_PORTS, ScanConfig};
 use crate::services::{DEFAULT_SERVICE_PORTS, PREVIOUS_DEFAULT_SERVICE_PORTS};
 use crate::store::{self, StoreError};
@@ -36,6 +36,38 @@ pub enum Column {
     Detection,
     Services,
     Os,
+}
+
+/// Langue choisie dans Réglages : celle du système, ou une langue imposée.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LanguageChoice {
+    System,
+    Fr,
+    En,
+}
+
+impl LanguageChoice {
+    /// Dans l'ordre du choix proposé par la fenêtre.
+    pub const ALL: [LanguageChoice; 3] = [Self::System, Self::Fr, Self::En];
+
+    pub fn lang(self) -> Lang {
+        match self {
+            Self::System => i18n::system(),
+            Self::Fr => Lang::Fr,
+            Self::En => Lang::En,
+        }
+    }
+}
+
+/// Langue des réglages : une valeur inconnue (fichier retouché, version future) est ignorée
+/// sans faire perdre les autres réglages.
+fn lenient_language<'de, D>(deserializer: D) -> Result<Option<LanguageChoice>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<toml::Value>::deserialize(deserializer)?;
+    Ok(value.and_then(|value| LanguageChoice::deserialize(value).ok()))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +106,13 @@ pub struct Settings {
     pub progress_at_bottom: bool,
     /// Dernière version dont l'utilisateur a vu les nouveautés.
     pub seen_version: Option<String>,
+    /// Langue choisie dans Réglages ; absente tant que l'utilisateur n'a rien choisi.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_language"
+    )]
+    pub language: Option<LanguageChoice>,
     /// Surveillance des arrivées et départs.
     pub watch: WatchSettings,
 }
@@ -101,6 +140,7 @@ impl Default for Settings {
             zoom_percent: 100,
             progress_at_bottom: false,
             seen_version: None,
+            language: None,
             watch: WatchSettings::default(),
         }
     }
@@ -150,6 +190,12 @@ pub enum SettingsError {
 }
 
 impl Settings {
+    /// Langue de l'interface : celle choisie dans Réglages, sinon celle du système.
+    pub fn ui_language(&self) -> Lang {
+        self.language
+            .map_or_else(i18n::system, LanguageChoice::lang)
+    }
+
     /// Réglages enregistrés ; les valeurs par défaut si le fichier n'existe pas.
     pub fn load(path: &Path) -> Result<Self, StoreError> {
         match store::read_optional(path)? {
@@ -341,6 +387,31 @@ mod tests {
             !settings.progress_at_bottom,
             "barre de progression en haut par défaut"
         );
+    }
+
+    #[test]
+    fn language_choice_is_kept_and_an_unknown_one_is_ignored() {
+        let dir = TempDir::new("language");
+        let path = dir.0.join("settings.toml");
+        assert_eq!(Settings::default().language, None);
+        for choice in LanguageChoice::ALL {
+            let settings = Settings {
+                language: Some(choice),
+                ..Settings::default()
+            };
+            settings.save(&path).unwrap();
+            assert_eq!(Settings::load(&path).unwrap().language, Some(choice));
+        }
+        std::fs::write(&path, "language = \"en\"\nzoom_percent = 125\n").unwrap();
+        let settings = Settings::load(&path).unwrap();
+        assert_eq!(settings.language, Some(LanguageChoice::En));
+        assert_eq!(settings.ui_language(), Lang::En);
+        for unknown in ["\"de\"", "3", "[\"fr\"]"] {
+            std::fs::write(&path, format!("language = {unknown}\nzoom_percent = 125\n")).unwrap();
+            let settings = Settings::load(&path).unwrap();
+            assert_eq!(settings.language, None, "{unknown}");
+            assert_eq!(settings.zoom_percent, 125, "{unknown}");
+        }
     }
 
     #[test]

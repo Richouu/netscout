@@ -230,6 +230,11 @@ fn entry_row(entry: &JournalEntry) -> WatchEntry {
     }
 }
 
+/// Journal refait dans la langue qui vient d'être choisie.
+pub(crate) fn refresh_language(window: &AppWindow, state: &UiState) {
+    show_entries(window, &state.watch.entries);
+}
+
 fn show_entries(window: &AppWindow, entries: &[JournalEntry]) {
     let rows: Vec<WatchEntry> = entries
         .iter()

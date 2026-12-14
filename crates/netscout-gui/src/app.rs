@@ -125,6 +125,8 @@ impl App {
 
         let (paths, mut settings, favorites, mut problems) = load_library();
         let networks = load_networks(paths.as_ref(), &mut problems);
+        apply_language(settings.ui_language());
+        window.set_language_choice(library::language_index(&settings));
         // Avant tout enregistrement : distingue un premier lancement d'une mise à jour.
         let existing_user = paths
             .as_ref()
@@ -419,6 +421,11 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
 
     let call = with_state(window, state);
     window.on_save_settings(move || call(&library::save_settings));
+
+    let call = with_state(window, state);
+    window.on_choose_language(move |index| {
+        call(&|window, state| library::choose_language(window, state, index));
+    });
 
     let call = with_state(window, state);
     window.on_show_watch(move || call(&watch::show));

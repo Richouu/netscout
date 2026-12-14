@@ -26,6 +26,8 @@
 //! (à ne lancer que dans un conteneur ou une VM : l'unité ou la valeur Run est vraiment écrite), `zoom=N` zoome de N crans
 //! (négatif : dézoome), `minimize` réduit la fenêtre puis la rouvre 2 s plus tard (écran noir
 //! sous Windows : capturer alors la vraie fenêtre, la capture de Slint redessine tout),
+//! `language=N[,IP]` ouvre la fiche de cet appareil et les réglages, puis choisit la langue N
+//! (0 : système, 1 : français, 2 : anglais),
 //! `rightclick=x,y` fait un clic droit à cette position (pixels logiques). Pour ne pas toucher aux données de l'utilisateur, lancer avec
 //! `XDG_CONFIG_HOME` et `XDG_DATA_HOME` pointant vers un dossier jetable.
 //! La variable `SNAPSHOT_SIZE=LxH` fixe la taille de la fenêtre, en pixels logiques.
@@ -148,6 +150,15 @@ fn main() -> Result<()> {
             "shares" => Some(ActionKind::ListShares),
             "copy" => {
                 window.invoke_copy_text(value.into());
+                return;
+            }
+            "language" => {
+                let (index, ip) = value.split_once(',').unwrap_or((value, ""));
+                if !ip.is_empty() {
+                    window.invoke_select_host(ip.into());
+                }
+                window.invoke_show_settings();
+                window.invoke_choose_language(index.parse().unwrap_or(0));
                 return;
             }
             "portscan" => {
