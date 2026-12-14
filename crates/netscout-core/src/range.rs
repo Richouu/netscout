@@ -5,6 +5,8 @@ use std::net::Ipv4Addr;
 use ipnet::Ipv4Net;
 use thiserror::Error;
 
+use crate::i18n::{tr, trf};
+
 /// Au-delà de ce nombre d'adresses, l'interface demande confirmation avant de lancer le scan.
 pub const LARGE_SCAN_THRESHOLD: u64 = 65_536;
 
@@ -12,22 +14,26 @@ pub const LARGE_SCAN_THRESHOLD: u64 = 65_536;
 pub const FREE_LIST_MAX: u64 = 4096;
 
 /// Ce que vaut une adresse « libre », à afficher avec la liste.
-pub const FREE_CAVEAT: &str = "« Libre » veut seulement dire : aucune réponse pendant ce scan. \
-Un appareil éteint, en veille ou qui ignore les sondes peut déjà utiliser l'adresse. \
-Une adresse de la plage DHCP de la box peut aussi être distribuée plus tard : \
-pour une IP fixe, choisissez-la hors de cette plage.";
+pub fn free_caveat() -> &'static str {
+    tr(
+        "« Libre » veut seulement dire : aucune réponse pendant ce scan. Un appareil éteint, en \
+        veille ou qui ignore les sondes peut déjà utiliser l'adresse. Une adresse de la plage DHCP \
+        de la box peut aussi être distribuée plus tard : pour une IP fixe, choisissez-la hors de \
+        cette plage.",
+    )
+}
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum RangeError {
-    #[error("aucune adresse indiquée")]
+    #[error("{}", tr("aucune adresse indiquée"))]
     Empty,
-    #[error("« {0} » n'est pas une adresse IPv4 valide")]
+    #[error("{}", trf("« {} » n'est pas une adresse IPv4 valide", &[.0]))]
     InvalidAddress(String),
-    #[error("« {0} » n'est pas un réseau CIDR valide")]
+    #[error("{}", trf("« {} » n'est pas un réseau CIDR valide", &[.0]))]
     InvalidCidr(String),
-    #[error("plage « {0} » inversée : la fin précède le début")]
+    #[error("{}", trf("plage « {} » inversée : la fin précède le début", &[.0]))]
     Reversed(String),
-    #[error("« {0} » : IPv6 n'est pas pris en charge")]
+    #[error("{}", trf("« {} » : IPv6 n'est pas pris en charge", &[.0]))]
     Ipv6(String),
 }
 

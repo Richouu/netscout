@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::i18n::{tr, trf};
 use crate::mac::MacAddr;
 
 #[cfg(windows)]
@@ -23,11 +24,11 @@ const SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Error)]
 pub enum NeighborError {
-    #[error("connexion à la table des voisins impossible : {0}")]
+    #[error("{}", trf("connexion à la table des voisins impossible : {}", &[.0]))]
     Connection(std::io::Error),
-    #[error("lecture de la table des voisins impossible : {0}")]
+    #[error("{}", trf("lecture de la table des voisins impossible : {}", &[.0]))]
     Request(String),
-    #[error("la table des voisins n'a pas répondu à temps")]
+    #[error("{}", tr("la table des voisins n'a pas répondu à temps"))]
     Timeout,
 }
 

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{tr, trf};
 use crate::inspect::Inspection;
 use crate::mac::MacAddr;
 use crate::names::HostName;
@@ -32,9 +33,9 @@ pub enum Presence {
 impl Presence {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Online => "En ligne",
-            Self::Offline => "Hors-ligne",
-            Self::Free => "Libre",
+            Self::Online => tr("En ligne"),
+            Self::Offline => tr("Hors-ligne"),
+            Self::Free => tr("Libre"),
         }
     }
 }
@@ -156,13 +157,11 @@ impl HostRecord {
         }
         let mut macs: Vec<String> = self.mac.iter().map(ToString::to_string).collect();
         macs.extend(self.conflict_macs.iter().map(ToString::to_string));
-        Some(format!(
+        Some(trf(
             "Conflit d'adresses : {} cartes répondent pour {} ({}). Deux appareils ont la même \
              adresse IP et se coupent l'un l'autre : vérifiez les adresses fixes, ou cherchez un \
              second serveur DHCP.",
-            macs.len(),
-            self.ip,
-            macs.join(", ")
+            &[&macs.len(), &self.ip, &macs.join(", ")],
         ))
     }
 

@@ -16,6 +16,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpStream;
 
+use crate::i18n::{tr, trf};
 use crate::icmp;
 use crate::inspect::InspectContext;
 use crate::mdns;
@@ -53,14 +54,14 @@ pub enum OsEvidence {
 impl OsEvidence {
     pub fn label(self) -> &'static str {
         match self {
-            Self::Smb => "partage de fichiers (SMB)",
-            Self::Rdp => "Bureau à distance (RDP)",
-            Self::Ssh => "bannière SSH",
-            Self::Mdns => "annonce mDNS",
-            Self::Http => "serveur web",
-            Self::Name => "nom de l'hôte",
-            Self::Port => "port ouvert",
-            Self::Ttl => "durée de vie du ping (TTL)",
+            Self::Smb => tr("partage de fichiers (SMB)"),
+            Self::Rdp => tr("Bureau à distance (RDP)"),
+            Self::Ssh => tr("bannière SSH"),
+            Self::Mdns => tr("annonce mDNS"),
+            Self::Http => tr("serveur web"),
+            Self::Name => tr("nom de l'hôte"),
+            Self::Port => tr("port ouvert"),
+            Self::Ttl => tr("durée de vie du ping (TTL)"),
         }
     }
 }
@@ -93,7 +94,7 @@ impl OsGuess {
     pub fn label(&self) -> String {
         match self.certainty {
             OsCertainty::Exact => self.name.clone(),
-            OsCertainty::Likely => format!("{} (probable)", self.name),
+            OsCertainty::Likely => trf("{} (probable)", &[&self.name]),
         }
     }
 }
@@ -193,19 +194,21 @@ fn strong_guess(findings: &Findings) -> Option<OsGuess> {
             let ssh = findings
                 .ssh
                 .as_ref()
-                .filter(|ssh| ssh.name != GENERIC_UNIX)?;
+                .filter(|ssh| ssh.name != generic_unix())?;
             Some(OsGuess::likely(ssh.name.clone(), OsEvidence::Ssh))
         })
 }
 
 /// Bannière OpenSSH sans distribution : moins parlante qu'un nom ou un port.
-const GENERIC_UNIX: &str = "Linux ou Unix";
+pub(crate) fn generic_unix() -> &'static str {
+    tr("Linux ou Unix")
+}
 
 fn weak_guess(findings: &Findings) -> Option<OsGuess> {
     // Une version NTLM sans numéro de build n'est pas Windows : c'est Samba qui répond.
     let samba = findings.smb.is_some_and(|version| version.build == 0);
     if samba {
-        return Some(OsGuess::likely("Linux ou NAS (Samba)", OsEvidence::Smb));
+        return Some(OsGuess::likely(tr("Linux ou NAS (Samba)"), OsEvidence::Smb));
     }
     let ssh = findings.ssh.as_ref()?;
     Some(OsGuess::likely(ssh.name.clone(), OsEvidence::Ssh))
@@ -251,9 +254,9 @@ fn name_hint(names: &[HostName]) -> Option<OsGuess> {
 /// Valeurs de départ courantes, diminuées d'un par routeur traversé.
 fn ttl_guess(ttl: u8) -> OsGuess {
     let family = match ttl {
-        0..=64 => "Linux, macOS ou mobile",
+        0..=64 => tr("Linux, macOS ou mobile"),
         65..=128 => "Windows",
-        _ => "Équipement réseau",
+        _ => tr("Équipement réseau"),
     };
     OsGuess::likely(family, OsEvidence::Ttl)
 }
@@ -328,7 +331,7 @@ mod tests {
     #[test]
     fn generic_ssh_banner_is_a_last_resort() {
         let findings = Findings {
-            ssh: ssh(GENERIC_UNIX, false),
+            ssh: ssh(generic_unix(), false),
             ..Findings::default()
         };
         assert_eq!(strong_guess(&findings), None);

@@ -37,7 +37,7 @@ pub async fn run(args: PortsArgs) -> Result<ExitCode> {
     portscan::check_target(args.ip, &networks, args.outside_lan).map_err(anyhow::Error::msg)?;
     let ports = portscan::parse_ports(&args.ports).map_err(anyhow::Error::msg)?;
     let cancel = ctrl_c_token();
-    eprintln!("{}", portscan::WARNING);
+    eprintln!("{}", portscan::warning());
     eprintln!(
         "Scan de {} sur {} (connexions TCP, {} à la fois). Ctrl+C pour arrêter.",
         count(ports.len() as u64, "port"),

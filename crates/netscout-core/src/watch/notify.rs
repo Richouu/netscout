@@ -5,6 +5,7 @@
 use thiserror::Error;
 
 use super::{Event, WatchSettings, format_duration};
+use crate::i18n::{tr, trf};
 
 /// Au-delà de ce nombre d'événements dans un même passage, une seule notification les regroupe.
 pub const MAX_SEPARATE_NOTICES: usize = 3;
@@ -17,7 +18,7 @@ pub struct Notice {
 }
 
 #[derive(Debug, Error)]
-#[error("notification impossible : {0}")]
+#[error("{}", trf("notification impossible : {}", &[.0]))]
 pub struct NotifyError(String);
 
 /// Envoi d'une notification, remplaçable dans les tests.
@@ -47,13 +48,13 @@ pub fn notices(events: &[Event], settings: &WatchSettings) -> Vec<Notice> {
             .take(MAX_SEPARATE_NOTICES)
             .map(|event| event.describe())
             .collect();
-        lines.push(if others == 1 {
-            "… et 1 autre".to_owned()
-        } else {
-            format!("… et {others} autres")
-        });
+        lines.push(crate::i18n::plural(
+            others as u64,
+            "… et {} autre",
+            "… et {} autres",
+        ));
         return vec![Notice {
-            title: format!("NetScout : {} changements sur le réseau", wanted.len()),
+            title: trf("NetScout : {} changements sur le réseau", &[&wanted.len()]),
             body: lines.join("\n"),
             sound: settings.sound,
         }];
@@ -65,22 +66,24 @@ pub fn notices(events: &[Event], settings: &WatchSettings) -> Vec<Notice> {
                 Event::Arrived {
                     device,
                     unknown: true,
-                } => ("Appareil jamais vu sur le réseau", device.label()),
-                Event::Arrived { device, .. } => ("Appareil connecté", device.label()),
+                } => (tr("Appareil jamais vu sur le réseau"), device.label()),
+                Event::Arrived { device, .. } => (tr("Appareil connecté"), device.label()),
                 Event::Left {
                     device,
                     absent_secs,
                 } => (
-                    "Appareil hors-ligne",
-                    format!(
+                    tr("Appareil hors-ligne"),
+                    trf(
                         "{}\nPlus de réponse depuis {}",
-                        device.label(),
-                        format_duration(std::time::Duration::from_secs(*absent_secs))
+                        &[
+                            &device.label(),
+                            &format_duration(std::time::Duration::from_secs(*absent_secs)),
+                        ],
                     ),
                 ),
                 Event::IpChanged { device, previous } => (
-                    "Changement d'adresse IP",
-                    format!("{}\nAncienne adresse : {previous}", device.label()),
+                    tr("Changement d'adresse IP"),
+                    trf("{}\nAncienne adresse : {}", &[&device.label(), previous]),
                 ),
                 Event::Unstable {
                     device,
@@ -88,11 +91,14 @@ pub fn notices(events: &[Event], settings: &WatchSettings) -> Vec<Notice> {
                     window_secs,
                     ..
                 } => (
-                    "Appareil instable",
-                    format!(
-                        "{}\n{outages} micro-coupures en {}",
-                        device.label(),
-                        format_duration(std::time::Duration::from_secs(*window_secs))
+                    tr("Appareil instable"),
+                    trf(
+                        "{}\n{} micro-coupures en {}",
+                        &[
+                            &device.label(),
+                            outages,
+                            &format_duration(std::time::Duration::from_secs(*window_secs)),
+                        ],
                     ),
                 ),
                 Event::Started { .. } | Event::Stopped => return None,

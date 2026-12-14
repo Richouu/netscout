@@ -16,7 +16,7 @@ pub const WINDOWS_ARG: &str = "--watch-background";
 pub enum BackgroundError {
     #[error("{0}")]
     Unsupported(String),
-    #[error("{command} a échoué : {detail}")]
+    #[error("{}", crate::i18n::trf("{} a échoué : {}", &[.command, .detail]))]
     Command { command: String, detail: String },
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -81,7 +81,9 @@ mod linux {
             .to_str()
             .filter(|path| !path.contains(['\n', '\r']))
             .ok_or_else(|| {
-                BackgroundError::Unsupported("chemin du programme inutilisable par systemd".into())
+                BackgroundError::Unsupported(
+                    crate::i18n::tr("chemin du programme inutilisable par systemd").into(),
+                )
             })?;
         Ok(format!(
             "# Écrit par NetScout (Surveillance › En tâche de fond) ; le désactiver dans NetScout\n\
@@ -110,11 +112,14 @@ mod linux {
     impl Background {
         pub fn new() -> Result<Self, BackgroundError> {
             let dirs = directories::BaseDirs::new().ok_or_else(|| {
-                BackgroundError::Unsupported("dossier personnel introuvable".into())
+                BackgroundError::Unsupported(
+                    crate::i18n::tr("dossier personnel introuvable").into(),
+                )
             })?;
             let systemctl = which::which("systemctl").map_err(|_| {
                 BackgroundError::Unsupported(
-                    "systemctl introuvable : la tâche de fond demande systemd".into(),
+                    crate::i18n::tr("systemctl introuvable : la tâche de fond demande systemd")
+                        .into(),
                 )
             })?;
             Ok(Self::with(

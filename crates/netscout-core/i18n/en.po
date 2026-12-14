@@ -42,7 +42,7 @@ msgid "Aucun partage disque visible."
 msgstr "No visible disk shares."
 
 msgid "Aucun réseau dans le carnet."
-msgstr "No networks in the book."
+msgstr "No saved networks."
 
 msgid "Aucun serveur de fichiers (SMB) dans ce scan."
 msgstr "No file servers (SMB) in this scan."
@@ -54,13 +54,13 @@ msgid "Aucune interface active."
 msgstr "No active interface."
 
 msgid "Carnet des réseaux illisible : rien ne sera enregistré."
-msgstr "Network book unreadable: nothing will be saved."
+msgstr "Could not read the saved networks. Nothing will be saved."
 
 msgid "Carnet des réseaux illisible : {}."
-msgstr "Network book unreadable: {}."
+msgstr "Could not read the saved networks: {}."
 
 msgid "Carnet des réseaux non enregistré : {}"
-msgstr "Network book not saved: {}"
+msgstr "Could not save the networks: {}"
 
 msgid "Ce qui a changé :"
 msgstr "What has changed:"
@@ -81,7 +81,7 @@ msgid "Détails enregistrés dans :\n{}"
 msgstr "Details saved in:\n{}"
 
 msgid "En attente sur {0}. Sur l'autre PC : Outils › Test de débit, adresse {0}, code ci-dessus. Si l'autre PC ne peut pas se connecter, le pare-feu de ce PC bloque le port TCP {1} : autorisez NetScout sur le réseau privé."
-msgstr "Waiting on {0}. On the other PC: Tools › Speed test, address {0}, code above. If the other PC cannot connect, this PC's firewall is blocking TCP port {1}: allow NetScout on the private network."
+msgstr "Listening on {0}. On the other PC, open Tools › Speed test and enter {0} and the code above. If it cannot connect, check whether this PC's firewall is blocking TCP port {1}. If so, allow NetScout on the private network."
 
 msgid "Erreur : {}"
 msgstr "Error: {}"
@@ -123,7 +123,7 @@ msgid "IP publique : {}"
 msgstr "Public IP: {}"
 
 msgid "Identifiants refusés, réessayez."
-msgstr "Credentials refused, try again."
+msgstr "Sign-in failed. Check your username and password and try again."
 
 msgid "Importer une liste d'adresses"
 msgstr "Import an address list"
@@ -138,7 +138,7 @@ msgid "La plage compte {} adresses : la liste s'arrête à {}."
 msgstr "The range has {} addresses: the list stops at {}."
 
 msgid "Le code a 6 chiffres."
-msgstr "The code has 6 digits."
+msgstr "Enter the 6-digit code."
 
 msgid "Lecture impossible : {}"
 msgstr "Cannot read: {}"
@@ -183,10 +183,10 @@ msgid "Pas de réponse (séq. {})"
 msgstr "No reply (seq. {})"
 
 msgid "Passerelle ou sa MAC inconnue : ce réseau ne peut pas être reconnu."
-msgstr "Gateway or its MAC unknown: this network cannot be recognized."
+msgstr "NetScout could not identify this network because the gateway or its MAC address is unknown."
 
 msgid "Passerelle {}, MAC {} : c'est elle qui reconnaît ce réseau."
-msgstr "Gateway {}, MAC {}: it is what identifies this network."
+msgstr "Gateway {}, MAC {}: NetScout uses this MAC address to identify the network."
 
 msgid "Ping indisponible : sondes TCP uniquement."
 msgstr "Ping unavailable: TCP probes only."
@@ -228,7 +228,7 @@ msgid "Réglages enregistrés."
 msgstr "Settings saved."
 
 msgid "Réglages enregistrés. Délai porté à {} : jamais moins de deux passages."
-msgstr "Settings saved. Delay raised to {}: never less than two passes."
+msgstr "Settings saved. Delay increased to {} to allow time for two scans."
 
 msgid "Réglages ignorés : {}."
 msgstr "Settings ignored: {}."
@@ -246,7 +246,7 @@ msgid "Scan du réseau avant le rapport…"
 msgstr "Scanning the network before the report…"
 
 msgid "Scan du {} — {}"
-msgstr "Scan of {} — {}"
+msgstr "Scan on {} — {}"
 
 msgid "ScanDisk analyse {}."
 msgstr "ScanDisk is analyzing {}."
@@ -258,7 +258,7 @@ msgid "Services"
 msgstr "Services"
 
 msgid "Seuil : un nombre de micro-coupures, de {} à {}."
-msgstr "Threshold: a number of micro-outages, from {} to {}."
+msgstr "Threshold: enter a number of short outages from {} to {}."
 
 msgid "Sonde de suivi"
 msgstr "Follow-up probe"
@@ -300,13 +300,13 @@ msgid "de {} à {}"
 msgstr "from {} to {}"
 
 msgid "durée de la sonde à corriger"
-msgstr "probe interval needs fixing"
+msgstr "Enter a valid follow-up probe interval"
 
 msgid "perdue"
 msgstr "lost"
 
 msgid "programme de surveillance introuvable à côté de NetScout"
-msgstr "monitoring program not found next to NetScout"
+msgstr "The monitoring program was not found in the NetScout folder"
 
 msgid "rapport-{}-{}.pdf"
 msgstr "report-{}-{}.pdf"
@@ -345,10 +345,10 @@ msgid "{} : « {} » n'est pas un nombre valide"
 msgstr "{}: \"{}\" is not a valid number"
 
 msgid "{} adresse libre"
-msgstr "{} free address"
+msgstr "{} available IP address"
 
 msgid "{} adresses libres"
-msgstr "{} free addresses"
+msgstr "{} available IP addresses"
 
 msgid "{} hôte exporté vers {}"
 msgstr "{} host exported to {}"
@@ -369,22 +369,22 @@ msgid "{} perdues"
 msgstr "{} lost"
 
 msgid "{} port essayé"
-msgstr "{} port tried"
+msgstr "{} port checked"
 
 msgid "{} port ouvert"
 msgstr "{} open port"
 
 msgid "{} port à essayer…"
-msgstr "{} port to try…"
+msgstr "{} port to check…"
 
 msgid "{} ports essayés"
-msgstr "{} ports tried"
+msgstr "{} ports checked"
 
 msgid "{} ports ouverts"
 msgstr "{} open ports"
 
 msgid "{} ports à essayer…"
-msgstr "{} ports to try…"
+msgstr "{} ports to check…"
 
 msgid "{} serveur"
 msgstr "{} server"
@@ -411,13 +411,13 @@ msgid "{} sur {} dans {}."
 msgstr "{} of {} in {}."
 
 msgid "{} sur {}. Liste sans identifiants : un serveur qui en demande est signalé."
-msgstr "{} on {}. Listed without credentials: a server that asks for them is flagged."
+msgstr "{} on {}. NetScout lists shares without signing in and flags servers that require credentials."
 
-msgid "{}. Ouvrez sa fiche, bouton « Partages », pour vous connecter."
-msgstr "{}. Open its sheet, \"Shares\" button, to sign in."
+msgid "{}. Ouvrez sa fiche, bouton « Lister les partages », pour vous connecter."
+msgstr "{}. To sign in, open the device details and click \"List the shares\"."
 
 msgid "{}/{} ports essayés"
-msgstr "{}/{} ports tried"
+msgstr "{}/{} ports checked"
 
 msgid "{}{}, dernière visite le {}"
 msgstr "{}{}, last visit on {}"
@@ -427,3 +427,1014 @@ msgstr "\"{}\" is not an IPv4 address."
 
 msgid "Échec de l'envoi du paquet de réveil : {}"
 msgstr "Failed to send the wake-up packet: {}"
+
+msgid " Cet ordinateur a une adresse fixe."
+msgstr " This computer has a static address."
+
+msgid " Serveur DHCP de cet ordinateur : {}. Un second serveur ne se voit pas sans la recherche, mais les conflits d'adresses qu'il provoque sont signalés au scan."
+msgstr " DHCP server for this computer: {}. A second server cannot be detected without the search, but the address conflicts it causes are reported by the scan."
+
+msgid ", dont {} qui ignore le ping (ping puis ARP)"
+msgstr ", including {} that ignores ping (ping, then ARP)"
+
+msgid ", dont {} qui ignorent le ping (ping puis ARP)"
+msgstr ", including {} that ignore ping (ping, then ARP)"
+
+msgid ", latence {} / {} / {} ms (min / moyenne / max)"
+msgstr ", latency {} / {} / {} ms (min / average / max)"
+
+msgid ", réponse en {} ms en moyenne, {} ms au plus"
+msgstr ", replies in {} ms on average, {} ms at most"
+
+msgid ", toujours en cours"
+msgstr ", still running"
+
+msgid "AFP (partage Apple)"
+msgstr "AFP (Apple file sharing)"
+
+msgid "ARP seul"
+msgstr "ARP only"
+
+msgid "Absent depuis la visite"
+msgstr "Gone since the last scan"
+
+msgid "Adresses IP libres"
+msgstr "Available IP addresses"
+
+msgid "Alertes"
+msgstr "Alerts"
+
+msgid "Appareil"
+msgstr "Device"
+
+msgid "Appareil connecté"
+msgstr "Device connected"
+
+msgid "Appareil hors-ligne"
+msgstr "Device offline"
+
+msgid "Appareil instable"
+msgstr "Unstable device"
+
+msgid "Appareil instable : {}, {} micro-coupures en {}{}"
+msgstr "Unstable device: {}, {} short outages in {}{}"
+
+msgid "Appareil jamais vu sur le réseau"
+msgstr "Device never seen on the network"
+
+msgid "Appareils absents ({})"
+msgstr "Devices gone ({})"
+
+msgid "Appareils en ligne ({})"
+msgstr "Online devices ({})"
+
+msgid "Appareils instables"
+msgstr "Unstable devices"
+
+msgid "Appareils instables ({})"
+msgstr "Unstable devices ({})"
+
+msgid "Arrivée : {}"
+msgstr "Connected: {}"
+
+msgid "Arrivée d'un appareil jamais vu : {}"
+msgstr "New device connected, never seen before: {}"
+
+msgid "Attention : {} serveurs DHCP répondent ({}). Un second serveur, souvent une box ou un routeur branché par erreur, distribue des adresses qui coupent les appareils du réseau."
+msgstr "Warning: {} DHCP servers are replying ({}). A second server, often an internet box or a router plugged in by mistake, hands out addresses that cut devices off the network."
+
+msgid "Aucun appareil instable pendant la période."
+msgstr "No unstable devices during the period."
+
+msgid "Aucun appareil instable."
+msgstr "No unstable devices."
+
+msgid "Aucun changement : les mêmes appareils sont présents."
+msgstr "No changes: the same devices are present."
+
+msgid "Aucun changement pendant la période."
+msgstr "No changes during the period."
+
+msgid "Aucun conflit d'adresse IP."
+msgstr "No IP address conflicts."
+
+msgid "Aucun serveur DHCP n'a répondu : les adresses sont peut-être fixes, ou le serveur ne répond pas à cet ordinateur."
+msgstr "No DHCP server replied: addresses may be static, or the server does not reply to this computer."
+
+msgid "Bureau à distance (RDP)"
+msgstr "Remote desktop (RDP)"
+
+msgid "Caméra Dahua"
+msgstr "Dahua camera"
+
+msgid "Changement d'IP : {}, {} → {}"
+msgstr "IP change: {}, {} → {}"
+
+msgid "Changement d'adresse IP"
+msgstr "IP address change"
+
+msgid "Chronologie"
+msgstr "Timeline"
+
+msgid "Chronologie des connexions et déconnexions ({})"
+msgstr "Timeline of connections and disconnections ({})"
+
+msgid "Comparaison avec le scan du {} ({} appareils en ligne)."
+msgstr "Compared with the scan on {} ({} devices online)."
+
+msgid "Conflit d'adresse IP"
+msgstr "IP address conflict"
+
+msgid "Conflit d'adresses : {} cartes répondent pour {} ({}). Deux appareils ont la même adresse IP et se coupent l'un l'autre : vérifiez les adresses fixes, ou cherchez un second serveur DHCP."
+msgstr "Address conflict: {} network cards answer for {} ({}). Two devices have the same IP address and cut each other off: check static addresses, or look for a second DHCP server."
+
+msgid "Coupures"
+msgstr "Outages"
+
+msgid "Critère"
+msgstr "Criterion"
+
+msgid "Date"
+msgstr "Date"
+
+msgid "Depuis la dernière visite : {}, {}."
+msgstr "Since the last scan: {}, {}."
+
+msgid "Depuis la dernière visite, rien n'a changé."
+msgstr "Nothing has changed since the last scan."
+
+msgid "Docker (conteneur)"
+msgstr "Docker (container)"
+
+msgid "Débit du lien"
+msgstr "Link speed"
+
+msgid "Détection"
+msgstr "Detection"
+
+msgid "En bref"
+msgstr "Summary"
+
+msgid "En ligne"
+msgstr "Online"
+
+msgid "Fiche du réseau"
+msgstr "Network details"
+
+msgid "Fonction ARP désactivée : lancez `{}`"
+msgstr "ARP disabled: run `{}`"
+
+msgid "Fonction ARP désactivée : {}"
+msgstr "ARP disabled: {}"
+
+msgid "Fonction ARP désactivée : {} introuvable."
+msgstr "ARP disabled: {} not found."
+
+msgid "Groupe"
+msgstr "Group"
+
+msgid "Hors ligne"
+msgstr "Offline"
+
+msgid "Hors-ligne"
+msgstr "Offline"
+
+msgid "Hors-ligne : {}, plus de réponse depuis {}"
+msgstr "Offline: {}, no reply for {}"
+
+msgid "Hors-ligne en fin de période"
+msgstr "Offline at the end of the period"
+
+msgid "Hors-ligne en fin de période ({})"
+msgstr "Offline at the end of the period ({})"
+
+msgid "IMAP (courrier)"
+msgstr "IMAP (email)"
+
+msgid "IMAP sécurisé (courrier)"
+msgstr "Secure IMAP (email)"
+
+msgid "IPP (impression)"
+msgstr "IPP (printing)"
+
+msgid "Inconnu"
+msgstr "Unknown"
+
+msgid "Inconnu (MAC aléatoire)"
+msgstr "Unknown (random MAC)"
+
+msgid "Itinéraire vers {}, {} sauts au plus"
+msgstr "Route to {}, {} hops at most"
+
+msgid "JetDirect (impression)"
+msgstr "JetDirect (printing)"
+
+msgid "L'imprimante répond mais ne décrit pas ses consommables."
+msgstr "The printer replies but does not report its supplies."
+
+msgid "LDAP sécurisé"
+msgstr "Secure LDAP"
+
+msgid "LPD (impression)"
+msgstr "LPD (printing)"
+
+msgid "Libellé"
+msgstr "Label"
+
+msgid "Libre"
+msgstr "Available"
+
+msgid "Linux embarqué"
+msgstr "Embedded Linux"
+
+msgid "Linux ou NAS (Samba)"
+msgstr "Linux or NAS (Samba)"
+
+msgid "Linux ou Unix"
+msgstr "Linux or Unix"
+
+msgid "Linux, macOS ou mobile"
+msgstr "Linux, macOS or mobile"
+
+msgid "MQTT (domotique)"
+msgstr "MQTT (home automation)"
+
+msgid "Mode ARP actif (intégré à Windows)."
+msgstr "ARP mode on (built into Windows)."
+
+msgid "Mode ARP actif."
+msgstr "ARP mode on."
+
+msgid "NTP (heure)"
+msgstr "NTP (time)"
+
+msgid "NetBIOS / partage Windows"
+msgstr "NetBIOS / Windows sharing"
+
+msgid "NetScout : {} changements sur le réseau"
+msgstr "NetScout: {} network changes"
+
+msgid "NetScout {} — généré le {}{}"
+msgstr "NetScout {} — generated on {}{}"
+
+msgid "Nom personnalisé"
+msgstr "Custom name"
+
+msgid "Note"
+msgstr "Note"
+
+msgid "Notes"
+msgstr "Notes"
+
+msgid "Nouveau depuis la visite"
+msgstr "New since the last scan"
+
+msgid "Nouveau pendant la surveillance"
+msgstr "New during monitoring"
+
+msgid "Nouveautés depuis la dernière visite"
+msgstr "Changes since the last scan"
+
+msgid "Nouveaux appareils ({})"
+msgstr "New devices ({})"
+
+msgid "Nouveaux appareils, jamais vus avant ({})"
+msgstr "New devices, never seen before ({})"
+
+msgid "POP3 (courrier)"
+msgstr "POP3 (email)"
+
+msgid "POP3 sécurisé (courrier)"
+msgstr "Secure POP3 (email)"
+
+msgid "Page {} / {}"
+msgstr "Page {} / {}"
+
+msgid "Pages imprimées : {}"
+msgstr "Pages printed: {}"
+
+msgid "Passerelle"
+msgstr "Gateway"
+
+msgid "Pertes et réponse"
+msgstr "Loss and response time"
+
+msgid "Plage {} — {}"
+msgstr "Range {} — {}"
+
+msgid "Première visite enregistrée pour cette plage : rien à comparer."
+msgstr "First recorded scan of this range: nothing to compare."
+
+msgid "Période"
+msgstr "Period"
+
+msgid "QEMU/KVM (machine virtuelle)"
+msgstr "QEMU/KVM (virtual machine)"
+
+msgid "RDP (bureau à distance)"
+msgstr "RDP (remote desktop)"
+
+msgid "RTSP (caméra, flux vidéo)"
+msgstr "RTSP (camera, video stream)"
+
+msgid "Rapport"
+msgstr "Report"
+
+msgid "Rapport réseau"
+msgstr "Network report"
+
+msgid "Rapport réseau — {}"
+msgstr "Network report — {}"
+
+msgid "Rapport établi le {}"
+msgstr "Report created on {}"
+
+msgid "Rapport établi le {} sur {}"
+msgstr "Report created on {} on {}"
+
+msgid "Recherche des serveurs DHCP impossible : {}.{}"
+msgstr "Could not search for DHCP servers: {}.{}"
+
+msgid "Réseau {} surveillé du {} au {}{} ({}), {} appareils présents au départ."
+msgstr "Network {} monitored from {} to {}{} ({}), {} devices present at the start."
+
+msgid "SMB (partage de fichiers)"
+msgstr "SMB (file sharing)"
+
+msgid "SMTP (courrier)"
+msgstr "SMTP (email)"
+
+msgid "SMTP sécurisé (courrier)"
+msgstr "Secure SMTP (email)"
+
+msgid "Scan du {}"
+msgstr "Scan on {}"
+
+msgid "ScanDisk est introuvable : installez le paquet scandisk (commande scandisk), puis relancez l'analyse"
+msgstr "ScanDisk was not found: install the scandisk package (scandisk command), then run the analysis again"
+
+msgid "ScanDisk est introuvable : installez-le avec son programme d'installation (dossier Program Files\\ScanDisk), puis relancez l'analyse"
+msgstr "ScanDisk was not found: install it with its installer (Program Files\\ScanDisk folder), then run the analysis again"
+
+msgid "Second serveur DHCP"
+msgstr "Second DHCP server"
+
+msgid "Section"
+msgstr "Section"
+
+msgid "Serveur DHCP"
+msgstr "DHCP server"
+
+msgid "Statut"
+msgstr "Status"
+
+msgid "Surveillance"
+msgstr "Monitoring"
+
+msgid "Surveillance arrêtée"
+msgstr "Monitoring stopped"
+
+msgid "Surveillance de {1} démarrée : {0} appareil présent"
+msgstr "Monitoring of {1} started: {0} device present"
+
+msgid "Surveillance de {1} démarrée : {0} appareils présents"
+msgstr "Monitoring of {1} started: {0} devices present"
+
+msgid "Surveillance du {} au {}{} ({}) — scan du {}"
+msgstr "Monitoring from {} to {}{} ({}) — scan on {}"
+
+msgid "Surveillance pendant {} : {}, {}."
+msgstr "Monitoring for {}: {}, {}."
+
+msgid "TCP {} refusé"
+msgstr "TCP {} refused"
+
+msgid "Temps (ms)"
+msgstr "Time (ms)"
+
+msgid "Titre"
+msgstr "Title"
+
+msgid "Un appareil est dit instable s'il a eu au moins {} micro-coupures en {} (plus de réponse ni au ping ni à l'ARP, puis retour en moins de 2 min ; sonde toutes les {}), ou s'il est passé au moins {} fois hors ligne pendant la période (plus de réponse depuis {})."
+msgstr "A device is considered unstable if it had at least {} short outages in {} (no reply to ping or ARP, then back in under 2 min; probe every {}), or if it went offline at least {} times during the period (no reply for {})."
+
+msgid "Un seul serveur DHCP : {}."
+msgstr "Only one DHCP server: {}."
+
+msgid "VNC (bureau à distance)"
+msgstr "VNC (remote desktop)"
+
+msgid "Valeur"
+msgstr "Value"
+
+msgid "Vers {} : {} ; depuis {} : {}."
+msgstr "To {}: {}; from {}: {}."
+
+msgid "Web (applications)"
+msgstr "Web (applications)"
+
+msgid "WinRM (administration Windows)"
+msgstr "WinRM (Windows administration)"
+
+msgid "Windows 10 1607 ou Server 2016"
+msgstr "Windows 10 1607 or Server 2016"
+
+msgid "Windows 10 1809 ou Server 2019"
+msgstr "Windows 10 1809 or Server 2019"
+
+msgid "Windows 11 24H2 ou Server 2025"
+msgstr "Windows 11 24H2 or Server 2025"
+
+msgid "Windows 7 ou Server 2008 R2"
+msgstr "Windows 7 or Server 2008 R2"
+
+msgid "Windows 8 ou Server 2012"
+msgstr "Windows 8 or Server 2012"
+
+msgid "Windows 8.1 ou Server 2012 R2"
+msgstr "Windows 8.1 or Server 2012 R2"
+
+msgid "Windows Vista ou Server 2008"
+msgstr "Windows Vista or Server 2008"
+
+msgid "Windows XP x64 ou Server 2003"
+msgstr "Windows XP x64 or Server 2003"
+
+msgid "Windows a refusé le lancement (invite d'administrateur refusée ?)"
+msgstr "Windows refused to start it (administrator prompt declined?)"
+
+msgid "absents depuis la visite"
+msgstr "gone since the last scan"
+
+msgid "accès refusé : identifiants requis"
+msgstr "access denied: credentials required"
+
+msgid "action impossible sur cet hôte"
+msgstr "this action is not available for this host"
+
+msgid "alertes"
+msgstr "alerts"
+
+msgid "annonce mDNS"
+msgstr "mDNS announcement"
+
+msgid "appareil sans nom"
+msgstr "unnamed device"
+
+msgid "appareils en ligne"
+msgstr "devices online"
+
+msgid "arrêt anormal ({})"
+msgstr "abnormal exit ({})"
+
+msgid "aucun (adresse fixe)"
+msgstr "none (static address)"
+
+msgid "aucun port indiqué (exemple : {} ou 3389, 8080-8090)"
+msgstr "no port given (example: {} or 3389, 8080-8090)"
+
+msgid "aucun test en 2 minutes : écoute arrêtée"
+msgstr "no test within 2 minutes: listening stopped"
+
+msgid "aucune"
+msgstr "none"
+
+msgid "aucune adresse indiquée"
+msgstr "no address given"
+
+msgid "aucune adresse à scanner"
+msgstr "no address to scan"
+
+msgid "aucune interface active : indiquez la plage à surveiller"
+msgstr "no active interface: enter the range to monitor"
+
+msgid "bannière SSH"
+msgstr "SSH banner"
+
+msgid "bloc trop grand"
+msgstr "block too large"
+
+msgid "bon"
+msgstr "good"
+
+msgid "boucle locale"
+msgstr "loopback"
+
+msgid "ce n'est pas une réponse NBSTAT"
+msgstr "not an NBSTAT reply"
+
+msgid "chemin du programme inutilisable par systemd"
+msgstr "program path cannot be used by systemd"
+
+msgid "code Windows {}"
+msgstr "Windows error code {}"
+
+msgid "code refusé par l'autre PC"
+msgstr "code rejected by the other PC"
+
+msgid "connexion coupée : {}"
+msgstr "connection lost: {}"
+
+msgid "connexion fermée par l'autre PC"
+msgstr "connection closed by the other PC"
+
+msgid "connexion à la table des voisins impossible : {}"
+msgstr "could not connect to the neighbor table: {}"
+
+msgid "connexion à {}:{} impossible ({}) : l'autre PC doit être en attente (Outils › Test de débit › Attendre un test), et son pare-feu doit laisser passer NetScout"
+msgstr "could not connect to {}:{} ({}): the other PC must be waiting (Tools › Speed test › Wait for a test), and its firewall must allow NetScout"
+
+msgid "dossier personnel introuvable"
+msgstr "home folder not found"
+
+msgid "durée de vie du ping (TTL)"
+msgstr "ping time to live (TTL)"
+
+msgid "désactivée"
+msgstr "off"
+
+msgid "environ {} paquet par seconde"
+msgstr "about {} packet per second"
+
+msgid "environ {} paquets par seconde"
+msgstr "about {} packets per second"
+
+msgid "envoi bloqué"
+msgstr "sending stalled"
+
+msgid "envoi interrompu : {}"
+msgstr "sending interrupted: {}"
+
+msgid "excellent"
+msgstr "excellent"
+
+msgid "export CSV impossible : {}"
+msgstr "CSV export failed: {}"
+
+msgid "export JSON impossible : {}"
+msgstr "JSON export failed: {}"
+
+msgid "faible"
+msgstr "weak"
+
+msgid "fichier OUI illisible : {}"
+msgstr "could not read the OUI file: {}"
+
+msgid "fichier {} illisible : {}"
+msgstr "could not read file {}: {}"
+
+msgid "gio ne répond pas"
+msgstr "gio is not responding"
+
+msgid "identifiants refusés"
+msgstr "credentials rejected"
+
+msgid "il en reste"
+msgstr "some left"
+
+msgid "il faut au moins un port pour le repli TCP ou des pings ICMP"
+msgstr "at least one port for the TCP fallback, or ICMP pings, is required"
+
+msgid "impossible de lancer {} : {}"
+msgstr "could not start {}: {}"
+
+msgid "impossible de lire ou d'écrire {} : {}"
+msgstr "could not read or write {}: {}"
+
+msgid "inconnu"
+msgstr "unknown"
+
+msgid "inconnue"
+msgstr "unknown"
+
+msgid "intervalle choisi, de 5 s à 1 h"
+msgstr "chosen interval, from 5 s to 1 h"
+
+msgid "l'Explorateur Windows"
+msgstr "Windows File Explorer"
+
+msgid "l'autre PC ne répond plus"
+msgstr "the other PC stopped responding"
+
+msgid "l'intervalle doit être compris entre {} s et {} s"
+msgstr "the interval must be between {} s and {} s"
+
+msgid "la Connexion Bureau à distance (mstsc)"
+msgstr "Remote Desktop Connection (mstsc)"
+
+msgid "la communauté SNMP doit faire 1 à 64 caractères ASCII visibles"
+msgstr "the SNMP community must be 1 to 64 printable ASCII characters"
+
+msgid "la concurrence doit être comprise entre {} et {}"
+msgstr "concurrency must be between {} and {}"
+
+msgid "la fenêtre d'instabilité doit être de {} à {} min"
+msgstr "the instability window must be {} to {} min"
+
+msgid "la sonde de suivi doit avoir lieu toutes les {} à {} s"
+msgstr "the follow-up probe must run every {} to {} s"
+
+msgid "la table des voisins n'a pas répondu à temps"
+msgstr "the neighbor table did not respond in time"
+
+msgid "lancement de ScanDisk impossible : {}"
+msgstr "could not start ScanDisk: {}"
+
+msgid "le client OpenSSH (Paramètres › Système › Fonctionnalités facultatives)"
+msgstr "the OpenSSH client (Settings › System › Optional features)"
+
+msgid "le délai avant déconnexion doit être compris entre {} s et {} h"
+msgstr "the offline delay must be between {} s and {} h"
+
+msgid "le délai doit être compris entre {} et {} ms"
+msgstr "the timeout must be between {} and {} ms"
+
+msgid "le fichier OUI ne contient aucune entrée exploitable"
+msgstr "the OUI file contains no usable entries"
+
+msgid "le helper ne répond pas"
+msgstr "the helper is not responding"
+
+msgid "le nombre de pings doit être compris entre 0 et {}"
+msgstr "the number of pings must be between 0 and {}"
+
+msgid "le partage n'est pas monté et gio est absent : ouvrez-le d'abord dans le gestionnaire de fichiers, puis relancez l'analyse"
+msgstr "the share is not mounted and gio is missing: open it in the file manager first, then run the analysis again"
+
+msgid "le port Wake-on-LAN ne peut pas être 0"
+msgstr "the Wake-on-LAN port cannot be 0"
+
+msgid "le serveur demande des identifiants"
+msgstr "the server requires credentials"
+
+msgid "le seuil d'instabilité doit être de {} à {} micro-coupures"
+msgstr "the instability threshold must be {} to {} short outages"
+
+msgid "le système refuse d'accorder CAP_NET_RAW au helper (conteneur ou no_new_privs)"
+msgstr "the system refuses to grant CAP_NET_RAW to the helper (container or no_new_privs)"
+
+msgid "lecture de la table des voisins impossible : {}"
+msgstr "could not read the neighbor table: {}"
+
+msgid "liste des partages non prise en charge par ce système"
+msgstr "listing shares is not supported on this system"
+
+msgid "moins de 0,1"
+msgstr "less than 0.1"
+
+msgid "montage du partage impossible ({}) : ouvrez-le dans le gestionnaire de fichiers pour saisir vos identifiants, puis relancez l'analyse"
+msgstr "could not mount the share ({}): open it in the file manager to enter your credentials, then run the analysis again"
+
+msgid "moyen"
+msgstr "fair"
+
+msgid "niveau inconnu"
+msgstr "unknown level"
+
+msgid "nom de l'hôte"
+msgstr "host name"
+
+msgid "nom de partage invalide : « {} »"
+msgstr "invalid share name: \"{}\""
+
+msgid "non disponible (SNMP désactivé ou imprimante USB)"
+msgstr "not available (SNMP disabled or USB printer)"
+
+msgid "non mesuré"
+msgstr "not measured"
+
+msgid "notification impossible : {}"
+msgstr "notification failed: {}"
+
+msgid "nouveaux depuis la visite"
+msgstr "new since the last scan"
+
+msgid "partage de fichiers (SMB)"
+msgstr "file sharing (SMB)"
+
+msgid "partage monté, mais sans dossier local : le service gvfsd-fuse ne tourne pas"
+msgstr "share mounted, but without a local folder: the gvfsd-fuse service is not running"
+
+msgid "pas de réponse d'internet"
+msgstr "no reply from the internet"
+
+msgid "passerelle {}"
+msgstr "gateway {}"
+
+msgid "pertes {}/{} ({} %)"
+msgstr "loss {}/{} ({}%)"
+
+msgid "ping ICMP indisponible : {}"
+msgstr "ICMP ping unavailable: {}"
+
+msgid "ping interdit sur ce système"
+msgstr "ping is not allowed on this system"
+
+msgid "place restante {} %"
+msgstr "space left {}%"
+
+msgid "plage « {} » inversée : la fin précède le début"
+msgstr "range \"{}\" is reversed: the end comes before the start"
+
+msgid "port ouvert"
+msgstr "open port"
+
+msgid "programme manquant : installez {}"
+msgstr "missing program: install {}"
+
+msgid "propose {}"
+msgstr "offers {}"
+
+msgid "rien (intégré à NetScout)"
+msgstr "nothing (built into NetScout)"
+
+msgid "réception bloquée"
+msgstr "receiving stalled"
+
+msgid "réception interrompue : {}"
+msgstr "receiving interrupted: {}"
+
+msgid "réponse NetBIOS d'une autre requête"
+msgstr "NetBIOS reply to another request"
+
+msgid "réponse NetBIOS tronquée"
+msgstr "truncated NetBIOS reply"
+
+msgid "réponse illisible : {}"
+msgstr "unreadable reply: {}"
+
+msgid "réponse inattendue : {}"
+msgstr "unexpected reply: {}"
+
+msgid "réponse sans adresse"
+msgstr "reply without an address"
+
+msgid "réponse trop longue (plus de {} octets)"
+msgstr "reply too long (more than {} bytes)"
+
+msgid "réseau inconnu"
+msgstr "unknown network"
+
+msgid "résolveur indisponible : {}"
+msgstr "resolver unavailable: {}"
+
+msgid "serveur SMB injoignable"
+msgstr "SMB server unreachable"
+
+msgid "serveur web"
+msgstr "web server"
+
+msgid "signal inconnu"
+msgstr "unknown signal"
+
+msgid "signal {}"
+msgstr "signal {}"
+
+msgid "smbclient ne répond pas"
+msgstr "smbclient is not responding"
+
+msgid "sortie du helper indisponible"
+msgstr "helper output unavailable"
+
+msgid "systemctl introuvable : la tâche de fond demande systemd"
+msgstr "systemctl not found: the background task requires systemd"
+
+msgid "toutes les 10 s : les arrivées apparaissent presque tout de suite, un peu plus de trafic (254 petits paquets toutes les 10 s sur un réseau domestique)"
+msgstr "every 10 s: new devices appear almost immediately, with a little more traffic (254 small packets every 10 s on a home network)"
+
+msgid "toutes les 5 min : très peu de trafic, une arrivée peut mettre jusqu'à 5 minutes à s'afficher"
+msgstr "every 5 min: very little traffic; new devices can take up to 5 minutes to appear"
+
+msgid "toutes les minutes : bon équilibre pour un usage courant"
+msgstr "every minute: a good balance for everyday use"
+
+msgid "une surveillance est déjà en cours (fenêtre de NetScout ou tâche de fond)"
+msgstr "monitoring is already running (NetScout window or background task)"
+
+msgid "virtuelle"
+msgstr "virtual"
+
+msgid "{1} ({0} coupure)"
+msgstr "{1} ({0} outage)"
+
+msgid "{1} ({0} coupures)"
+msgstr "{1} ({0} outages)"
+
+msgid "{1} pour {0} appareil"
+msgstr "{1} for {0} device"
+
+msgid "{1} pour {0} appareils"
+msgstr "{1} for {0} devices"
+
+msgid "{}\nAncienne adresse : {}"
+msgstr "{}\nPrevious address: {}"
+
+msgid "{}\nPlus de réponse depuis {}"
+msgstr "{}\nNo reply for {}"
+
+msgid "{}\n{} micro-coupures en {}"
+msgstr "{}\n{} short outages in {}"
+
+msgid "{} %"
+msgstr "{}%"
+
+msgid "{} (probable)"
+msgstr "{} (likely)"
+
+msgid "{} Les adresses de vos favoris et des appareils vus au scan précédent de cette plage sont exclues."
+msgstr "{} Addresses of your favorites and of devices seen in the previous scan of this range are excluded."
+
+msgid "{} a échoué : {}"
+msgstr "{} failed: {}"
+
+msgid "{} adresse libre : {}."
+msgstr "{} available address: {}."
+
+msgid "{} adresses : la surveillance est limitée à {} adresses (un réseau local en /20)"
+msgstr "{} addresses: monitoring is limited to {} addresses (a /20 local network)"
+
+msgid "{} adresses libres : {}."
+msgstr "{} available addresses: {}."
+
+msgid "{} appareil absent"
+msgstr "{} device gone"
+
+msgid "{} appareil hors ligne à la fin de la période."
+msgstr "{} device offline at the end of the period."
+
+msgid "Un appareil instable : {1}."
+msgstr "One unstable device: {1}."
+
+msgid "{} appareil jamais vu avant"
+msgstr "{} device never seen before"
+
+msgid "{} appareil répond sur le réseau {} au moment du scan."
+msgstr "{} device was responding on network {} at scan time."
+
+msgid "{} appareils absents"
+msgstr "{} devices gone"
+
+msgid "{} appareils hors ligne à la fin de la période."
+msgstr "{} devices offline at the end of the period."
+
+msgid "{0} appareils instables : {1}."
+msgstr "{0} unstable devices: {1}."
+
+msgid "{} appareils jamais vus avant"
+msgstr "{} devices never seen before"
+
+msgid "{} appareils répondent sur le réseau {} au moment du scan."
+msgstr "{} devices were responding on network {} at scan time."
+
+msgid "{} codes faux : écoute arrêtée"
+msgstr "{} wrong codes: listening stopped"
+
+msgid "{} conflit d'adresse IP : deux appareils se disputent une adresse."
+msgstr "{} IP address conflict: two devices are using the same address."
+
+msgid "{} conflits d'adresses IP : deux appareils se disputent une adresse."
+msgstr "{} IP address conflicts: in each, two devices are using the same address."
+
+msgid "{} coupure"
+msgstr "{} outage"
+
+msgid "{} coupures"
+msgstr "{} outages"
+
+msgid "{} est une adresse de diffusion, pas celle d'un appareil"
+msgstr "{} is a broadcast address, not a device address"
+
+msgid "{} est une adresse de multidiffusion, pas celle d'un appareil"
+msgstr "{} is a multicast address, not a device address"
+
+msgid "{} hôte"
+msgstr "{} host"
+
+msgid "{} hôtes"
+msgstr "{} hosts"
+
+msgid "{} n'a pas d'adresse IPv4"
+msgstr "{} has no IPv4 address"
+
+msgid "{} n'a pas d'adresse MAC"
+msgstr "{} has no MAC address"
+
+msgid "{} n'est pas une adresse du réseau local : ajoutez --outside-lan seulement si ce réseau est sous votre responsabilité"
+msgstr "{} is not a local network address: add --outside-lan only if you are responsible for that network"
+
+msgid "{} n'est pas une adresse du réseau local : le test de débit reste sur le réseau local"
+msgstr "{} is not a local network address: the speed test only runs on the local network"
+
+msgid "{} ne désigne aucun appareil : donnez l'adresse d'un appareil"
+msgstr "{} is not a device address: enter the address of a device"
+
+msgid "{} ne répond pas sur le port {}"
+msgstr "{} is not responding on port {}"
+
+msgid "{} nouveaux appareils"
+msgstr "{} new devices"
+
+msgid "{} nouvel appareil"
+msgstr "{} new device"
+
+msgid "{} passage hors ligne"
+msgstr "{} offline event"
+
+msgid "{} passages hors ligne"
+msgstr "{} offline events"
+
+msgid "{} réponse"
+msgstr "{} reply"
+
+msgid "{} réponses"
+msgstr "{} replies"
+
+msgid "{} sonde"
+msgstr "{} probe"
+
+msgid "{} sondes"
+msgstr "{} probes"
+
+msgid "{} {} : {}"
+msgstr "{} {}: {}"
+
+msgid "{} — hors ligne {} en tout"
+msgstr "{} — offline {} in total"
+
+msgid "{} — plage {}"
+msgstr "{} — range {}"
+
+msgid "{}, {} : disponibilité {}, {}{}."
+msgstr "{}, {}: availability {}, {}{}."
+
+msgid "« Libre » veut seulement dire : aucune réponse pendant ce scan. Un appareil éteint, en veille ou qui ignore les sondes peut déjà utiliser l'adresse. Une adresse de la plage DHCP de la box peut aussi être distribuée plus tard : pour une IP fixe, choisissez-la hors de cette plage."
+msgstr "\"Available\" only means that nothing replied during this scan. A device that is off, asleep or ignores probes may already use the address. An address in the router's DHCP range may also be handed out later: for a static IP, choose one outside that range."
+
+msgid "« {} »"
+msgstr "\"{}\""
+
+msgid "« {} » : IPv6 n'est pas pris en charge"
+msgstr "\"{}\": IPv6 is not supported"
+
+msgid "« {} » n'est pas un intervalle de {} à {} (exemples : 1s, 500ms, 2,5s)"
+msgstr "\"{}\" is not an interval from {} to {} (examples: 1s, 500ms, 2.5s)"
+
+msgid "« {} » n'est pas un mode de surveillance (rapide, normal, discret ou personnalise)"
+msgstr "\"{}\" is not a monitoring mode (fast, normal, low-traffic or custom)"
+
+msgid "« {} » n'est pas un port ni une plage de ports (de 1 à 65535)"
+msgstr "\"{}\" is not a port or a port range (1 to 65535)"
+
+msgid "« {} » n'est pas un port valide"
+msgstr "\"{}\" is not a valid port"
+
+msgid "« {} » n'est pas un réseau CIDR valide"
+msgstr "\"{}\" is not a valid CIDR network"
+
+msgid "« {} » n'est pas une adresse IPv4"
+msgstr "\"{}\" is not an IPv4 address"
+
+msgid "« {} » n'est pas une adresse IPv4 valide"
+msgstr "\"{}\" is not a valid IPv4 address"
+
+msgid "« {} » n'est pas une adresse MAC valide"
+msgstr "\"{}\" is not a valid MAC address"
+
+msgid "« {} » n'est pas une durée (exemples : {})"
+msgstr "\"{}\" is not a duration (examples: {})"
+
+msgid "À faire seulement sur un réseau dont vous avez la charge : un scan de ports peut alerter un pare-feu ou un antivirus, et il est interdit sur le réseau d'autrui sans son accord."
+msgstr "Only scan networks you are responsible for: a port scan can trigger a firewall or antivirus alert, and scanning someone else's network without permission is prohibited."
+
+msgid "Équipement réseau"
+msgstr "Network device"
+
+msgid "Établi"
+msgstr "Created"
+
+msgid "État"
+msgstr "Status"
+
+msgid "Événement"
+msgstr "Event"
+
+msgid "échec de l'envoi ICMP : {}"
+msgstr "ICMP send failed: {}"
+
+msgid "échec de la requête : {}"
+msgstr "request failed: {}"
+
+msgid "échec de smbclient : {}"
+msgstr "smbclient failed: {}"
+
+msgid "écoute arrêtée"
+msgstr "listening stopped"
+
+msgid "écoute sur {}:{} impossible : {}"
+msgstr "could not listen on {}:{}: {}"
+
+msgid "… et {} autre"
+msgstr "… and {} more"
+
+msgid "… et {} autres"
+msgstr "… and {} more"

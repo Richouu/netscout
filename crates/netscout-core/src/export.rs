@@ -9,6 +9,7 @@ use serde::Serialize;
 use thiserror::Error;
 
 use crate::host::{Detection, HostRecord, Presence};
+use crate::i18n::{self, tr, trf};
 use crate::osdetect::OsGuess;
 use crate::services;
 
@@ -45,9 +46,9 @@ impl ExportFormat {
 
 #[derive(Debug, Error)]
 pub enum ExportError {
-    #[error("export CSV impossible : {0}")]
+    #[error("{}", trf("export CSV impossible : {}", &[.0]))]
     Csv(#[from] csv::Error),
-    #[error("export JSON impossible : {0}")]
+    #[error("{}", trf("export JSON impossible : {}", &[.0]))]
     Json(#[from] serde_json::Error),
 }
 
@@ -85,6 +86,7 @@ pub fn export(
     }
 }
 
+/// En-têtes du CSV, les mêmes dans toutes les langues pour les tableurs et les scripts.
 const HEADERS: [&str; 12] = [
     "Statut",
     "IP",
@@ -100,6 +102,24 @@ const HEADERS: [&str; 12] = [
     "Note",
 ];
 
+/// En-têtes de la page HTML, dans la langue de l'interface.
+fn html_headers() -> [&'static str; 12] {
+    [
+        tr("Statut"),
+        "IP",
+        tr("Nom"),
+        tr("Nom personnalisé"),
+        "MAC",
+        tr("Fabricant"),
+        tr("Temps (ms)"),
+        tr("Détection"),
+        tr("Services"),
+        tr("Système"),
+        tr("Groupe"),
+        tr("Note"),
+    ]
+}
+
 fn cells(host: &ExportHost<'_>) -> [String; 12] {
     let record = host.record;
     [
@@ -110,8 +130,8 @@ fn cells(host: &ExportHost<'_>) -> [String; 12] {
         record.mac.map(|mac| mac.to_string()).unwrap_or_default(),
         match (&record.vendor, record.mac, record.randomized_mac) {
             (Some(vendor), _, _) => vendor.clone(),
-            (None, Some(_), true) => "Inconnu (MAC aléatoire)".to_owned(),
-            (None, Some(_), false) => "Inconnu".to_owned(),
+            (None, Some(_), true) => tr("Inconnu (MAC aléatoire)").to_owned(),
+            (None, Some(_), false) => tr("Inconnu").to_owned(),
             (None, None, _) => String::new(),
         },
         record
@@ -130,8 +150,8 @@ pub fn detection_label(detection: Option<Detection>) -> String {
     match detection {
         Some(Detection::Icmp) => "Ping".to_owned(),
         Some(Detection::Tcp { port, open: true }) => format!("TCP {port}"),
-        Some(Detection::Tcp { port, open: false }) => format!("TCP {port} refusé"),
-        Some(Detection::Neighbor) => "ARP seul".to_owned(),
+        Some(Detection::Tcp { port, open: false }) => trf("TCP {} refusé", &[&port]),
+        Some(Detection::Neighbor) => tr("ARP seul").to_owned(),
         Some(Detection::Arp) => "ARP".to_owned(),
         None => String::new(),
     }
@@ -172,24 +192,28 @@ pub(crate) fn escape_html(text: &str) -> String {
 }
 
 fn html_document(hosts: &[ExportHost<'_>], title: &str) -> String {
-    let mut html = String::from(
-        "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n\
+    let mut html = format!(
+        "<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <title>NetScout</title>\n<style>\n\
-         :root { color-scheme: light dark; }\n\
-         body { font-family: system-ui, sans-serif; margin: 2rem; }\n\
-         table { border-collapse: collapse; width: 100%; }\n\
-         th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #8884; }\n\
-         th { position: sticky; top: 0; background: Canvas; }\n\
-         .online { color: #2ea043; } .offline { color: #cf222e; font-weight: 600; }\n\
-         .free { color: #8b949e; }\n\
+         :root {{ color-scheme: light dark; }}\n\
+         body {{ font-family: system-ui, sans-serif; margin: 2rem; }}\n\
+         table {{ border-collapse: collapse; width: 100%; }}\n\
+         th, td {{ text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #8884; }}\n\
+         th {{ position: sticky; top: 0; background: Canvas; }}\n\
+         .online {{ color: #2ea043; }} .offline {{ color: #cf222e; font-weight: 600; }}\n\
+         .free {{ color: #8b949e; }}\n\
          </style>\n</head>\n<body>\n<h1>NetScout</h1>\n",
+        i18n::current().code()
     );
     html.push_str(&format!(
-        "<p>{} — {} hôte(s)</p>\n<table>\n<thead><tr>",
-        escape_html(title),
-        hosts.len()
+        "<p>{}</p>\n<table>\n<thead><tr>",
+        escape_html(&format!(
+            "{} — {}",
+            title,
+            i18n::plural(hosts.len() as u64, "{} hôte", "{} hôtes")
+        ))
     ));
-    for header in HEADERS {
+    for header in html_headers() {
         html.push_str(&format!("<th>{}</th>", escape_html(header)));
     }
     html.push_str("</tr></thead>\n<tbody>\n");

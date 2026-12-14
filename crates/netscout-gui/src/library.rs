@@ -10,7 +10,7 @@ use netscout_core::host::{HostRecord, HostStatus};
 use netscout_core::i18n::{plural, tr, trf};
 use netscout_core::iface;
 use netscout_core::networks::Networks;
-use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX, TargetSet};
+use netscout_core::range::{FREE_LIST_MAX, TargetSet, free_caveat};
 use netscout_core::scanner::ScanSummary;
 use netscout_core::settings::{self, Column, Settings};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -412,9 +412,10 @@ pub fn show_free(window: &AppWindow, state: &UiState) {
     window.set_free_summary(summary.into());
     window.set_free_ranges(ranges.into());
     window.set_free_note(
-        format!(
-            "{FREE_CAVEAT} Les adresses de vos favoris et des appareils vus au scan précédent \
-             de cette plage sont exclues."
+        trf(
+            "{} Les adresses de vos favoris et des appareils vus au scan précédent de cette \
+             plage sont exclues.",
+            &[&free_caveat()],
         )
         .into(),
     );
@@ -746,7 +747,7 @@ mod tests {
         )
         .unwrap();
         let expected = format!(
-            "<p>Scan du {} — 198.51.100.0/24 — 1 hôte(s)</p>",
+            "<p>Scan du {} — 198.51.100.0/24 — 1 hôte</p>",
             history::format_timestamp(started_ms)
         );
         assert!(html.contains(&expected), "{html}");

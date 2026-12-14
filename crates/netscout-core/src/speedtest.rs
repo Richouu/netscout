@@ -25,6 +25,8 @@ use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, timeout};
 use tokio_util::sync::CancellationToken;
 
+use crate::i18n::{self, tr, trf};
+
 /// Port fixe, ouvert par l'installeur Windows (profil Privé, netscout.exe seulement).
 pub const PORT: u16 = 47123;
 /// Durée de chaque sens.
@@ -62,11 +64,11 @@ impl Rate {
     pub fn label(self) -> String {
         let rate = self.mbit_per_s();
         if rate >= 1000.0 {
-            format!("{:.1} Gbit/s", rate / 1000.0).replace('.', ",")
+            i18n::decimal(&format!("{:.1} Gbit/s", rate / 1000.0))
         } else if rate >= 100.0 {
             format!("{rate:.0} Mbit/s")
         } else {
-            format!("{rate:.1} Mbit/s").replace('.', ",")
+            i18n::decimal(&format!("{rate:.1} Mbit/s"))
         }
     }
 }
@@ -81,12 +83,14 @@ pub struct SpeedResult {
 
 impl SpeedResult {
     pub fn summary(&self) -> String {
-        format!(
+        trf(
             "Vers {} : {} ; depuis {} : {}.",
-            self.peer,
-            self.sent.label(),
-            self.peer,
-            self.received.label()
+            &[
+                &self.peer,
+                &self.sent.label(),
+                &self.peer,
+                &self.received.label(),
+            ],
         )
     }
 }
@@ -123,10 +127,10 @@ async fn read_line(stream: &mut BufReader<TcpStream>) -> Result<String, String> 
     let mut line = String::new();
     let read = timeout(SLACK, (&mut *stream).take(MAX_LINE).read_line(&mut line))
         .await
-        .map_err(|_| "l'autre PC ne répond plus".to_owned())?
-        .map_err(|error| format!("connexion coupée : {error}"))?;
+        .map_err(|_| tr("l'autre PC ne répond plus").to_owned())?
+        .map_err(|error| trf("connexion coupée : {}", &[&error]))?;
     if read == 0 {
-        return Err("connexion fermée par l'autre PC".to_owned());
+        return Err(tr("connexion fermée par l'autre PC").to_owned());
     }
     Ok(line
         .trim_end()
@@ -150,8 +154,8 @@ async fn send_for(stream: &mut BufReader<TcpStream>, duration: Duration) -> Resu
     };
     timeout(duration + SLACK, write)
         .await
-        .map_err(|_| "envoi bloqué".to_owned())?
-        .map_err(|error| format!("envoi interrompu : {error}"))
+        .map_err(|_| tr("envoi bloqué").to_owned())?
+        .map_err(|error| trf("envoi interrompu : {}", &[&error]))
 }
 
 /// Reçoit des blocs jusqu'au bloc vide ; mesure du premier octet à la fin.
@@ -173,7 +177,7 @@ async fn receive(stream: &mut BufReader<TcpStream>) -> Result<Rate, String> {
                 });
             }
             if len > MAX_BLOCK {
-                return Err(std::io::Error::other("bloc trop grand"));
+                return Err(std::io::Error::other(tr("bloc trop grand")));
             }
             if buffer.len() < len {
                 buffer.resize(len, 0);
@@ -184,8 +188,8 @@ async fn receive(stream: &mut BufReader<TcpStream>) -> Result<Rate, String> {
     };
     timeout(DURATION + SLACK, read)
         .await
-        .map_err(|_| "réception bloquée".to_owned())?
-        .map_err(|error| format!("réception interrompue : {error}"))
+        .map_err(|_| tr("réception bloquée").to_owned())?
+        .map_err(|error| trf("réception interrompue : {}", &[&error]))
 }
 
 fn parse_rate(line: &str) -> Result<Rate, String> {
@@ -194,12 +198,12 @@ fn parse_rate(line: &str) -> Result<Rate, String> {
         (Some("RECU"), Some(bytes), Some(millis), None) => Ok(Rate {
             bytes: bytes
                 .parse()
-                .map_err(|_| format!("réponse illisible : {line}"))?,
+                .map_err(|_| trf("réponse illisible : {}", &[&line]))?,
             millis: millis
                 .parse()
-                .map_err(|_| format!("réponse illisible : {line}"))?,
+                .map_err(|_| trf("réponse illisible : {}", &[&line]))?,
         }),
-        _ => Err(format!("réponse illisible : {line}")),
+        _ => Err(trf("réponse illisible : {}", &[&line])),
     }
 }
 
@@ -208,7 +212,7 @@ async fn send_rate(stream: &mut BufReader<TcpStream>, rate: Rate) -> Result<(), 
         .get_mut()
         .write_all(format!("RECU {} {}\n", rate.bytes, rate.millis).as_bytes())
         .await
-        .map_err(|error| format!("connexion coupée : {error}"))
+        .map_err(|error| trf("connexion coupée : {}", &[&error]))
 }
 
 /// Lance un test vers `target`, qui écoute avec `code`.
@@ -223,8 +227,9 @@ async fn send_to(
     duration: Duration,
 ) -> Result<SpeedResult, String> {
     if !is_local(target) {
-        return Err(format!(
-            "{target} n'est pas une adresse du réseau local : le test de débit reste sur le réseau local"
+        return Err(trf(
+            "{} n'est pas une adresse du réseau local : le test de débit reste sur le réseau local",
+            &[&target],
         ));
     }
     let stream = timeout(
@@ -232,11 +237,12 @@ async fn send_to(
         TcpStream::connect(SocketAddrV4::new(target, port)),
     )
     .await
-    .map_err(|_| format!("{target} ne répond pas sur le port {port}"))?
+    .map_err(|_| trf("{} ne répond pas sur le port {}", &[&target, &port]))?
     .map_err(|error| {
-        format!(
-            "connexion à {target}:{port} impossible ({error}) : l'autre PC doit être en attente \
-             (Outils › Test de débit › Attendre un test), et son pare-feu doit laisser passer NetScout"
+        trf(
+            "connexion à {}:{} impossible ({}) : l'autre PC doit être en attente \
+             (Outils › Test de débit › Attendre un test), et son pare-feu doit laisser passer NetScout",
+            &[&target, &port, &error],
         )
     })?;
     let _ = stream.set_nodelay(true);
@@ -245,11 +251,11 @@ async fn send_to(
         .get_mut()
         .write_all(format!("{HELLO} {}\n", code.trim()).as_bytes())
         .await
-        .map_err(|error| format!("connexion coupée : {error}"))?;
+        .map_err(|error| trf("connexion coupée : {}", &[&error]))?;
     match read_line(&mut stream).await?.as_str() {
         "OK" => {}
-        "REFUS" => return Err("code refusé par l'autre PC".to_owned()),
-        other => return Err(format!("réponse inattendue : {other}")),
+        "REFUS" => return Err(tr("code refusé par l'autre PC").to_owned()),
+        other => return Err(trf("réponse inattendue : {}", &[&other])),
     }
     send_for(&mut stream, duration).await?;
     let sent = parse_rate(&read_line(&mut stream).await?)?;
@@ -284,16 +290,21 @@ async fn listen_on(
 ) -> Result<SpeedResult, String> {
     let listener = TcpListener::bind(SocketAddrV4::new(address, port))
         .await
-        .map_err(|error| format!("écoute sur {address}:{port} impossible : {error}"))?;
+        .map_err(|error| {
+            trf(
+                "écoute sur {}:{} impossible : {}",
+                &[&address, &port, &error],
+            )
+        })?;
     let deadline = Instant::now() + limit;
     let mut failures = 0;
     let mut greetings = JoinSet::new();
     let mut oldest_first: VecDeque<AbortHandle> = VecDeque::new();
     loop {
         let greeted = tokio::select! {
-            () = cancel.cancelled() => return Err("écoute arrêtée".to_owned()),
+            () = cancel.cancelled() => return Err(tr("écoute arrêtée").to_owned()),
             () = tokio::time::sleep_until(deadline) => {
-                return Err("aucun test en 2 minutes : écoute arrêtée".to_owned());
+                return Err(tr("aucun test en 2 minutes : écoute arrêtée").to_owned());
             }
             accepted = listener.accept() => {
                 let Ok((stream, SocketAddr::V4(peer))) = accepted else {
@@ -331,14 +342,14 @@ async fn listen_on(
                 left: MAX_FAILURES - failures,
             });
             if failures >= MAX_FAILURES {
-                return Err(format!("{MAX_FAILURES} codes faux : écoute arrêtée"));
+                return Err(trf("{} codes faux : écoute arrêtée", &[&MAX_FAILURES]));
             }
             continue;
         }
         greetings.abort_all();
         let _ = events.send(ListenEvent::Testing { peer });
         return tokio::select! {
-            () = cancel.cancelled() => Err("test arrêté".to_owned()),
+            () = cancel.cancelled() => Err(tr("test arrêté").to_owned()),
             result = serve(&mut stream, peer, duration) => result,
         };
     }
@@ -353,7 +364,7 @@ async fn serve(
         .get_mut()
         .write_all(b"OK\n")
         .await
-        .map_err(|error| format!("connexion coupée : {error}"))?;
+        .map_err(|error| trf("connexion coupée : {}", &[&error]))?;
     let received = receive(stream).await?;
     send_rate(stream, received).await?;
     send_for(stream, duration).await?;

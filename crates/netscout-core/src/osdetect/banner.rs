@@ -5,6 +5,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+use crate::i18n::tr;
 use crate::names;
 
 pub const SSH_PORT: u16 = 22;
@@ -91,11 +92,11 @@ pub fn parse_ssh(banner: &str) -> Option<BannerOs> {
         return Some(BannerOs::likely("Cisco IOS"));
     }
     if lower.starts_with("dropbear") {
-        return Some(BannerOs::likely("Linux embarqué"));
+        return Some(BannerOs::likely(tr("Linux embarqué")));
     }
     if lower.starts_with("openssh") {
         // OpenSSH sans commentaire : Fedora, Arch, macOS… rien ne les distingue ici.
-        return Some(BannerOs::likely("Linux ou Unix"));
+        return Some(BannerOs::likely(super::generic_unix()));
     }
     None
 }

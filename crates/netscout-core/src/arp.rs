@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+use crate::i18n::{tr, trf};
 use crate::iface::{InterfaceKind, NetInterface};
 use crate::mac::MacAddr;
 use crate::range::TargetSet;
@@ -51,14 +52,14 @@ impl ArpStatus {
     /// Phrase pour l'utilisateur.
     pub fn describe(&self) -> String {
         match self {
-            Self::Ready(_) => "Mode ARP actif.".to_owned(),
-            Self::Native => "Mode ARP actif (intégré à Windows).".to_owned(),
-            Self::NoPermission(path) => format!(
+            Self::Ready(_) => tr("Mode ARP actif.").to_owned(),
+            Self::Native => tr("Mode ARP actif (intégré à Windows).").to_owned(),
+            Self::NoPermission(path) => trf(
                 "Fonction ARP désactivée : lancez `{}`",
-                setcap_command(path)
+                &[&setcap_command(path)],
             ),
-            Self::Missing => format!("Fonction ARP désactivée : {HELPER_NAME} introuvable."),
-            Self::Failed(_, error) => format!("Fonction ARP désactivée : {error}"),
+            Self::Missing => trf("Fonction ARP désactivée : {} introuvable.", &[&HELPER_NAME]),
+            Self::Failed(_, error) => trf("Fonction ARP désactivée : {}", &[error]),
         }
     }
 }
@@ -129,15 +130,13 @@ pub async fn detect() -> ArpStatus {
         },
         // Le noyau refuse d'exécuter un binaire à capacité qu'il ne peut pas accorder : conteneur,
         // service avec `NoNewPrivileges`. `setcap` n'y changerait rien.
-        Ok(Err(error)) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-            ArpStatus::Failed(
-                path,
-                "le système refuse d'accorder CAP_NET_RAW au helper (conteneur ou no_new_privs)"
-                    .to_owned(),
-            )
-        }
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::PermissionDenied => ArpStatus::Failed(
+            path,
+            tr("le système refuse d'accorder CAP_NET_RAW au helper (conteneur ou no_new_privs)")
+                .to_owned(),
+        ),
         Ok(Err(error)) => ArpStatus::Failed(path, error.to_string()),
-        Err(_) => ArpStatus::Failed(path, "le helper ne répond pas".to_owned()),
+        Err(_) => ArpStatus::Failed(path, tr("le helper ne répond pas").to_owned()),
     }
 }
 

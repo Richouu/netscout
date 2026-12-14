@@ -9,6 +9,7 @@ use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use crate::i18n::trf;
 use crate::icmp::IcmpClient;
 use crate::names;
 
@@ -80,13 +81,8 @@ pub async fn traceroute_native(
             return;
         }
     };
-    if lines
-        .send(MonitorLine::Text(format!(
-            "Itinéraire vers {ip}, {MAX_HOPS} sauts au plus"
-        )))
-        .await
-        .is_err()
-    {
+    let title = trf("Itinéraire vers {}, {} sauts au plus", &[&ip, &MAX_HOPS]);
+    if lines.send(MonitorLine::Text(title)).await.is_err() {
         return;
     }
     for ttl in 1..=MAX_HOPS {
@@ -110,7 +106,7 @@ pub async fn traceroute_native(
 fn hop_line(ttl: u8, answer: Option<(Ipv4Addr, Duration)>) -> MonitorLine {
     MonitorLine::Text(match answer {
         Some((from, rtt)) => {
-            let millis = format!("{:.1}", rtt.as_secs_f64() * 1000.0).replace('.', ",");
+            let millis = crate::i18n::decimal(&format!("{:.1}", rtt.as_secs_f64() * 1000.0));
             format!("{ttl:>2}  {from:<15}  {millis} ms")
         }
         None => format!("{ttl:>2}  *"),
@@ -141,12 +137,11 @@ pub async fn traceroute(
     let mut child = match command.spawn() {
         Ok(child) => child,
         Err(error) => {
-            let _ = lines
-                .send(MonitorLine::Failed(format!(
-                    "impossible de lancer {} : {error}",
-                    program.display()
-                )))
-                .await;
+            let message = trf(
+                "impossible de lancer {} : {}",
+                &[&program.display(), &error],
+            );
+            let _ = lines.send(MonitorLine::Failed(message)).await;
             return;
         }
     };
@@ -181,9 +176,8 @@ pub async fn traceroute(
     };
     match status {
         Ok(status) if !status.success() => {
-            let _ = lines
-                .send(MonitorLine::Failed(format!("arrêt anormal ({status})")))
-                .await;
+            let message = trf("arrêt anormal ({})", &[&status]);
+            let _ = lines.send(MonitorLine::Failed(message)).await;
         }
         Ok(_) => {}
         Err(error) => {

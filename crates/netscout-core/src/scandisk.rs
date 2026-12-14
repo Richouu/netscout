@@ -10,32 +10,52 @@ use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-#[cfg(not(windows))]
-const MISSING: &str = "ScanDisk est introuvable : installez le paquet scandisk (commande \
-                       scandisk), puis relancez l'analyse";
-#[cfg(windows)]
-const MISSING: &str = "ScanDisk est introuvable : installez-le avec son programme \
-                       d'installation (dossier Program Files\\ScanDisk), puis relancez l'analyse";
+use crate::i18n::{tr, trf};
+
+/// ScanDisk absent, avec la façon de l'installer sur ce système.
+fn missing() -> &'static str {
+    if cfg!(windows) {
+        tr(
+            "ScanDisk est introuvable : installez-le avec son programme d'installation (dossier \
+            Program Files\\ScanDisk), puis relancez l'analyse",
+        )
+    } else {
+        tr(
+            "ScanDisk est introuvable : installez le paquet scandisk (commande scandisk), puis \
+            relancez l'analyse",
+        )
+    }
+}
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ScanDiskError {
-    #[error("{MISSING}")]
+    #[error("{}", missing())]
     Missing,
-    #[error("nom de partage invalide : « {0} »")]
+    #[error("{}", trf("nom de partage invalide : « {} »", &[.0]))]
     InvalidShare(String),
     #[error(
-        "le partage n'est pas monté et gio est absent : ouvrez-le d'abord dans le gestionnaire \
-         de fichiers, puis relancez l'analyse"
+        "{}",
+        tr(
+            "le partage n'est pas monté et gio est absent : ouvrez-le d'abord dans le \
+            gestionnaire de fichiers, puis relancez l'analyse"
+        )
     )]
     NoGio,
     #[error(
-        "montage du partage impossible ({0}) : ouvrez-le dans le gestionnaire de fichiers pour \
-         saisir vos identifiants, puis relancez l'analyse"
+        "{}",
+        trf(
+            "montage du partage impossible ({}) : ouvrez-le dans le gestionnaire de fichiers \
+             pour saisir vos identifiants, puis relancez l'analyse",
+            &[.0]
+        )
     )]
     Mount(String),
-    #[error("partage monté, mais sans dossier local : le service gvfsd-fuse ne tourne pas")]
+    #[error(
+        "{}",
+        tr("partage monté, mais sans dossier local : le service gvfsd-fuse ne tourne pas")
+    )]
     NoLocalPath,
-    #[error("lancement de ScanDisk impossible : {0}")]
+    #[error("{}", trf("lancement de ScanDisk impossible : {}", &[.0]))]
     Start(String),
 }
 
@@ -217,7 +237,7 @@ async fn gio_mount(gio: &Path, ip: Ipv4Addr, share: &str) -> Result<(), ScanDisk
         .output();
     let output = tokio::time::timeout(MOUNT_TIMEOUT, output)
         .await
-        .map_err(|_| ScanDiskError::Mount("gio ne répond pas".into()))?
+        .map_err(|_| ScanDiskError::Mount(tr("gio ne répond pas").into()))?
         .map_err(|error| ScanDiskError::Mount(error.to_string()))?;
     if output.status.success() {
         return Ok(());
@@ -225,7 +245,7 @@ async fn gio_mount(gio: &Path, ip: Ipv4Addr, share: &str) -> Result<(), ScanDisk
     let stdout = String::from_utf8_lossy(&output.stdout);
     if stdout.contains("Authentication Required") {
         return Err(ScanDiskError::Mount(
-            "le serveur demande des identifiants".into(),
+            tr("le serveur demande des identifiants").into(),
         ));
     }
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -302,9 +322,9 @@ fn shell_execute(program: &Path, target: &Path) -> Result<(), ScanDiskError> {
     match result {
         code if code > 32 => Ok(()),
         SE_ERR_ACCESSDENIED => Err(ScanDiskError::Start(
-            "Windows a refusé le lancement (invite d'administrateur refusée ?)".into(),
+            tr("Windows a refusé le lancement (invite d'administrateur refusée ?)").into(),
         )),
-        code => Err(ScanDiskError::Start(format!("code Windows {code}"))),
+        code => Err(ScanDiskError::Start(trf("code Windows {}", &[&code]))),
     }
 }
 

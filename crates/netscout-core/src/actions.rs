@@ -13,6 +13,7 @@ use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
 use thiserror::Error;
 
 use crate::host::HostRecord;
+use crate::i18n::{tr, trf};
 use crate::nas;
 use crate::services::ServiceKind;
 use crate::snmp;
@@ -125,13 +126,15 @@ impl Missing {
 
     pub fn packages_for(self, distro: Distro) -> &'static str {
         match (self, distro) {
-            (Self::XdgOpen, Distro::Windows) => "l'Explorateur Windows",
-            (Self::Smbclient | Self::Traceroute, Distro::Windows) => "rien (intégré à NetScout)",
+            (Self::XdgOpen, Distro::Windows) => tr("l'Explorateur Windows"),
+            (Self::Smbclient | Self::Traceroute, Distro::Windows) => {
+                tr("rien (intégré à NetScout)")
+            }
             (Self::Ssh, Distro::Windows) => {
-                "le client OpenSSH (Paramètres › Système › Fonctionnalités facultatives)"
+                tr("le client OpenSSH (Paramètres › Système › Fonctionnalités facultatives)")
             }
             (Self::Terminal, Distro::Windows) => "Windows Terminal",
-            (Self::RdpClient, Distro::Windows) => "la Connexion Bureau à distance (mstsc)",
+            (Self::RdpClient, Distro::Windows) => tr("la Connexion Bureau à distance (mstsc)"),
             (Self::VncClient, Distro::Windows) => "TigerVNC ou TightVNC",
             (Self::XdgOpen, _) => "xdg-utils",
             (Self::Smbclient, Distro::Fedora) => "samba-client",
@@ -158,11 +161,11 @@ pub struct Offer {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ActionError {
-    #[error("programme manquant : installez {}", .0.packages())]
+    #[error("{}", trf("programme manquant : installez {}", &[&.0.packages()]))]
     Missing(Missing),
-    #[error("action impossible sur cet hôte")]
+    #[error("{}", tr("action impossible sur cet hôte"))]
     NotApplicable,
-    #[error("impossible de lancer {program} : {reason}")]
+    #[error("{}", trf("impossible de lancer {} : {}", &[.program, .reason]))]
     Spawn { program: String, reason: String },
 }
 

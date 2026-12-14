@@ -1,5 +1,7 @@
 //! Version de Windows annoncée dans le défi NTLM, avant toute authentification.
 
+use crate::i18n::tr;
+
 /// Drapeau `NTLMSSP_NEGOTIATE_VERSION` : le message contient la version du système.
 const NEGOTIATE_VERSION: u32 = 0x0200_0000;
 /// Unicode, NTLM, signature, cible demandée, sécurité étendue, 128 et 56 bits, version.
@@ -60,11 +62,11 @@ pub fn windows_name(version: NtlmVersion) -> Option<String> {
     }
     let name = match (major, minor) {
         (5, 1) => "Windows XP".to_owned(),
-        (5, 2) => "Windows XP x64 ou Server 2003".to_owned(),
-        (6, 0) => "Windows Vista ou Server 2008".to_owned(),
-        (6, 1) => "Windows 7 ou Server 2008 R2".to_owned(),
-        (6, 2) => "Windows 8 ou Server 2012".to_owned(),
-        (6, 3) => "Windows 8.1 ou Server 2012 R2".to_owned(),
+        (5, 2) => tr("Windows XP x64 ou Server 2003").to_owned(),
+        (6, 0) => tr("Windows Vista ou Server 2008").to_owned(),
+        (6, 1) => tr("Windows 7 ou Server 2008 R2").to_owned(),
+        (6, 2) => tr("Windows 8 ou Server 2012").to_owned(),
+        (6, 3) => tr("Windows 8.1 ou Server 2012 R2").to_owned(),
         (10, 0) => windows_10_or_later(build),
         _ => return None,
     };
@@ -76,11 +78,11 @@ fn windows_10_or_later(build: u16) -> String {
     match build {
         10240 => "Windows 10 1507".to_owned(),
         10586 => "Windows 10 1511".to_owned(),
-        14393 => "Windows 10 1607 ou Server 2016".to_owned(),
+        14393 => tr("Windows 10 1607 ou Server 2016").to_owned(),
         15063 => "Windows 10 1703".to_owned(),
         16299 => "Windows 10 1709".to_owned(),
         17134 => "Windows 10 1803".to_owned(),
-        17763 => "Windows 10 1809 ou Server 2019".to_owned(),
+        17763 => tr("Windows 10 1809 ou Server 2019").to_owned(),
         18362 => "Windows 10 1903".to_owned(),
         18363 => "Windows 10 1909".to_owned(),
         19041 => "Windows 10 2004".to_owned(),
@@ -93,7 +95,7 @@ fn windows_10_or_later(build: u16) -> String {
         22621 => "Windows 11 22H2".to_owned(),
         22631 => "Windows 11 23H2".to_owned(),
         25398 => "Windows Server 23H2".to_owned(),
-        26100 => "Windows 11 24H2 ou Server 2025".to_owned(),
+        26100 => tr("Windows 11 24H2 ou Server 2025").to_owned(),
         26200 => "Windows 11 25H2".to_owned(),
         // Numéro inconnu de cette table : la famille reste sûre, le numéro renseigne le reste.
         build if build >= 22000 => format!("Windows 11 (build {build})"),

@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::i18n::{tr, trf};
 use crate::scanner::{self, DEFAULT_TCP_PORTS, ScanConfig};
 use crate::services::{DEFAULT_SERVICE_PORTS, PREVIOUS_DEFAULT_SERVICE_PORTS};
 use crate::store::{self, StoreError};
@@ -107,21 +108,42 @@ impl Default for Settings {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SettingsError {
-    #[error("le délai doit être compris entre {} et {} ms", TIMEOUT_RANGE_MS.0, TIMEOUT_RANGE_MS.1)]
+    #[error(
+        "{}",
+        trf(
+            "le délai doit être compris entre {} et {} ms",
+            &[&TIMEOUT_RANGE_MS.0, &TIMEOUT_RANGE_MS.1]
+        )
+    )]
     Timeout,
-    #[error("la concurrence doit être comprise entre {} et {}", CONCURRENCY_RANGE.0, CONCURRENCY_RANGE.1)]
+    #[error(
+        "{}",
+        trf(
+            "la concurrence doit être comprise entre {} et {}",
+            &[&CONCURRENCY_RANGE.0, &CONCURRENCY_RANGE.1]
+        )
+    )]
     Concurrency,
-    #[error("le nombre de pings doit être compris entre 0 et {MAX_ICMP_ATTEMPTS}")]
+    #[error(
+        "{}",
+        trf("le nombre de pings doit être compris entre 0 et {}", &[&MAX_ICMP_ATTEMPTS])
+    )]
     IcmpAttempts,
-    #[error("« {0} » n'est pas un port valide")]
+    #[error("{}", trf("« {} » n'est pas un port valide", &[.0]))]
     Port(String),
-    #[error("le port Wake-on-LAN ne peut pas être 0")]
+    #[error("{}", tr("le port Wake-on-LAN ne peut pas être 0"))]
     WolPort,
-    #[error("« {0} » n'est pas une adresse IPv4")]
+    #[error("{}", trf("« {} » n'est pas une adresse IPv4", &[.0]))]
     Broadcast(String),
-    #[error("la communauté SNMP doit faire 1 à 64 caractères ASCII visibles")]
+    #[error(
+        "{}",
+        tr("la communauté SNMP doit faire 1 à 64 caractères ASCII visibles")
+    )]
     Community,
-    #[error("il faut au moins un port pour le repli TCP ou des pings ICMP")]
+    #[error(
+        "{}",
+        tr("il faut au moins un port pour le repli TCP ou des pings ICMP")
+    )]
     NoProbe,
     #[error(transparent)]
     Watch(#[from] WatchError),

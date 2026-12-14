@@ -8,6 +8,7 @@ use std::time::Duration;
 use ipnet::Ipv4Net;
 use serde::Serialize;
 
+use crate::i18n::{self, tr, trf};
 use crate::iface::{InterfaceKind, NetInterface};
 use crate::mac::MacAddr;
 
@@ -55,19 +56,19 @@ impl WifiLink {
             (Some(dbm), _) => (
                 format!("{} dBm", dbm.to_string().replace('-', "−")),
                 match dbm {
-                    -55.. => "excellent",
-                    -67..=-56 => "bon",
-                    -75..=-68 => "moyen",
-                    _ => "faible",
+                    -55.. => tr("excellent"),
+                    -67..=-56 => tr("bon"),
+                    -75..=-68 => tr("moyen"),
+                    _ => tr("faible"),
                 },
             ),
             (None, Some(percent)) => (
                 format!("{percent} %"),
                 match percent {
-                    80.. => "excellent",
-                    60..=79 => "bon",
-                    40..=59 => "moyen",
-                    _ => "faible",
+                    80.. => tr("excellent"),
+                    60..=79 => tr("bon"),
+                    40..=59 => tr("moyen"),
+                    _ => tr("faible"),
                 },
             ),
             (None, None) => return None,
@@ -79,26 +80,26 @@ impl WifiLink {
 impl NetworkSheet {
     /// Lignes de la fiche, dans l'ordre d'affichage, avec « inconnu » pour ce qui manque.
     pub fn rows(&self) -> Vec<(&'static str, String)> {
-        let unknown = || "inconnu".to_owned();
+        let unknown = || tr("inconnu").to_owned();
         let kind = match self.kind {
             InterfaceKind::Ethernet => "Ethernet",
             InterfaceKind::Wifi => "Wi-Fi",
-            InterfaceKind::Virtual => "virtuelle",
-            InterfaceKind::Loopback => "boucle locale",
+            InterfaceKind::Virtual => tr("virtuelle"),
+            InterfaceKind::Loopback => tr("boucle locale"),
         };
         let mut rows = vec![
-            ("Interface", format!("{} ({kind})", self.interface)),
+            (tr("Interface"), format!("{} ({kind})", self.interface)),
             (
-                "Adresse",
+                tr("Adresse"),
                 self.address
                     .map_or_else(unknown, |address| address.to_string()),
             ),
             (
-                "Passerelle",
+                tr("Passerelle"),
                 match (self.gateway, self.gateway_mac) {
                     (Some(gateway), Some(mac)) => format!("{gateway} ({mac})"),
                     (Some(gateway), None) => gateway.to_string(),
-                    (None, _) => "aucune".to_owned(),
+                    (None, _) => tr("aucune").to_owned(),
                 },
             ),
             (
@@ -111,26 +112,26 @@ impl NetworkSheet {
                 },
             ),
             (
-                "Serveur DHCP",
+                tr("Serveur DHCP"),
                 match self.dhcp {
                     Dhcp::Server(server) => server.to_string(),
-                    Dhcp::Static => "aucun (adresse fixe)".to_owned(),
+                    Dhcp::Static => tr("aucun (adresse fixe)").to_owned(),
                     Dhcp::Unknown => unknown(),
                 },
             ),
             (
-                "Débit du lien",
+                tr("Débit du lien"),
                 self.link_bps.map_or_else(unknown, format_speed),
             ),
         ];
         if let Some(wifi) = &self.wifi {
-            let ssid = wifi
-                .ssid
-                .as_ref()
-                .map_or_else(|| "réseau inconnu".to_owned(), |ssid| format!("« {ssid} »"));
+            let ssid = wifi.ssid.as_ref().map_or_else(
+                || tr("réseau inconnu").to_owned(),
+                |ssid| trf("« {} »", &[ssid]),
+            );
             let signal = wifi.signal_label().map_or_else(
-                || "signal inconnu".to_owned(),
-                |signal| format!("signal {signal}"),
+                || tr("signal inconnu").to_owned(),
+                |signal| trf("signal {}", &[&signal]),
             );
             rows.push(("Wi-Fi", format!("{ssid}, {signal}")));
         }
@@ -143,7 +144,7 @@ pub fn format_speed(bps: u64) -> String {
     let mbps = bps as f64 / 1e6;
     if mbps >= 1000.0 {
         let gbps = format!("{:.1}", mbps / 1000.0);
-        let gbps = gbps.strip_suffix(".0").unwrap_or(&gbps).replace('.', ",");
+        let gbps = i18n::decimal(gbps.strip_suffix(".0").unwrap_or(&gbps));
         format!("{gbps} Gbit/s")
     } else {
         format!("{mbps:.0} Mbit/s")
@@ -205,11 +206,11 @@ pub async fn public_ip() -> Result<Ipv4Addr, String> {
     builder.options_mut().cache_size = 0;
     let resolver = builder
         .build()
-        .map_err(|error| format!("résolveur indisponible : {error}"))?;
+        .map_err(|error| trf("résolveur indisponible : {}", &[&error]))?;
     let lookup = tokio::time::timeout(TIMEOUT, resolver.lookup("myip.opendns.com.", RecordType::A))
         .await
-        .map_err(|_| "pas de réponse d'internet".to_owned())?
-        .map_err(|error| format!("échec de la requête : {error}"))?;
+        .map_err(|_| tr("pas de réponse d'internet").to_owned())?
+        .map_err(|error| trf("échec de la requête : {}", &[&error]))?;
     lookup
         .answers()
         .iter()
@@ -217,7 +218,7 @@ pub async fn public_ip() -> Result<Ipv4Addr, String> {
             RData::A(address) => Some(address.0),
             _ => None,
         })
-        .ok_or_else(|| "réponse sans adresse".to_owned())
+        .ok_or_else(|| tr("réponse sans adresse").to_owned())
 }
 
 /// Lance un programme et rend sa sortie, ou `None` s'il manque, échoue ou dépasse le délai.

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::i18n::tr;
 use crate::mac::MacAddr;
 use crate::names::{self, udp_exchange};
 
@@ -23,11 +24,11 @@ const SUFFIX_SERVER: u8 = 0x20;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum NbstatError {
-    #[error("réponse NetBIOS tronquée")]
+    #[error("{}", tr("réponse NetBIOS tronquée"))]
     Truncated,
-    #[error("réponse NetBIOS d'une autre requête")]
+    #[error("{}", tr("réponse NetBIOS d'une autre requête"))]
     WrongId,
-    #[error("ce n'est pas une réponse NBSTAT")]
+    #[error("{}", tr("ce n'est pas une réponse NBSTAT"))]
     NotNbstat,
 }
 

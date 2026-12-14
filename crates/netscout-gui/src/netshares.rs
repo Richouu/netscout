@@ -72,7 +72,7 @@ pub fn listed(
             Ok(shares) if shares.is_empty() => tr("Aucun partage disque visible.").to_owned(),
             Ok(_) => String::new(),
             Err(error @ (SmbError::AccessDenied | SmbError::LogonFailure)) => trf(
-                "{}. Ouvrez sa fiche, bouton « Partages », pour vous connecter.",
+                "{}. Ouvrez sa fiche, bouton « Lister les partages », pour vous connecter.",
                 &[&capitalize(&error.to_string())],
             ),
             Err(error) => capitalize(&error.to_string()),

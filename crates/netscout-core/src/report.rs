@@ -10,11 +10,12 @@ use std::path::Path;
 use crate::export::{ExportHost, escape_html, neutralize_formula};
 use crate::history::{Baseline, Snapshot, format_timestamp, format_timestamp_seconds, now_millis};
 use crate::host::HostRecord;
+use crate::i18n::{self, plural, pluralf, tr, trf};
 use crate::iface::NetInterface;
 use crate::netinfo::NetworkSheet;
 use crate::osdetect::OsGuess;
 use crate::pdf::{Document, Font, PAGE_HEIGHT, PAGE_WIDTH, Rgb, fit, text_width};
-use crate::range::{FREE_CAVEAT, FREE_LIST_MAX, TargetSet};
+use crate::range::{FREE_LIST_MAX, TargetSet, free_caveat};
 use crate::services;
 use crate::store::Paths;
 use crate::watch::summary::{DeviceHistory, WatchSummary};
@@ -36,14 +37,16 @@ const STRIPE: Rgb = [247, 248, 250];
 const ACCENT: Rgb = [42, 183, 169];
 const ALERT: Rgb = [224, 75, 60];
 
+type Label = fn() -> &'static str;
+
 /// Colonnes de la liste des appareils : libellé, abscisse, largeur.
-const DEVICE_COLUMNS: [(&str, f32, f32); 6] = [
-    ("IP", LEFT, 60.0),
-    ("Nom", 104.0, 118.0),
-    ("MAC", 226.0, 76.0),
-    ("Fabricant", 306.0, 86.0),
-    ("Services", 396.0, 86.0),
-    ("Système", 486.0, RIGHT - 486.0),
+const DEVICE_COLUMNS: [(Label, f32, f32); 6] = [
+    (|| "IP", LEFT, 60.0),
+    (|| tr("Nom"), 104.0, 118.0),
+    (|| "MAC", 226.0, 76.0),
+    (|| tr("Fabricant"), 306.0, 86.0),
+    (|| tr("Services"), 396.0, 86.0),
+    (|| tr("Système"), 486.0, RIGHT - 486.0),
 ];
 
 /// Ce que montre le rapport.
@@ -73,8 +76,8 @@ pub struct Report<'a> {
 impl Report<'_> {
     pub fn title(&self) -> String {
         match self.client {
-            Some(client) => format!("Rapport réseau — {client}"),
-            None => format!("Rapport réseau — {}", self.range),
+            Some(client) => trf("Rapport réseau — {}", &[&client]),
+            None => trf("Rapport réseau — {}", &[&self.range]),
         }
     }
 
@@ -108,27 +111,25 @@ impl Report<'_> {
     fn made(&self) -> String {
         let at = format_timestamp(now_millis());
         match self.computer {
-            Some(computer) => format!("Rapport établi le {at} sur {computer}"),
-            None => format!("Rapport établi le {at}"),
+            Some(computer) => trf("Rapport établi le {} sur {}", &[&at, &computer]),
+            None => trf("Rapport établi le {}", &[&at]),
         }
     }
 
     /// Période couverte : la surveillance si elle existe, sinon le scan.
     fn period(&self) -> String {
         match self.watch {
-            Some(watch) => format!(
+            Some(watch) => trf(
                 "Surveillance du {} au {}{} ({}) — scan du {}",
-                format_timestamp(watch.started_ms),
-                format_timestamp(watch.ended_ms),
-                if watch.running {
-                    ", toujours en cours"
-                } else {
-                    ""
-                },
-                format_duration(watch.duration()),
-                format_timestamp(self.scanned_ms)
+                &[
+                    &format_timestamp(watch.started_ms),
+                    &format_timestamp(watch.ended_ms),
+                    &still_running(watch.running),
+                    &format_duration(watch.duration()),
+                    &format_timestamp(self.scanned_ms),
+                ],
             ),
-            None => format!("Scan du {}", format_timestamp(self.scanned_ms)),
+            None => trf("Scan du {}", &[&format_timestamp(self.scanned_ms)]),
         }
     }
 
@@ -136,87 +137,86 @@ impl Report<'_> {
     pub fn plain_summary(&self) -> Vec<String> {
         let (new, gone) = self.changes();
         let conflicts = self.conflicts();
-        let words = |n: usize, one: &str, many: &str| {
-            if n > 1 {
-                format!("{n} {many}")
-            } else {
-                format!("{n} {one}")
-            }
-        };
-        let mut lines = vec![format!(
-            "{} sur le réseau {} au moment du scan.",
-            words(self.hosts.len(), "appareil répond", "appareils répondent"),
-            self.range
+        let n = |count: usize| count as u64;
+        let mut lines = vec![pluralf(
+            n(self.hosts.len()),
+            "{} appareil répond sur le réseau {} au moment du scan.",
+            "{} appareils répondent sur le réseau {} au moment du scan.",
+            &[&self.range],
         )];
         if self.previous.is_some() {
             lines.push(if new.is_empty() && gone.is_empty() {
-                "Depuis la dernière visite, rien n'a changé.".to_owned()
+                tr("Depuis la dernière visite, rien n'a changé.").to_owned()
             } else {
-                format!(
+                trf(
                     "Depuis la dernière visite : {}, {}.",
-                    words(new.len(), "nouvel appareil", "nouveaux appareils"),
-                    words(gone.len(), "appareil absent", "appareils absents")
+                    &[
+                        &plural(n(new.len()), "{} nouvel appareil", "{} nouveaux appareils"),
+                        &plural(n(gone.len()), "{} appareil absent", "{} appareils absents"),
+                    ],
                 )
             });
         }
         if let Some(watch) = self.watch {
             let unstable = watch.unstable();
-            lines.push(format!(
-                "Surveillance pendant {} : {} jamais {}, {}.",
-                format_duration(watch.duration()),
-                words(watch.new_devices.len(), "appareil", "appareils"),
-                if watch.new_devices.len() > 1 {
-                    "vus avant"
-                } else {
-                    "vu avant"
-                },
-                words(
-                    watch
-                        .timeline
-                        .iter()
-                        .filter(|entry| matches!(entry.event, crate::watch::Event::Left { .. }))
-                        .count(),
-                    "passage hors ligne",
-                    "passages hors ligne"
-                )
+            let departures = watch
+                .timeline
+                .iter()
+                .filter(|entry| matches!(entry.event, crate::watch::Event::Left { .. }))
+                .count();
+            lines.push(trf(
+                "Surveillance pendant {} : {}, {}.",
+                &[
+                    &format_duration(watch.duration()),
+                    &plural(
+                        n(watch.new_devices.len()),
+                        "{} appareil jamais vu avant",
+                        "{} appareils jamais vus avant",
+                    ),
+                    &plural(
+                        n(departures),
+                        "{} passage hors ligne",
+                        "{} passages hors ligne",
+                    ),
+                ],
             ));
             if unstable.is_empty() {
-                lines.push("Aucun appareil instable.".to_owned());
+                lines.push(tr("Aucun appareil instable.").to_owned());
             } else {
                 let names: Vec<String> = unstable
                     .iter()
                     .map(|history| {
-                        format!("{} ({} coupures)", history.device.label(), history.cuts())
+                        pluralf(
+                            u64::from(history.cuts()),
+                            "{1} ({0} coupure)",
+                            "{1} ({0} coupures)",
+                            &[&history.device.label()],
+                        )
                     })
                     .collect();
-                lines.push(format!(
-                    "{} : {}.",
-                    if unstable.len() > 1 {
-                        format!("{} appareils instables", unstable.len())
-                    } else {
-                        "Un appareil instable".to_owned()
-                    },
-                    names.join(", ")
+                lines.push(pluralf(
+                    n(unstable.len()),
+                    "Un appareil instable : {1}.",
+                    "{0} appareils instables : {1}.",
+                    &[&names.join(", ")],
                 ));
             }
             let offline = watch.offline_now();
             if !offline.is_empty() {
-                lines.push(format!(
-                    "{} à la fin de la période.",
-                    words(offline.len(), "appareil hors ligne", "appareils hors ligne")
+                lines.push(plural(
+                    n(offline.len()),
+                    "{} appareil hors ligne à la fin de la période.",
+                    "{} appareils hors ligne à la fin de la période.",
                 ));
             }
         }
         lines.push(if conflicts.is_empty() {
-            "Aucun conflit d'adresse IP.".to_owned()
+            tr("Aucun conflit d'adresse IP.").to_owned()
         } else {
-            format!(
-                "{} : deux appareils se disputent une adresse.",
-                words(
-                    conflicts.len(),
-                    "conflit d'adresse IP",
-                    "conflits d'adresses IP"
-                )
+            plural(
+                n(conflicts.len()),
+                "{} conflit d'adresse IP : deux appareils se disputent une adresse.",
+                "{} conflits d'adresses IP : deux appareils se disputent une adresse.",
             )
         });
         if let Some(dhcp) = self.dhcp {
@@ -306,13 +306,18 @@ pub fn free_text<'a>(
     );
     let free = scanned.without(taken);
     Some(format!(
-        "{} : {}. {FREE_CAVEAT}",
-        crate::diagnose::count(free.len(), "adresse libre"),
-        if free.is_empty() {
-            "aucune".to_owned()
-        } else {
-            free.to_text()
-        }
+        "{} {}",
+        pluralf(
+            free.len(),
+            "{} adresse libre : {}.",
+            "{} adresses libres : {}.",
+            &[&if free.is_empty() {
+                tr("aucune").to_owned()
+            } else {
+                free.to_text()
+            }],
+        ),
+        free_caveat()
     ))
 }
 
@@ -341,13 +346,24 @@ fn timeline_row(entry: &JournalEntry) -> (String, String) {
 }
 
 /// Colonnes du tableau des appareils instables.
-const UNSTABLE_HEADERS: [&str; 5] = [
-    "Appareil",
-    "Coupures",
-    "Hors ligne",
-    "Pertes et réponse",
-    "État",
-];
+fn unstable_headers() -> [&'static str; 5] {
+    [
+        tr("Appareil"),
+        tr("Coupures"),
+        tr("Hors ligne"),
+        tr("Pertes et réponse"),
+        tr("État"),
+    ]
+}
+
+/// « , toujours en cours » pour une surveillance qui n'est pas finie.
+fn still_running(running: bool) -> &'static str {
+    if running {
+        tr(", toujours en cours")
+    } else {
+        ""
+    }
+}
 
 fn unstable_cells(history: &DeviceHistory) -> [String; 5] {
     [
@@ -356,11 +372,11 @@ fn unstable_cells(history: &DeviceHistory) -> [String; 5] {
         format_duration(history.offline),
         history
             .quality
-            .map_or_else(|| "non mesuré".to_owned(), |quality| quality.describe()),
+            .map_or_else(|| tr("non mesuré").to_owned(), |quality| quality.describe()),
         if history.offline_now {
-            "Hors-ligne".to_owned()
+            tr("Hors-ligne").to_owned()
         } else {
-            "En ligne".to_owned()
+            tr("En ligne").to_owned()
         },
     ]
 }
@@ -479,7 +495,7 @@ impl Layout {
     fn table_header(&mut self) {
         self.y += ROW;
         for (label, x, _) in DEVICE_COLUMNS {
-            self.doc.text(x, self.y, SMALL, Font::Bold, WEAK, label);
+            self.doc.text(x, self.y, SMALL, Font::Bold, WEAK, label());
         }
         self.y += 3.0;
         self.doc.hline(LEFT, RIGHT, self.y, 0.4, LINE);
@@ -527,28 +543,13 @@ fn wrap(text: &str, width: f32, size: f32) -> Vec<String> {
 /// Bilan de la surveillance : période, nouveaux appareils, appareils instables (avec le
 /// critère), hors ligne en fin de période et chronologie.
 fn watch_sections(layout: &mut Layout, report: &Report<'_>, watch: &WatchSummary) {
-    layout.heading("Surveillance");
-    layout.paragraph(
-        &format!(
-            "Réseau {} surveillé du {} au {}{} ({}), {} appareils présents au départ.",
-            watch.network,
-            format_timestamp(watch.started_ms),
-            format_timestamp(watch.ended_ms),
-            if watch.running {
-                ", toujours en cours"
-            } else {
-                ""
-            },
-            format_duration(watch.duration()),
-            watch.present_at_start
-        ),
-        INK,
-    );
+    layout.heading(tr("Surveillance"));
+    layout.paragraph(&watch_period(watch), INK);
     if !watch.new_devices.is_empty() {
         layout.note(
-            &format!(
+            &trf(
                 "Nouveaux appareils, jamais vus avant ({})",
-                watch.new_devices.len()
+                &[&watch.new_devices.len()],
             ),
             ACCENT,
         );
@@ -558,16 +559,16 @@ fn watch_sections(layout: &mut Layout, report: &Report<'_>, watch: &WatchSummary
     }
 
     let unstable = watch.unstable();
-    layout.heading(&format!("Appareils instables ({})", unstable.len()));
+    layout.heading(&trf("Appareils instables ({})", &[&unstable.len()]));
     if let Some(criterion) = report.criterion {
         layout.paragraph(criterion, WEAK);
     }
     if unstable.is_empty() {
-        layout.note("Aucun appareil instable pendant la période.", INK);
+        layout.note(tr("Aucun appareil instable pendant la période."), INK);
     } else {
         let rows: Vec<[String; 5]> = unstable.iter().map(|h| unstable_cells(h)).collect();
         layout.table(
-            UNSTABLE_HEADERS,
+            unstable_headers(),
             [170.0, 45.0, 55.0, 205.0, RIGHT - LEFT - 475.0],
             &rows,
         );
@@ -575,25 +576,18 @@ fn watch_sections(layout: &mut Layout, report: &Report<'_>, watch: &WatchSummary
 
     let offline = watch.offline_now();
     if !offline.is_empty() {
-        layout.heading(&format!("Hors-ligne en fin de période ({})", offline.len()));
+        layout.heading(&trf("Hors-ligne en fin de période ({})", &[&offline.len()]));
         for history in offline {
-            layout.note(
-                &format!(
-                    "{} — hors ligne {} en tout",
-                    history.device.label(),
-                    format_duration(history.offline)
-                ),
-                ALERT,
-            );
+            layout.note(&offline_line(history), ALERT);
         }
     }
 
-    layout.heading(&format!(
+    layout.heading(&trf(
         "Chronologie des connexions et déconnexions ({})",
-        watch.timeline.len()
+        &[&watch.timeline.len()],
     ));
     if watch.timeline.is_empty() {
-        layout.note("Aucun changement pendant la période.", INK);
+        layout.note(tr("Aucun changement pendant la période."), INK);
     }
     let rows: Vec<[String; 2]> = watch
         .timeline
@@ -604,8 +598,46 @@ fn watch_sections(layout: &mut Layout, report: &Report<'_>, watch: &WatchSummary
         })
         .collect();
     if !rows.is_empty() {
-        layout.table(["Date", "Événement"], [90.0, RIGHT - LEFT - 90.0], &rows);
+        layout.table(
+            [tr("Date"), tr("Événement")],
+            [90.0, RIGHT - LEFT - 90.0],
+            &rows,
+        );
     }
+}
+
+/// « Réseau … surveillé du … au … (durée), N appareils présents au départ. »
+fn watch_period(watch: &WatchSummary) -> String {
+    trf(
+        "Réseau {} surveillé du {} au {}{} ({}), {} appareils présents au départ.",
+        &[
+            &watch.network,
+            &format_timestamp(watch.started_ms),
+            &format_timestamp(watch.ended_ms),
+            &still_running(watch.running),
+            &format_duration(watch.duration()),
+            &watch.present_at_start,
+        ],
+    )
+}
+
+/// « Comparaison avec le scan du … (N appareils en ligne). »
+fn compared_with(previous: &Snapshot) -> String {
+    trf(
+        "Comparaison avec le scan du {} ({} appareils en ligne).",
+        &[
+            &format_timestamp(previous.started_ms),
+            &previous.hosts.len(),
+        ],
+    )
+}
+
+/// « appareil — hors ligne 3 min en tout »
+fn offline_line(history: &DeviceHistory) -> String {
+    trf(
+        "{} — hors ligne {} en tout",
+        &[&history.device.label(), &format_duration(history.offline)],
+    )
 }
 
 fn name_of(record: &HostRecord, label: Option<&str>) -> String {
@@ -640,16 +672,16 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
     let alerts = conflicts.len() + report.watch.map_or(0, |watch| watch.unstable().len());
     header(&mut layout, report, new.len(), gone.len(), alerts);
 
-    layout.heading("En bref");
+    layout.heading(tr("En bref"));
     for line in report.plain_summary() {
         layout.paragraph(&line, INK);
     }
 
     if report.sheet.is_some() || report.dhcp.is_some() {
-        layout.heading("Fiche du réseau");
+        layout.heading(tr("Fiche du réseau"));
         let mut rows = report.sheet.map(NetworkSheet::rows).unwrap_or_default();
         if let Some(dhcp) = report.dhcp {
-            rows.push(("Second serveur DHCP", dhcp.to_owned()));
+            rows.push((tr("Second serveur DHCP"), dhcp.to_owned()));
         }
         for (label, value) in rows {
             layout.ensure(ROW + 2.0);
@@ -670,27 +702,23 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
         }
     }
 
-    layout.heading("Nouveautés depuis la dernière visite");
+    layout.heading(tr("Nouveautés depuis la dernière visite"));
     match report.previous {
         None => layout.note(
-            "Première visite enregistrée pour cette plage : rien à comparer.",
+            tr("Première visite enregistrée pour cette plage : rien à comparer."),
             WEAK,
         ),
         Some(previous) => {
-            layout.note(
-                &format!(
-                    "Comparaison avec le scan du {} ({} appareils en ligne).",
-                    format_timestamp(previous.started_ms),
-                    previous.hosts.len()
-                ),
-                WEAK,
-            );
+            layout.note(&compared_with(previous), WEAK);
             if new.is_empty() && gone.is_empty() {
-                layout.note("Aucun changement : les mêmes appareils sont présents.", INK);
+                layout.note(
+                    tr("Aucun changement : les mêmes appareils sont présents."),
+                    INK,
+                );
             }
             if !new.is_empty() {
                 layout.ensure(40.0);
-                layout.note(&format!("Nouveaux appareils ({})", new.len()), ACCENT);
+                layout.note(&trf("Nouveaux appareils ({})", &[&new.len()]), ACCENT);
                 let rows: Vec<[String; 6]> = new
                     .iter()
                     .map(|host| cells(host.record, host.label))
@@ -700,7 +728,7 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
             if !gone.is_empty() {
                 layout.ensure(40.0);
                 layout.y += 4.0;
-                layout.note(&format!("Appareils absents ({})", gone.len()), ALERT);
+                layout.note(&trf("Appareils absents ({})", &[&gone.len()]), ALERT);
                 let rows: Vec<[String; 6]> =
                     gone.iter().map(|record| cells(record, None)).collect();
                 layout.devices(&rows);
@@ -713,13 +741,13 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
     }
 
     if !conflicts.is_empty() {
-        layout.heading("Alertes");
+        layout.heading(tr("Alertes"));
         for conflict in &conflicts {
             layout.paragraph(conflict, ALERT);
         }
     }
 
-    layout.heading(&format!("Appareils en ligne ({})", report.hosts.len()));
+    layout.heading(&trf("Appareils en ligne ({})", &[&report.hosts.len()]));
     let rows: Vec<[String; 6]> = report
         .hosts
         .iter()
@@ -727,7 +755,7 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
         .collect();
     layout.devices(&rows);
     if let Some(free) = report.free {
-        layout.heading("Adresses IP libres");
+        layout.heading(tr("Adresses IP libres"));
         layout.paragraph(free, INK);
     }
     let noted: Vec<&ExportHost<'_>> = report
@@ -736,14 +764,13 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
         .filter(|host| host.note.is_some_and(|note| !note.is_empty()))
         .collect();
     if !noted.is_empty() {
-        layout.heading("Notes");
+        layout.heading(tr("Notes"));
         for host in noted {
             let name = name_of(host.record, host.label);
             layout.note(
-                &format!(
-                    "{} {name} : {}",
-                    host.record.ip,
-                    host.note.unwrap_or_default()
+                &trf(
+                    "{} {} : {}",
+                    &[&host.record.ip, &name, &host.note.unwrap_or_default()],
                 ),
                 INK,
             );
@@ -758,7 +785,7 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
 fn header(layout: &mut Layout, report: &Report<'_>, new: usize, gone: usize, alerts: usize) {
     let doc = &mut layout.doc;
     layout.y += 18.0;
-    doc.text(LEFT, layout.y, 18.0, Font::Bold, INK, "Rapport réseau");
+    doc.text(LEFT, layout.y, 18.0, Font::Bold, INK, tr("Rapport réseau"));
     layout.y += 18.0;
     let client = fit(
         report.client.unwrap_or(report.range),
@@ -771,21 +798,25 @@ fn header(layout: &mut Layout, report: &Report<'_>, new: usize, gone: usize, ale
     let date = fit(&report.period(), RIGHT - LEFT, 8.5, Font::Regular);
     doc.text(LEFT, layout.y, 8.5, Font::Regular, WEAK, &date);
     layout.y += 11.0;
-    let made = format!("Plage {} — {}", report.range, report.made());
+    let made = trf("Plage {} — {}", &[&report.range, &report.made()]);
     let made = fit(&made, RIGHT - LEFT, 8.5, Font::Regular);
     doc.text(LEFT, layout.y, 8.5, Font::Regular, WEAK, &made);
     layout.y += 12.0;
 
     let compared = report.previous.is_some();
     let cards = [
-        (report.hosts.len().to_string(), "appareils en ligne", false),
+        (
+            report.hosts.len().to_string(),
+            tr("appareils en ligne"),
+            false,
+        ),
         (
             if compared {
                 new.to_string()
             } else {
                 "—".to_owned()
             },
-            "nouveaux depuis la visite",
+            tr("nouveaux depuis la visite"),
             false,
         ),
         (
@@ -794,10 +825,10 @@ fn header(layout: &mut Layout, report: &Report<'_>, new: usize, gone: usize, ale
             } else {
                 "—".to_owned()
             },
-            "absents depuis la visite",
+            tr("absents depuis la visite"),
             gone > 0,
         ),
-        (alerts.to_string(), "alertes", alerts > 0),
+        (alerts.to_string(), tr("alertes"), alerts > 0),
     ];
     let gap = 6.0;
     let width = (RIGHT - LEFT - gap * (cards.len() as f32 - 1.0)) / cards.len() as f32;
@@ -814,20 +845,22 @@ fn header(layout: &mut Layout, report: &Report<'_>, new: usize, gone: usize, ale
 
 fn footers(doc: &mut Document, report: &Report<'_>) {
     let total = doc.page_count();
-    let left = format!(
+    let left = trf(
         "NetScout {} — généré le {}{}",
-        env!("CARGO_PKG_VERSION"),
-        format_timestamp(now_millis()),
-        report
-            .client
-            .map(|client| format!(" · {client}"))
-            .unwrap_or_default()
+        &[
+            &env!("CARGO_PKG_VERSION"),
+            &format_timestamp(now_millis()),
+            &report
+                .client
+                .map(|client| format!(" · {client}"))
+                .unwrap_or_default(),
+        ],
     );
     let y = PAGE_HEIGHT - 28.0;
     for page in 0..total {
         doc.select_page(page);
         doc.hline(LEFT, RIGHT, y - 10.0, 0.4, LINE);
-        let label = format!("Page {} / {}", page + 1, total);
+        let label = trf("Page {} / {}", &[&(page + 1), &total]);
         let room = RIGHT - LEFT - text_width(&label, 7.0, Font::Regular) - 20.0;
         let left = fit(
             &format!("{left} · {}", report.range),
@@ -846,7 +879,7 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     let mut html = String::new();
     let mut push = |text: &str| html.push_str(text);
     push(&format!(
-        "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n\
+        "<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n\
          <style>\n:root {{ color-scheme: light dark; }}\n\
          body {{ font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 70rem; \
          padding: 0 1rem; line-height: 1.45; }}\n\
@@ -858,26 +891,30 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
          .new {{ color: #1a7f75; font-weight: 600; }}\n\
          .summary {{ border-left: 4px solid #2ab7a9; padding: .2rem 1rem; }}\n\
          </style>\n</head>\n<body>\n",
+        i18n::current().code(),
         escape_html(&report.title())
     ));
     push(&format!(
-        "<h1>Rapport réseau</h1>\n<p><strong>{}</strong><br><span class=\"weak\">{} — plage {}<br>{}</span></p>\n",
+        "<h1>{}</h1>\n<p><strong>{}</strong><br><span class=\"weak\">{}<br>{}</span></p>\n",
+        tr("Rapport réseau"),
         escape_html(report.client.unwrap_or(report.range)),
-        escape_html(&report.period()),
-        escape_html(report.range),
+        escape_html(&trf("{} — plage {}", &[&report.period(), &report.range])),
         escape_html(&report.made())
     ));
-    push("<h2>En bref</h2>\n<div class=\"summary\">\n");
+    push(&format!(
+        "<h2>{}</h2>\n<div class=\"summary\">\n",
+        tr("En bref")
+    ));
     for line in report.plain_summary() {
         push(&format!("<p>{}</p>\n", escape_html(&line)));
     }
     push("</div>\n");
     let mut sheet = report.sheet.map(NetworkSheet::rows).unwrap_or_default();
     if let Some(dhcp) = report.dhcp {
-        sheet.push(("Second serveur DHCP", dhcp.to_owned()));
+        sheet.push((tr("Second serveur DHCP"), dhcp.to_owned()));
     }
     if !sheet.is_empty() {
-        push("<h2>Fiche du réseau</h2>\n<table>\n");
+        push(&format!("<h2>{}</h2>\n<table>\n", tr("Fiche du réseau")));
         for (label, value) in sheet {
             push(&format!(
                 "<tr><th>{}</th><td>{}</td></tr>\n",
@@ -890,7 +927,7 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     let device_table = |html: &mut String, rows: Vec<[String; 6]>| {
         html.push_str("<table>\n<tr>");
         for (label, _, _) in DEVICE_COLUMNS {
-            html.push_str(&format!("<th>{}</th>", escape_html(label)));
+            html.push_str(&format!("<th>{}</th>", escape_html(label())));
         }
         html.push_str("</tr>\n");
         for cells in rows {
@@ -904,14 +941,14 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     };
     if let Some(previous) = report.previous {
         html.push_str(&format!(
-            "<h2>Nouveautés depuis la dernière visite</h2>\n<p class=\"weak\">Comparaison avec le scan du {} ({} appareils en ligne).</p>\n",
-            escape_html(&format_timestamp(previous.started_ms)),
-            previous.hosts.len()
+            "<h2>{}</h2>\n<p class=\"weak\">{}</p>\n",
+            tr("Nouveautés depuis la dernière visite"),
+            escape_html(&compared_with(previous))
         ));
         if !new.is_empty() {
             html.push_str(&format!(
-                "<p class=\"new\">Nouveaux appareils ({})</p>\n",
-                new.len()
+                "<p class=\"new\">{}</p>\n",
+                trf("Nouveaux appareils ({})", &[&new.len()])
             ));
             device_table(
                 &mut html,
@@ -922,8 +959,8 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
         }
         if !gone.is_empty() {
             html.push_str(&format!(
-                "<p class=\"alert\">Appareils absents ({})</p>\n",
-                gone.len()
+                "<p class=\"alert\">{}</p>\n",
+                trf("Appareils absents ({})", &[&gone.len()])
             ));
             device_table(
                 &mut html,
@@ -933,18 +970,17 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     }
     if let Some(watch) = report.watch {
         html.push_str(&format!(
-            "<h2>Surveillance</h2>\n<p>Réseau {} surveillé du {} au {}{} ({}), {} appareils présents au départ.</p>\n",
-            escape_html(&watch.network),
-            escape_html(&format_timestamp(watch.started_ms)),
-            escape_html(&format_timestamp(watch.ended_ms)),
-            if watch.running { ", toujours en cours" } else { "" },
-            escape_html(&format_duration(watch.duration())),
-            watch.present_at_start
+            "<h2>{}</h2>\n<p>{}</p>\n",
+            tr("Surveillance"),
+            escape_html(&watch_period(watch))
         ));
         if !watch.new_devices.is_empty() {
             html.push_str(&format!(
-                "<p class=\"new\">Nouveaux appareils, jamais vus avant ({})</p>\n<ul>\n",
-                watch.new_devices.len()
+                "<p class=\"new\">{}</p>\n<ul>\n",
+                trf(
+                    "Nouveaux appareils, jamais vus avant ({})",
+                    &[&watch.new_devices.len()]
+                )
             ));
             for device in &watch.new_devices {
                 html.push_str(&format!("<li>{}</li>\n", escape_html(&device.label())));
@@ -953,8 +989,8 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
         }
         let unstable = watch.unstable();
         html.push_str(&format!(
-            "<h2>Appareils instables ({})</h2>\n",
-            unstable.len()
+            "<h2>{}</h2>\n",
+            trf("Appareils instables ({})", &[&unstable.len()])
         ));
         if let Some(criterion) = report.criterion {
             html.push_str(&format!(
@@ -963,17 +999,20 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
             ));
         }
         if unstable.is_empty() {
-            html.push_str("<p>Aucun appareil instable pendant la période.</p>\n");
+            html.push_str(&format!(
+                "<p>{}</p>\n",
+                tr("Aucun appareil instable pendant la période.")
+            ));
         } else {
             html.push_str("<table>\n<tr>");
-            for label in UNSTABLE_HEADERS {
+            for label in unstable_headers() {
                 html.push_str(&format!("<th>{}</th>", escape_html(label)));
             }
             html.push_str("</tr>\n");
             for history in unstable {
                 html.push_str("<tr>");
                 for cell in unstable_cells(history) {
-                    let class = if cell == "Hors-ligne" {
+                    let class = if cell == tr("Hors-ligne") {
                         " class=\"offline\""
                     } else {
                         ""
@@ -987,21 +1026,25 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
         let offline = watch.offline_now();
         if !offline.is_empty() {
             html.push_str(&format!(
-                "<h2>Hors-ligne en fin de période ({})</h2>\n<ul>\n",
-                offline.len()
+                "<h2>{}</h2>\n<ul>\n",
+                trf("Hors-ligne en fin de période ({})", &[&offline.len()])
             ));
             for history in offline {
                 html.push_str(&format!(
-                    "<li class=\"offline\">{} — hors ligne {} en tout</li>\n",
-                    escape_html(&history.device.label()),
-                    escape_html(&format_duration(history.offline))
+                    "<li class=\"offline\">{}</li>\n",
+                    escape_html(&offline_line(history))
                 ));
             }
             html.push_str("</ul>\n");
         }
         html.push_str(&format!(
-            "<h2>Chronologie des connexions et déconnexions ({})</h2>\n<table>\n<tr><th>Date</th><th>Événement</th></tr>\n",
-            watch.timeline.len()
+            "<h2>{}</h2>\n<table>\n<tr><th>{}</th><th>{}</th></tr>\n",
+            trf(
+                "Chronologie des connexions et déconnexions ({})",
+                &[&watch.timeline.len()]
+            ),
+            tr("Date"),
+            tr("Événement")
         ));
         for entry in &watch.timeline {
             let (at, text) = timeline_row(entry);
@@ -1020,7 +1063,7 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     }
     let conflicts = report.conflicts();
     if !conflicts.is_empty() {
-        html.push_str("<h2>Alertes</h2>\n");
+        html.push_str(&format!("<h2>{}</h2>\n", tr("Alertes")));
         for conflict in conflicts {
             html.push_str(&format!(
                 "<p class=\"alert\">{}</p>\n",
@@ -1029,8 +1072,8 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
         }
     }
     html.push_str(&format!(
-        "<h2>Appareils en ligne ({})</h2>\n",
-        report.hosts.len()
+        "<h2>{}</h2>\n",
+        trf("Appareils en ligne ({})", &[&report.hosts.len()])
     ));
     device_table(
         &mut html,
@@ -1042,7 +1085,8 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     );
     if let Some(free) = report.free {
         html.push_str(&format!(
-            "<h2>Adresses IP libres</h2>\n<p>{}</p>\n",
+            "<h2>{}</h2>\n<p>{}</p>\n",
+            tr("Adresses IP libres"),
             escape_html(free)
         ));
     }
@@ -1052,13 +1096,18 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
         .filter(|host| host.note.is_some_and(|note| !note.is_empty()))
         .collect();
     if !noted.is_empty() {
-        html.push_str("<h2>Notes</h2>\n<ul>\n");
+        html.push_str(&format!("<h2>{}</h2>\n<ul>\n", tr("Notes")));
         for host in noted {
             html.push_str(&format!(
-                "<li>{} {} : {}</li>\n",
-                host.record.ip,
-                escape_html(&name_of(host.record, host.label)),
-                escape_html(host.note.unwrap_or_default())
+                "<li>{}</li>\n",
+                escape_html(&trf(
+                    "{} {} : {}",
+                    &[
+                        &host.record.ip,
+                        &name_of(host.record, host.label),
+                        &host.note.unwrap_or_default()
+                    ]
+                ))
             ));
         }
         html.push_str("</ul>\n");
@@ -1080,18 +1129,18 @@ pub fn write_csv(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
         let cells: Vec<String> = cells.iter().map(|cell| neutralize_formula(cell)).collect();
         writer.write_record(&cells).map_err(io::Error::other)
     };
-    row(&["Section", "Libellé", "Valeur"])?;
-    row(&["Rapport", "Titre", &report.title()])?;
-    row(&["Rapport", "Période", &report.period()])?;
-    row(&["Rapport", "Établi", &report.made()])?;
+    row(&[tr("Section"), tr("Libellé"), tr("Valeur")])?;
+    row(&[tr("Rapport"), tr("Titre"), &report.title()])?;
+    row(&[tr("Rapport"), tr("Période"), &report.period()])?;
+    row(&[tr("Rapport"), tr("Établi"), &report.made()])?;
     for line in report.plain_summary() {
-        row(&["En bref", "", &line])?;
+        row(&[tr("En bref"), "", &line])?;
     }
     for (label, value) in report.sheet.map(NetworkSheet::rows).unwrap_or_default() {
-        row(&["Fiche du réseau", label, &value])?;
+        row(&[tr("Fiche du réseau"), label, &value])?;
     }
     if let Some(dhcp) = report.dhcp {
-        row(&["Fiche du réseau", "Second serveur DHCP", dhcp])?;
+        row(&[tr("Fiche du réseau"), tr("Second serveur DHCP"), dhcp])?;
     }
     let (new, gone) = report.changes();
     let device = |section: &str, record: &HostRecord, label: Option<&str>| {
@@ -1101,22 +1150,26 @@ pub fn write_csv(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     };
     let mut devices: Vec<Vec<String>> = Vec::new();
     for host in &new {
-        devices.push(device("Nouveau depuis la visite", host.record, host.label));
+        devices.push(device(
+            tr("Nouveau depuis la visite"),
+            host.record,
+            host.label,
+        ));
     }
     for record in &gone {
-        devices.push(device("Absent depuis la visite", record, None));
+        devices.push(device(tr("Absent depuis la visite"), record, None));
     }
     for host in report.hosts {
-        devices.push(device("En ligne", host.record, host.label));
+        devices.push(device(tr("En ligne"), host.record, host.label));
     }
     if let Some(watch) = report.watch {
         if let Some(criterion) = report.criterion {
-            row(&["Appareils instables", "Critère", criterion])?;
+            row(&[tr("Appareils instables"), tr("Critère"), criterion])?;
         }
         for history in watch.unstable() {
             let cells = unstable_cells(history);
             row(&[
-                "Appareil instable",
+                tr("Appareil instable"),
                 &cells[0],
                 &cells[1],
                 &cells[2],
@@ -1125,35 +1178,35 @@ pub fn write_csv(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
             ])?;
         }
         for device in &watch.new_devices {
-            row(&["Nouveau pendant la surveillance", &device.label()])?;
+            row(&[tr("Nouveau pendant la surveillance"), &device.label()])?;
         }
         for history in watch.offline_now() {
             row(&[
-                "Hors-ligne en fin de période",
+                tr("Hors-ligne en fin de période"),
                 &history.device.label(),
                 &format_duration(history.offline),
             ])?;
         }
         for entry in &watch.timeline {
             let (at, text) = timeline_row(entry);
-            row(&["Chronologie", &at, &text])?;
+            row(&[tr("Chronologie"), &at, &text])?;
         }
     }
     for conflict in report.conflicts() {
-        row(&["Alerte", "Conflit d'adresse IP", &conflict])?;
+        row(&[tr("Alerte"), tr("Conflit d'adresse IP"), &conflict])?;
     }
-    let mut header = vec!["Section".to_owned()];
+    let mut header = vec![tr("Section").to_owned()];
     header.extend(
         DEVICE_COLUMNS
             .iter()
-            .map(|(label, _, _)| (*label).to_owned()),
+            .map(|(label, _, _)| label().to_owned()),
     );
     row(&header.iter().map(String::as_str).collect::<Vec<_>>())?;
     for cells in &devices {
         row(&cells.iter().map(String::as_str).collect::<Vec<_>>())?;
     }
     if let Some(free) = report.free {
-        row(&["Adresses IP libres", "", free])?;
+        row(&[tr("Adresses IP libres"), "", free])?;
     }
     drop(row);
     let bytes = writer
@@ -1250,10 +1303,8 @@ mod tests {
         assert!(!contains(&bytes, "Nouveaux appareils"));
     }
 
-    /// Rapport complet après une surveillance : toutes les sections demandées, dans les trois
-    /// formats.
-    #[test]
-    fn full_report_covers_the_watch_in_pdf_html_and_csv() {
+    /// Rapport complet après une surveillance, avec toutes ses sections, passé à `check`.
+    fn with_full_report(dhcp: &str, check: impl FnOnce(&Report<'_>)) {
         use crate::watch::summary::{WatchSummary, unstable_criterion};
         use crate::watch::{Event, JournalEntry, LinkQuality, Sighting, WatchSettings};
         let phone = Sighting {
@@ -1347,58 +1398,137 @@ mod tests {
             computer: Some("PC-ACCUEIL"),
             watch: Some(&watch),
             criterion: Some(&criterion),
-            dhcp: Some("Un seul serveur DHCP répond : 10.0.0.1."),
+            dhcp: Some(dhcp),
             free: Some("10.0.0.2-29, 10.0.0.31-41"),
         };
-        let summary = report.plain_summary();
-        assert!(
-            summary[0].starts_with("3 appareils répondent"),
-            "{summary:?}"
-        );
-        assert!(
-            summary
-                .iter()
-                .any(|line| line.starts_with("Un appareil instable : telephone")),
-            "{summary:?}"
-        );
-        let mut pdf = Vec::new();
-        write_pdf(&report, &mut pdf).unwrap();
-        let mut html = Vec::new();
-        write_html(&report, &mut html).unwrap();
-        let html = String::from_utf8(html).unwrap();
-        let mut csv = Vec::new();
-        write_csv(&report, &mut csv).unwrap();
-        let csv = String::from_utf8(csv).unwrap();
-        for text in [
-            "En bref",
-            "PC-ACCUEIL",
-            "Second serveur DHCP",
-            "Surveillance",
-            "Nouveaux appareils, jamais vus avant (1)",
-            "Appareils instables (1)",
-            "au moins 3 micro-coupures en 10 min",
-            "pertes 6/19 (32 %)",
-            "Hors-ligne en fin de période (1)",
-            "Chronologie des connexions et déconnexions (5)",
-            "Alertes",
-            "Adresses IP libres",
-            "10.0.0.2-29, 10.0.0.31-41",
-        ] {
-            assert!(contains(&pdf, text), "PDF : {text}");
-            assert!(html.contains(text), "HTML : {text}");
-        }
-        for text in [
-            "Appareil instable,\"telephone (10.0.0.7, 02:00:00:00:00:07)\",3,",
-            "Nouveau pendant la surveillance,\"Espressif (10.0.0.42",
-            "Chronologie,",
-            "Hors-ligne en fin de période,\"telephone",
-            "Fiche du réseau,Second serveur DHCP",
-            "Adresses IP libres,,",
-        ] {
-            assert!(csv.contains(text), "CSV : {text}\n{csv}");
-        }
-        assert!(html.contains("class=\"offline\""));
-        assert!(!html.contains("<script"));
+        check(&report);
+    }
+
+    /// Rapport complet après une surveillance : toutes les sections demandées, dans les trois
+    /// formats.
+    #[test]
+    fn full_report_covers_the_watch_in_pdf_html_and_csv() {
+        with_full_report("Un seul serveur DHCP répond : 10.0.0.1.", |report| {
+            let summary = report.plain_summary();
+            assert!(
+                summary[0].starts_with("3 appareils répondent"),
+                "{summary:?}"
+            );
+            assert!(
+                summary
+                    .iter()
+                    .any(|line| line.starts_with("Un appareil instable : telephone")),
+                "{summary:?}"
+            );
+            let mut pdf = Vec::new();
+            write_pdf(report, &mut pdf).unwrap();
+            let mut html = Vec::new();
+            write_html(report, &mut html).unwrap();
+            let html = String::from_utf8(html).unwrap();
+            let mut csv = Vec::new();
+            write_csv(report, &mut csv).unwrap();
+            let csv = String::from_utf8(csv).unwrap();
+            for text in [
+                "En bref",
+                "PC-ACCUEIL",
+                "Second serveur DHCP",
+                "Surveillance",
+                "Nouveaux appareils, jamais vus avant (1)",
+                "Appareils instables (1)",
+                "au moins 3 micro-coupures en 10 min",
+                "pertes 6/19 (32 %)",
+                "Hors-ligne en fin de période (1)",
+                "Chronologie des connexions et déconnexions (5)",
+                "Alertes",
+                "Adresses IP libres",
+                "10.0.0.2-29, 10.0.0.31-41",
+            ] {
+                assert!(contains(&pdf, text), "PDF : {text}");
+                assert!(html.contains(text), "HTML : {text}");
+            }
+            for text in [
+                "Appareil instable,\"telephone (10.0.0.7, 02:00:00:00:00:07)\",3,",
+                "Nouveau pendant la surveillance,\"Espressif (10.0.0.42",
+                "Chronologie,",
+                "Hors-ligne en fin de période,\"telephone",
+                "Fiche du réseau,Second serveur DHCP",
+                "Adresses IP libres,,",
+            ] {
+                assert!(csv.contains(text), "CSV : {text}\n{csv}");
+            }
+            assert!(html.contains("class=\"offline\""));
+            assert!(!html.contains("<script"));
+        });
+    }
+
+    /// Traces de français : accents, guillemets et mots courants.
+    const FRENCH_MARKERS: [&str; 18] = [
+        "é",
+        "è",
+        "à",
+        "ê",
+        "ç",
+        "«",
+        " le ",
+        " la ",
+        " les ",
+        " des ",
+        " du ",
+        " une ",
+        " et ",
+        " sur ",
+        "appareil",
+        "Rapport",
+        "Surveillance",
+        "coupure",
+    ];
+
+    /// Un rapport en anglais ne garde aucun texte français, en PDF, HTML et CSV.
+    #[test]
+    fn an_english_report_has_no_french_left() {
+        let _en = crate::i18n::scoped(crate::i18n::Lang::En);
+        with_full_report("Only one DHCP server: 10.0.0.1.", |report| {
+            let mut pdf = Vec::new();
+            write_pdf(report, &mut pdf).unwrap();
+            let mut html = Vec::new();
+            write_html(report, &mut html).unwrap();
+            let html = String::from_utf8(html).unwrap();
+            let mut csv = Vec::new();
+            write_csv(report, &mut csv).unwrap();
+            let csv = String::from_utf8(csv).unwrap();
+            for text in [
+                "Summary",
+                "Unstable devices (1)",
+                "at least 3 short outages in 10 min",
+                "loss 6/19 (32%)",
+                "Offline at the end of the period (1)",
+                "Timeline of connections and disconnections (5)",
+                "Available IP addresses",
+            ] {
+                assert!(contains(&pdf, text), "PDF : {text}");
+                assert!(html.contains(text), "HTML : {text}");
+            }
+            assert!(html.contains("<html lang=\"en\""), "{html}");
+            let french: Vec<&str> = FRENCH_MARKERS
+                .into_iter()
+                .filter(|marker| contains(&pdf, marker))
+                .collect();
+            assert!(french.is_empty(), "PDF : {french:?}");
+            let summary = report.plain_summary().join("\n");
+            let title = report.title();
+            for (format, text) in [
+                ("HTML", html.as_str()),
+                ("CSV", csv.as_str()),
+                ("résumé", summary.as_str()),
+                ("titre", title.as_str()),
+            ] {
+                let french: Vec<&str> = FRENCH_MARKERS
+                    .into_iter()
+                    .filter(|marker| text.contains(marker))
+                    .collect();
+                assert!(french.is_empty(), "{format} : {french:?}\n{text}");
+            }
+        });
     }
 
     #[test]

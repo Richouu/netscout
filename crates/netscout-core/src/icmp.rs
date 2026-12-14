@@ -6,13 +6,15 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::i18n::trf;
+
 const PAYLOAD: [u8; 32] = [0x4E; 32];
 
 #[derive(Debug, Error)]
 pub enum IcmpError {
-    #[error("ping ICMP indisponible : {0}")]
+    #[error("{}", trf("ping ICMP indisponible : {}", &[.0]))]
     Unavailable(String),
-    #[error("échec de l'envoi ICMP : {0}")]
+    #[error("{}", trf("échec de l'envoi ICMP : {}", &[.0]))]
     Send(String),
 }
 

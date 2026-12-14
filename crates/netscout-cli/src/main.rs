@@ -32,7 +32,7 @@ use netscout_core::networks::Networks;
 use netscout_core::osdetect::OsGuess;
 use netscout_core::oui::OuiDb;
 use netscout_core::probe::SystemProber;
-use netscout_core::range::{FREE_CAVEAT, FREE_LIST_MAX, LARGE_SCAN_THRESHOLD, TargetSet};
+use netscout_core::range::{FREE_LIST_MAX, LARGE_SCAN_THRESHOLD, TargetSet, free_caveat};
 use netscout_core::report::{self, Report, ReportFormat};
 use netscout_core::scanner::{self, LinkLayer, ScanConfig, ScanEvent, ScanSummary};
 use netscout_core::services;
@@ -358,13 +358,14 @@ async fn run() -> Result<ExitCode> {
         }
         if let Some(free) = &free {
             println!(
-                "\n{} : {}\n{FREE_CAVEAT}",
+                "\n{} : {}\n{}",
                 count(free.len(), "adresse libre"),
                 if free.is_empty() {
                     "aucune".to_owned()
                 } else {
                     free.to_text()
-                }
+                },
+                free_caveat()
             );
         }
     }

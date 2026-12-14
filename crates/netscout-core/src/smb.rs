@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use thiserror::Error;
 
+use crate::i18n::{tr, trf};
 use crate::names;
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(15);
@@ -26,15 +27,15 @@ pub struct Share {
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum SmbError {
-    #[error("accès refusé : identifiants requis")]
+    #[error("{}", tr("accès refusé : identifiants requis"))]
     AccessDenied,
-    #[error("identifiants refusés")]
+    #[error("{}", tr("identifiants refusés"))]
     LogonFailure,
-    #[error("serveur SMB injoignable")]
+    #[error("{}", tr("serveur SMB injoignable"))]
     Unreachable,
-    #[error("smbclient ne répond pas")]
+    #[error("{}", tr("smbclient ne répond pas"))]
     Timeout,
-    #[error("échec de smbclient : {0}")]
+    #[error("{}", trf("échec de smbclient : {}", &[.0]))]
     Failed(String),
 }
 
@@ -252,10 +253,10 @@ mod native {
                 SmbError::Unreachable
             }
             // Wine, notamment, ne sait pas interroger une machine distante.
-            ERROR_NOT_SUPPORTED => {
-                SmbError::Failed("liste des partages non prise en charge par ce système".into())
-            }
-            other => SmbError::Failed(format!("code Windows {other}")),
+            ERROR_NOT_SUPPORTED => SmbError::Failed(
+                crate::i18n::tr("liste des partages non prise en charge par ce système").into(),
+            ),
+            other => SmbError::Failed(crate::i18n::trf("code Windows {}", &[&other])),
         }
     }
 

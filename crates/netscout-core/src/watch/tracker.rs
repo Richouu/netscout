@@ -29,7 +29,7 @@ impl Sighting {
             .name
             .as_deref()
             .or(self.vendor.as_deref())
-            .unwrap_or("appareil sans nom");
+            .unwrap_or_else(|| crate::i18n::tr("appareil sans nom"));
         match self.mac {
             Some(mac) => format!("{who} ({}, {mac})", self.ip),
             None => format!("{who} ({})", self.ip),

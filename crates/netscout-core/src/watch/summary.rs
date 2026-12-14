@@ -178,17 +178,20 @@ impl WatchSummary {
 
 /// Critère d'instabilité, écrit tel quel dans le rapport.
 pub fn unstable_criterion(settings: &WatchSettings) -> String {
-    format!(
+    crate::i18n::trf(
         "Un appareil est dit instable s'il a eu au moins {} micro-coupures en {} (plus de \
          réponse ni au ping ni à l'ARP, puis retour en moins de 2 min ; sonde toutes les {}), \
-         ou s'il est passé au moins {UNSTABLE_DEPARTURES} fois hors ligne pendant la période \
-         (plus de réponse depuis {}).",
-        settings.unstable_outages(),
-        format_duration(settings.unstable_window()),
-        settings
-            .followup()
-            .map_or_else(|| "désactivée".to_owned(), format_duration),
-        format_duration(settings.grace()),
+         ou s'il est passé au moins {} fois hors ligne pendant la période (plus de réponse \
+         depuis {}).",
+        &[
+            &settings.unstable_outages(),
+            &format_duration(settings.unstable_window()),
+            &settings
+                .followup()
+                .map_or_else(|| crate::i18n::tr("désactivée").to_owned(), format_duration),
+            &UNSTABLE_DEPARTURES,
+            &format_duration(settings.grace()),
+        ],
     )
 }
 

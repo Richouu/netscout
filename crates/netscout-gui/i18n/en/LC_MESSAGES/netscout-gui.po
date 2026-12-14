@@ -58,7 +58,7 @@ msgid "Effacer la liste"
 msgstr "Clear the list"
 
 msgid "Adresses libres…"
-msgstr "Free addresses…"
+msgstr "Available IP addresses…"
 
 msgid "Partages du réseau…"
 msgstr "Network shares…"
@@ -169,7 +169,7 @@ msgid "Indiquez une plage en haut, puis lancez le scan (Ctrl+R)."
 msgstr "Enter a range at the top, then start the scan (Ctrl+R)."
 
 msgid "Historique : scan du {0} ({1}), {2} en ligne"
-msgstr "History: scan of {0} ({1}), {2} online"
+msgstr "History: scan on {0} ({1}), {2} online"
 
 msgid "adresses sondées"
 msgstr "addresses probed"
@@ -232,7 +232,7 @@ msgid "Copier toutes les informations"
 msgstr "Copy all information"
 
 msgid "RELANCER UN SCAN RÉCENT"
-msgstr "RUN A RECENT SCAN AGAIN"
+msgstr "RERUN A RECENT SCAN"
 
 msgid "{0} % (normal)"
 msgstr "{0}% (normal)"
@@ -244,7 +244,7 @@ msgid "Hors-ligne"
 msgstr "Offline"
 
 msgid "Libre"
-msgstr "Free"
+msgstr "Available"
 
 msgid "Fermer"
 msgstr "Close"
@@ -283,7 +283,7 @@ msgid "Système"
 msgstr "System"
 
 msgid "Révélé par"
-msgstr "Revealed by"
+msgstr "Detected by"
 
 msgid "Nom {0}"
 msgstr "{0} name"
@@ -301,7 +301,7 @@ msgid "ENCRE ET COMPTEUR"
 msgstr "INK AND PAGE COUNT"
 
 msgid "Lecture SNMP…"
-msgstr "Reading SNMP…"
+msgstr "Reading printer data via SNMP…"
 
 msgid "ACTIONS"
 msgstr "ACTIONS"
@@ -310,10 +310,10 @@ msgid "Installez {0}"
 msgstr "Install {0}"
 
 msgid "Redémarrer {0} ? Un terminal s'ouvre pour la connexion SSH et sudo."
-msgstr "Restart {0}? A terminal opens for the SSH connection and sudo."
+msgstr "Restart {0}? A terminal will open to connect via SSH and run the command with sudo."
 
 msgid "Éteindre {0} ? Un terminal s'ouvre pour la connexion SSH et sudo."
-msgstr "Shut down {0}? A terminal opens for the SSH connection and sudo."
+msgstr "Shut down {0}? A terminal will open to connect via SSH and run the command with sudo."
 
 msgid "Redémarrer"
 msgstr "Restart"
@@ -343,7 +343,7 @@ msgid "Ce serveur refuse l'accès anonyme. Le mot de passe n'est pas conservé."
 msgstr "This server refuses anonymous access. The password is not saved."
 
 msgid "Utilisateur"
-msgstr "User"
+msgstr "Username"
 
 msgid "Mot de passe"
 msgstr "Password"
@@ -391,7 +391,7 @@ msgid "Démarrer"
 msgstr "Start"
 
 msgid "Ping d'abord ; après 3 pings perdus d'affilée, une connexion TCP sur ses ports (un refus de connexion compte comme une réponse), et retour au ping dès qu'il répond. Une coupure, c'est au moins 2 sondes perdues d'affilée : une perte isolée reste une simple perte."
-msgstr "Ping first; after 3 pings lost in a row, a TCP connection to its ports (a refused connection counts as a reply), and back to ping as soon as it replies. An outage is at least 2 probes lost in a row: a single loss is just a loss."
+msgstr "NetScout tries ping first. After 3 unanswered pings in a row, it tries a TCP connection (a refused connection still counts as a reply). It switches back to ping as soon as the device answers a ping. An outage means at least 2 missed probes in a row; one missed probe does not count."
 
 msgid "Disponibilité"
 msgstr "Availability"
@@ -409,7 +409,7 @@ msgid "Coupures"
 msgstr "Outages"
 
 msgid "Latence et pertes ({0} dernières sondes, {1})"
-msgstr "Latency and losses (last {0} probes, {1})"
+msgstr "Latency and packet loss (last {0} probes, {1})"
 
 msgid "latence"
 msgstr "latency"
@@ -481,7 +481,7 @@ msgid "Ports des services"
 msgstr "Service ports"
 
 msgid "vide : ne pas chercher"
-msgstr "empty: do not look"
+msgstr "Leave blank to skip this check"
 
 msgid "Chercher les noms (DNS, mDNS, NetBIOS)"
 msgstr "Look up names (DNS, mDNS, NetBIOS)"
@@ -493,7 +493,7 @@ msgid "Lire le titre de la page des appareils web (une requête, sans identifian
 msgstr "Read the page title of web devices (one request, no credentials)"
 
 msgid "Afficher l'IP publique dans la fiche du réseau (une requête DNS à OpenDNS, sur internet)"
-msgstr "Show the public IP in the network sheet (one DNS query to OpenDNS, over the internet)"
+msgstr "Show the public IP in the network summary (one DNS query to OpenDNS over the internet)"
 
 msgid "Balayage ARP quand il est disponible"
 msgstr "ARP sweep when available"
@@ -538,7 +538,7 @@ msgid "Nouveautés de NetScout"
 msgstr "What's new in NetScout"
 
 msgid "Adresses libres"
-msgstr "Free addresses"
+msgstr "Available IP addresses"
 
 msgid "Copier"
 msgstr "Copy"
@@ -562,7 +562,7 @@ msgid "Code : {0}"
 msgstr "Code: {0}"
 
 msgid "Ou lancer un test vers un PC qui attend"
-msgstr "Or start a test to a PC that is waiting"
+msgstr "Or start a test with a PC that is ready to receive"
 
 msgid "Adresse IP de l'autre PC"
 msgstr "IP address of the other PC"
@@ -592,7 +592,7 @@ msgid "Les favoris épinglés sur un réseau nommé n'apparaissent que sur lui ;
 msgstr "Favorites pinned to a named network only appear on that network; the others stay visible everywhere."
 
 msgid "Carnet des réseaux"
-msgstr "Network book"
+msgstr "Saved networks"
 
 msgid "Oublier ce réseau"
 msgstr "Forget this network"
@@ -664,7 +664,7 @@ msgid "Bureau à distance (VNC)"
 msgstr "Remote desktop (VNC)"
 
 msgid "Ouvrir en FTP"
-msgstr "Open in FTP"
+msgstr "Open via FTP"
 
 msgid "Réveiller (Wake-on-LAN)"
 msgstr "Wake up (Wake-on-LAN)"
@@ -676,7 +676,7 @@ msgid "Diagnostic de l'appareil…"
 msgstr "Device diagnostics…"
 
 msgid "Scanner les ports…"
-msgstr "Scan the ports…"
+msgstr "Scan ports…"
 
 msgid "Lire l'encre et le compteur (SNMP)"
 msgstr "Read ink and page count (SNMP)"
@@ -739,25 +739,25 @@ msgid "appareil présent"
 msgstr "device present"
 
 msgid "Une surveillance tourne déjà (tâche de fond, commande netscout-cli watch ou autre fenêtre) : son journal s'affiche ici et se met à jour tout seul."
-msgstr "A monitor is already running (background task, netscout-cli watch command or another window): its log is shown here and updates by itself."
+msgstr "Monitoring is already running as a background task, through netscout-cli watch, or in another window. This log updates automatically."
 
 msgid "Surveillance arrêtée. Elle surveille le réseau de l'interface active."
-msgstr "Monitoring stopped. It watches the network of the active interface."
+msgstr "Monitoring is stopped. Start it to monitor the network on the active interface."
 
 msgid "Rapport…"
 msgstr "Report…"
 
 msgid "Fréquence des passages"
-msgstr "Pass frequency"
+msgstr "Scan frequency"
 
 msgid "Rapide envoie 254 petits paquets toutes les 10 secondes sur un réseau domestique. En mode discret, une arrivée peut mettre jusqu'à 5 minutes à s'afficher. Entre deux passages, NetScout relit aussi la table des voisins du système toutes les 5 secondes, sans rien envoyer sur le réseau."
-msgstr "Fast sends 254 small packets every 10 seconds on a home network. In discreet mode, an arrival can take up to 5 minutes to show up. Between passes, NetScout also reads the system's neighbor table every 5 seconds, without sending anything on the network."
+msgstr "Fast mode sends 254 small packets every 10 seconds on a typical home network. In Low traffic mode, it can take up to 5 minutes for a new device to appear. Between scans, NetScout also checks the system's neighbor table every 5 seconds without sending any network traffic for that check."
 
 msgid "Rapide : toutes les 10 secondes"
 msgstr "Fast: every 10 seconds"
 
 msgid "Arrivées vues presque tout de suite, un peu plus de trafic."
-msgstr "Arrivals seen almost at once, a little more traffic."
+msgstr "Detects new devices almost immediately, with a little more traffic."
 
 msgid "Normal : toutes les minutes (conseillé)"
 msgstr "Normal: every minute (recommended)"
@@ -766,10 +766,10 @@ msgid "Bon équilibre pour un usage courant."
 msgstr "Good balance for everyday use."
 
 msgid "Discret : toutes les 5 minutes"
-msgstr "Discreet: every 5 minutes"
+msgstr "Low traffic: every 5 minutes"
 
 msgid "Très peu de trafic, arrivées vues en 5 minutes au plus."
-msgstr "Very little traffic, arrivals seen within 5 minutes."
+msgstr "Very little traffic. New devices appear within 5 minutes."
 
 msgid "Personnalisé"
 msgstr "Custom"
@@ -778,31 +778,31 @@ msgid "De 5 secondes à 1 heure."
 msgstr "From 5 seconds to 1 hour."
 
 msgid "Un passage toutes les"
-msgstr "One pass every"
+msgstr "Scan every"
 
 msgid "Délai avant « Hors-ligne »"
 msgstr "Delay before \"Offline\""
 
 msgid "Un appareil qui ne répond plus depuis ce délai passe « Hors-ligne », en rouge. Il se règle en secondes : 10 s par défaut, de 10 s à 24 h (« 30 », « 2 min » ou « 1 h » sont acceptés).\n\nLe départ n'est déclaré qu'après deux sondes de suivi manquées de suite (une toutes les 5 s par défaut) : le délai n'est jamais plus court que deux sondes. Sans la détection des appareils instables, il n'est jamais plus court que deux passages.\n\nUn téléphone en veille peut se taire plusieurs minutes : avec un délai court, il apparaît parti puis revenu, et un retour en moins de 2 minutes compte comme une micro-coupure. Allongez le délai (5 min par exemple) pour ne voir que les vrais départs."
-msgstr "A device that has not replied for this long becomes \"Offline\", in red. It is set in seconds: 10 s by default, from 10 s to 24 h (\"30\", \"2 min\" or \"1 h\" are accepted).\n\nA departure is only declared after two follow-up probes missed in a row (one every 5 s by default): the delay is never shorter than two probes. Without unstable device detection, it is never shorter than two passes.\n\nA sleeping phone can stay silent for several minutes: with a short delay, it appears to leave and come back, and a return within 2 minutes counts as a micro-outage. Lengthen the delay (5 min for example) to see only real departures."
+msgstr "Devices that stop replying are marked offline in red after this delay. The default is 10 s; you can set it from 10 s to 24 h. Enter a number of seconds (such as 30) or include a unit (such as 2 min or 1 h).\n\nA device is marked offline only after two consecutive missed follow-up probes (one every 5 s by default). If unstable-device detection is off, two consecutive scans must miss it instead.\n\nA phone in sleep mode may stop replying for several minutes. With a short delay it can appear to go offline and come back; a return within 2 minutes counts as a short outage. Try a longer delay, such as 5 min, to reduce false offline alerts."
 
 msgid "Absent depuis (secondes)"
-msgstr "Away for (seconds)"
+msgstr "No reply for"
 
 msgid "Appareils instables"
 msgstr "Unstable devices"
 
 msgid "Une micro-coupure, c'est un appareil présent qui ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes, qu'il ait été déclaré hors ligne entre-temps ou non.\n\nUn silence de plus de 2 minutes n'est pas une micro-coupure, c'est une absence ordinaire (hors ligne, puis retour).\n\nUne perte isolée de ping ne compte pas si l'appareil répond toujours à l'ARP : en économie d'énergie Wi-Fi, beaucoup de téléphones ignorent des pings mais répondent à l'ARP.\n\nSeuil : 3 micro-coupures en 10 min, réglable. Au-delà, un événement « instable » est écrit dans le journal, avec une notification qui suit les options existantes. L'alerte n'est relancée qu'après 10 min sans coupure.\n\nLa sonde de suivi envoie un ping à chaque appareil présent, puis une requête ARP s'il ne répond pas : {0}."
-msgstr "A micro-outage is a present device that stops replying, to both ping and ARP, then comes back within 2 minutes, whether or not it was declared offline in the meantime.\n\nA silence of more than 2 minutes is not a micro-outage, it is an ordinary absence (offline, then back).\n\nA single lost ping does not count if the device still replies to ARP: in Wi-Fi power saving, many phones ignore pings but reply to ARP.\n\nThreshold: 3 micro-outages in 10 min, adjustable. Beyond that, an \"unstable\" event is written to the log, with a notification that follows the existing options. The alert is only raised again after 10 min without outages.\n\nThe follow-up probe sends a ping to each present device, then an ARP request if it does not reply: {0}."
+msgstr "A short outage occurs when a device stops responding to both ping and ARP, then responds again in under 2 minutes. It counts even if the device was never marked offline.\n\nIf the device takes longer to respond again, it is treated as a regular offline event followed by a return.\n\nA missed ping does not count if the device still responds to ARP. Many phones do this to save power on Wi-Fi.\n\nThe default threshold is 3 short outages in 10 min. When the threshold is reached, NetScout logs an unstable-device event and notifies you if your settings allow it. It only alerts again after 10 min without an outage.\n\nThe follow-up probe pings each device and sends an ARP request if the device does not reply: {0}."
 
 msgid "Signaler les appareils qui font des micro-coupures"
-msgstr "Report devices with micro-outages"
+msgstr "Report devices with short outages"
 
 msgid "Ni ping ni ARP, puis retour en moins de 2 minutes."
-msgstr "Neither ping nor ARP, then back within 2 minutes."
+msgstr "No ping or ARP reply, then back in under 2 minutes."
 
 msgid "Seuil (micro-coupures)"
-msgstr "Threshold (micro-outages)"
+msgstr "Threshold (short outages)"
 
 msgid "Dans une fenêtre de"
 msgstr "Within a window of"
@@ -814,7 +814,7 @@ msgid "Notifications"
 msgstr "Notifications"
 
 msgid "Tout est toujours noté dans le journal."
-msgstr "Everything is always written to the log."
+msgstr "Events are logged even when notifications are off."
 
 msgid "Notification du bureau"
 msgstr "Desktop notification"
@@ -823,10 +823,10 @@ msgid "Son d'alerte"
 msgstr "Alert sound"
 
 msgid "Seulement pour les appareils jamais vus"
-msgstr "Only for never-seen devices"
+msgstr "Only for devices not seen before"
 
 msgid "Essayer la notification"
-msgstr "Try the notification"
+msgstr "Send a test notification"
 
 msgid "Tâche de fond"
 msgstr "Background task"
@@ -850,10 +850,10 @@ msgid "Elle démarre aussi à chaque ouverture de session."
 msgstr "It also starts at every login."
 
 msgid "Journal des arrivées et départs"
-msgstr "Arrivals and departures log"
+msgstr "Device activity log"
 
 msgid "Aucun événement pour l'instant. Le premier passage fait l'inventaire des appareils présents, sans notification."
-msgstr "No events yet. The first pass takes stock of the devices present, without notification."
+msgstr "No events yet. The first scan lists devices already on the network without sending notifications."
 
 msgid "2 min 30"
 msgstr "2 min 30"

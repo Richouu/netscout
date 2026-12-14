@@ -12,6 +12,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use crate::history;
+use crate::i18n::{self, plural, tr, trf};
 use crate::icmp::{IcmpClient, IcmpError};
 use crate::probe::{self, TcpVerdict};
 
@@ -145,21 +146,23 @@ impl Summary {
     /// (min / moyenne / max). »
     pub fn describe(&self) -> String {
         let latency = match (self.rtt_min, self.rtt_average(), self.rtt_max) {
-            (Some(min), Some(average), Some(max)) => format!(
+            (Some(min), Some(average), Some(max)) => trf(
                 ", latence {} / {} / {} ms (min / moyenne / max)",
-                format_ms(min),
-                format_ms(average),
-                format_ms(max)
+                &[&format_ms(min), &format_ms(average), &format_ms(max)],
             ),
             _ => String::new(),
         };
-        format!(
-            "{}, {} : disponibilité {}, {}{latency}.",
-            count(self.sent, "sonde"),
-            count(self.answered, "réponse"),
-            self.availability()
-                .map_or_else(|| "inconnue".to_owned(), format_percent),
-            count(self.outages.len() as u64, "coupure"),
+        trf(
+            "{}, {} : disponibilité {}, {}{}.",
+            &[
+                &plural(self.sent, "{} sonde", "{} sondes"),
+                &plural(self.answered, "{} réponse", "{} réponses"),
+                &self
+                    .availability()
+                    .map_or_else(|| tr("inconnue").to_owned(), format_percent),
+                &plural(self.outages.len() as u64, "{} coupure", "{} coupures"),
+                &latency,
+            ],
         )
     }
 }
@@ -175,12 +178,12 @@ pub fn count(n: u64, words: &str) -> String {
 
 /// « 1,2 » : millisecondes avec une décimale et une virgule.
 pub fn format_ms(duration: Duration) -> String {
-    format!("{:.1}", duration.as_secs_f64() * 1000.0).replace('.', ",")
+    i18n::decimal(&format!("{:.1}", duration.as_secs_f64() * 1000.0))
 }
 
 /// « 99,5 % ».
 pub fn format_percent(value: f64) -> String {
-    format!("{value:.1} %").replace('.', ",")
+    i18n::decimal(&trf("{} %", &[&format!("{value:.1}")]))
 }
 
 /// Intervalle saisi : « 1s », « 500ms », « 0,5 s », « 2 » (secondes), dans les bornes.
@@ -191,10 +194,13 @@ pub fn parse_interval(text: &str) -> Result<Duration, String> {
         .unwrap_or(text.len());
     let (number, unit) = text.split_at(split);
     let invalid = || {
-        format!(
-            "« {text} » n'est pas un intervalle de {} à {} (exemples : 1s, 500ms, 2,5s)",
-            format_seconds(INTERVAL_RANGE.0),
-            format_seconds(INTERVAL_RANGE.1)
+        trf(
+            "« {} » n'est pas un intervalle de {} à {} (exemples : 1s, 500ms, 2,5s)",
+            &[
+                &text,
+                &format_seconds(INTERVAL_RANGE.0),
+                &format_seconds(INTERVAL_RANGE.1),
+            ],
         )
     };
     let number: f64 = number.parse().map_err(|_| invalid())?;
@@ -216,14 +222,14 @@ pub fn format_seconds(duration: Duration) -> String {
     if seconds.fract() == 0.0 {
         format!("{seconds:.0} s")
     } else {
-        format!("{seconds:.1} s").replace('.', ",")
+        i18n::decimal(&format!("{seconds:.1} s"))
     }
 }
 
 /// Durée d'une coupure : « 12,0 s » sous la minute, « 2 min 05 s » au-delà.
 pub fn format_length(duration: Duration) -> String {
     if duration < Duration::from_secs(60) {
-        format!("{:.1} s", duration.as_secs_f64()).replace('.', ",")
+        i18n::decimal(&format!("{:.1} s", duration.as_secs_f64()))
     } else {
         crate::watch::format_duration(duration)
     }
@@ -313,7 +319,7 @@ impl Pinger for SystemPinger {
         match &self.icmp {
             Some(client) => client.echo(ip, sequence, timeout).await,
             None => Err(IcmpError::Unavailable(
-                "ping interdit sur ce système".into(),
+                tr("ping interdit sur ce système").into(),
             )),
         }
     }

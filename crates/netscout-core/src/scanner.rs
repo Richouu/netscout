@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::arp::{self, ArpReply, LinkSweeper, NoArp};
 use crate::host::{Detection, HostRecord};
+use crate::i18n::tr;
 use crate::iface::NetInterface;
 use crate::inspect::{InspectContext, Inspection, Inspector};
 use crate::limits;
@@ -36,7 +37,7 @@ const EVENT_BUFFER: usize = 256;
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum ScanError {
-    #[error("aucune adresse à scanner")]
+    #[error("{}", tr("aucune adresse à scanner"))]
     NoTargets,
 }
 

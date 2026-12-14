@@ -6,8 +6,10 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
+use crate::i18n::trf;
+
 #[derive(Debug, Error, PartialEq, Eq)]
-#[error("« {0} » n'est pas une adresse MAC valide")]
+#[error("{}", trf("« {} » n'est pas une adresse MAC valide", &[.0]))]
 pub struct InvalidMac(String);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

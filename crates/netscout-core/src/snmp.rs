@@ -13,10 +13,13 @@ use std::time::Duration;
 use serde::Serialize;
 
 use crate::host::HostRecord;
+use crate::i18n::{self, Lang, tr, trf};
 use crate::services::ServiceKind;
 
 /// Message affiché quand l'imprimante ne répond pas.
-pub const UNAVAILABLE: &str = "non disponible (SNMP désactivé ou imprimante USB)";
+pub fn unavailable() -> &'static str {
+    tr("non disponible (SNMP désactivé ou imprimante USB)")
+}
 const PORT: u16 = 161;
 const TIMEOUT: Duration = Duration::from_millis(1200);
 const TRIES: usize = 2;
@@ -63,12 +66,12 @@ impl Supply {
     /// « Toner noir : 45 % ».
     pub fn label(&self) -> String {
         let level = match self.level {
-            Level::Percent(percent) if self.receptacle => format!("place restante {percent} %"),
-            Level::Percent(percent) => format!("{percent} %"),
-            Level::SomeRemaining => "il en reste".to_owned(),
-            Level::Unknown => "niveau inconnu".to_owned(),
+            Level::Percent(percent) if self.receptacle => trf("place restante {} %", &[&percent]),
+            Level::Percent(percent) => trf("{} %", &[&percent]),
+            Level::SomeRemaining => tr("il en reste").to_owned(),
+            Level::Unknown => tr("niveau inconnu").to_owned(),
         };
-        format!("{} : {level}", self.name)
+        trf("{} : {}", &[&self.name, &level])
     }
 }
 
@@ -84,10 +87,10 @@ impl PrinterReport {
     pub fn lines(&self) -> Vec<String> {
         let mut lines: Vec<String> = self.supplies.iter().map(Supply::label).collect();
         if let Some(pages) = self.pages {
-            lines.push(format!("Pages imprimées : {}", group_thousands(pages)));
+            lines.push(trf("Pages imprimées : {}", &[&group_thousands(pages)]));
         }
         if lines.is_empty() {
-            lines.push("L'imprimante répond mais ne décrit pas ses consommables.".to_owned());
+            lines.push(tr("L'imprimante répond mais ne décrit pas ses consommables.").to_owned());
         }
         lines
     }
@@ -98,7 +101,10 @@ fn group_thousands(value: u64) -> String {
     let mut out = String::new();
     for (index, digit) in digits.chars().enumerate() {
         if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push('\u{202f}');
+            out.push(match i18n::current() {
+                Lang::Fr => '\u{202f}',
+                Lang::En => ',',
+            });
         }
         out.push(digit);
     }
@@ -417,8 +423,8 @@ enum Failure {
 impl Failure {
     fn message(self) -> String {
         match self {
-            Self::Silent => UNAVAILABLE.to_owned(),
-            Self::TooLong => format!("réponse trop longue (plus de {MAX_RESPONSE} octets)"),
+            Self::Silent => unavailable().to_owned(),
+            Self::TooLong => trf("réponse trop longue (plus de {} octets)", &[&MAX_RESPONSE]),
         }
     }
 }

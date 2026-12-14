@@ -12,6 +12,8 @@ use tokio::sync::{Semaphore, mpsc};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
+use crate::i18n::{tr, trf};
+
 /// Ports proposés par défaut.
 pub const DEFAULT_PORTS: &str = "1-1024";
 /// Connexions ouvertes en même temps.
@@ -20,9 +22,12 @@ pub const CONCURRENCY: usize = 100;
 pub const TIMEOUT: Duration = Duration::from_millis(800);
 
 /// À afficher avant tout scan de ports.
-pub const WARNING: &str = "À faire seulement sur un réseau dont vous avez la charge : un scan de \
-ports peut alerter un pare-feu ou un antivirus, et il est interdit sur le réseau d'autrui sans \
-son accord.";
+pub fn warning() -> &'static str {
+    tr(
+        "À faire seulement sur un réseau dont vous avez la charge : un scan de ports peut alerter \
+        un pare-feu ou un antivirus, et il est interdit sur le réseau d'autrui sans son accord.",
+    )
+}
 
 /// Ports saisis : « 1-1024 », « 3389, 8080-8090 », triés et sans doublon.
 pub fn parse_ports(text: &str) -> Result<Vec<u16>, String> {
@@ -32,8 +37,12 @@ pub fn parse_ports(text: &str) -> Result<Vec<u16>, String> {
         .map(str::trim)
         .filter(|part| !part.is_empty())
     {
-        let invalid =
-            || format!("« {part} » n'est pas un port ni une plage de ports (de 1 à 65535)");
+        let invalid = || {
+            trf(
+                "« {} » n'est pas un port ni une plage de ports (de 1 à 65535)",
+                &[&part],
+            )
+        };
         let (first, last) = match part.split_once('-') {
             Some((first, last)) => (first.trim(), last.trim()),
             None => (part, part),
@@ -53,8 +62,9 @@ pub fn parse_ports(text: &str) -> Result<Vec<u16>, String> {
     ports.sort_unstable();
     ports.dedup();
     if ports.is_empty() {
-        return Err(format!(
-            "aucun port indiqué (exemple : {DEFAULT_PORTS} ou 3389, 8080-8090)"
+        return Err(trf(
+            "aucun port indiqué (exemple : {} ou 3389, 8080-8090)",
+            &[&DEFAULT_PORTS],
         ));
     }
     Ok(ports)
@@ -66,60 +76,60 @@ pub fn service_name(port: u16) -> Option<&'static str> {
         20 | 21 => "FTP",
         22 => "SSH",
         23 => "Telnet",
-        25 => "SMTP (courrier)",
+        25 => tr("SMTP (courrier)"),
         53 => "DNS",
         67 | 68 => "DHCP",
         69 => "TFTP",
         80 | 8000 | 8008 | 8080 | 8081 | 8888 => "HTTP (web)",
         88 => "Kerberos",
-        110 => "POP3 (courrier)",
+        110 => tr("POP3 (courrier)"),
         111 => "RPC (portmap)",
-        123 => "NTP (heure)",
+        123 => tr("NTP (heure)"),
         135 => "RPC Windows",
-        137..=139 => "NetBIOS / partage Windows",
-        143 => "IMAP (courrier)",
+        137..=139 => tr("NetBIOS / partage Windows"),
+        143 => tr("IMAP (courrier)"),
         161 | 162 => "SNMP",
         389 => "LDAP",
         443 | 8443 => "HTTPS (web)",
-        445 => "SMB (partage de fichiers)",
-        465 | 587 => "SMTP sécurisé (courrier)",
+        445 => tr("SMB (partage de fichiers)"),
+        465 | 587 => tr("SMTP sécurisé (courrier)"),
         500 | 4500 => "IPsec (VPN)",
-        515 => "LPD (impression)",
-        548 => "AFP (partage Apple)",
-        554 => "RTSP (caméra, flux vidéo)",
-        631 => "IPP (impression)",
-        636 => "LDAP sécurisé",
+        515 => tr("LPD (impression)"),
+        548 => tr("AFP (partage Apple)"),
+        554 => tr("RTSP (caméra, flux vidéo)"),
+        631 => tr("IPP (impression)"),
+        636 => tr("LDAP sécurisé"),
         873 => "rsync",
-        993 => "IMAP sécurisé (courrier)",
-        995 => "POP3 sécurisé (courrier)",
+        993 => tr("IMAP sécurisé (courrier)"),
+        995 => tr("POP3 sécurisé (courrier)"),
         1194 => "OpenVPN",
         1433 => "SQL Server",
         1521 => "Oracle",
         1723 => "PPTP (VPN)",
-        1883 => "MQTT (domotique)",
+        1883 => tr("MQTT (domotique)"),
         2049 => "NFS",
-        3000 => "Web (applications)",
+        3000 => tr("Web (applications)"),
         3128 => "Proxy",
         3306 => "MySQL / MariaDB",
-        3389 => "RDP (bureau à distance)",
+        3389 => tr("RDP (bureau à distance)"),
         5000 => "Synology DSM (web)",
         5001 => "Synology DSM (HTTPS)",
         5060 | 5061 => "SIP (téléphonie)",
         5353 => "mDNS",
         5432 => "PostgreSQL",
-        5900..=5909 => "VNC (bureau à distance)",
-        5985 | 5986 => "WinRM (administration Windows)",
+        5900..=5909 => tr("VNC (bureau à distance)"),
+        5985 | 5986 => tr("WinRM (administration Windows)"),
         6379 => "Redis",
         8006 => "Proxmox",
         8123 => "Home Assistant",
         8291 => "MikroTik Winbox",
         9000 => "Portainer / web",
-        9100 => "JetDirect (impression)",
+        9100 => tr("JetDirect (impression)"),
         9443 => "HTTPS (administration)",
         9999 => "Ugreen NAS",
         27017 => "MongoDB",
         32400 => "Plex",
-        37777 => "Caméra Dahua",
+        37777 => tr("Caméra Dahua"),
         _ => return None,
     })
 }
@@ -159,8 +169,9 @@ pub enum PortEvent {
 /// du réseau local ne passe qu'avec `outside_lan`.
 pub fn check_target(ip: Ipv4Addr, networks: &[Ipv4Net], outside_lan: bool) -> Result<(), String> {
     if ip.is_unspecified() {
-        return Err(format!(
-            "{ip} ne désigne aucun appareil : donnez l'adresse d'un appareil"
+        return Err(trf(
+            "{} ne désigne aucun appareil : donnez l'adresse d'un appareil",
+            &[&ip],
         ));
     }
     if ip.is_broadcast()
@@ -168,13 +179,15 @@ pub fn check_target(ip: Ipv4Addr, networks: &[Ipv4Net], outside_lan: bool) -> Re
             .iter()
             .any(|network| network.prefix_len() < 31 && network.broadcast() == ip)
     {
-        return Err(format!(
-            "{ip} est une adresse de diffusion, pas celle d'un appareil"
+        return Err(trf(
+            "{} est une adresse de diffusion, pas celle d'un appareil",
+            &[&ip],
         ));
     }
     if ip.is_multicast() {
-        return Err(format!(
-            "{ip} est une adresse de multidiffusion, pas celle d'un appareil"
+        return Err(trf(
+            "{} est une adresse de multidiffusion, pas celle d'un appareil",
+            &[&ip],
         ));
     }
     let local = ip.is_private()
@@ -182,9 +195,10 @@ pub fn check_target(ip: Ipv4Addr, networks: &[Ipv4Net], outside_lan: bool) -> Re
         || ip.is_loopback()
         || networks.iter().any(|network| network.contains(&ip));
     if !local && !outside_lan {
-        return Err(format!(
-            "{ip} n'est pas une adresse du réseau local : ajoutez --outside-lan seulement si ce \
-             réseau est sous votre responsabilité"
+        return Err(trf(
+            "{} n'est pas une adresse du réseau local : ajoutez --outside-lan seulement si ce \
+             réseau est sous votre responsabilité",
+            &[&ip],
         ));
     }
     Ok(())

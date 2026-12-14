@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+use crate::i18n::{tr, trf};
 use crate::mac::MacAddr;
 use crate::oui_record;
 
@@ -13,9 +14,11 @@ use crate::oui_record;
 const PREFIX_BITS: [u8; 3] = [36, 28, 24];
 
 /// Préfixes de virtualisation courants, absents du registre IEEE car administrés localement.
-const VIRTUAL_PREFIXES: [([u8; 3], &str); 2] = [
-    ([0x52, 0x54, 0x00], "QEMU/KVM (machine virtuelle)"),
-    ([0x02, 0x42, 0xAC], "Docker (conteneur)"),
+type VendorName = fn() -> &'static str;
+
+const VIRTUAL_PREFIXES: [([u8; 3], VendorName); 2] = [
+    ([0x52, 0x54, 0x00], || tr("QEMU/KVM (machine virtuelle)")),
+    ([0x02, 0x42, 0xAC], || tr("Docker (conteneur)")),
 ];
 
 mod table {
@@ -24,9 +27,9 @@ mod table {
 
 #[derive(Debug, Error)]
 pub enum OuiError {
-    #[error("fichier OUI illisible : {0}")]
+    #[error("{}", trf("fichier OUI illisible : {}", &[.0]))]
     Csv(#[from] csv::Error),
-    #[error("le fichier OUI ne contient aucune entrée exploitable")]
+    #[error("{}", tr("le fichier OUI ne contient aucune entrée exploitable"))]
     NoEntries,
 }
 
@@ -105,7 +108,7 @@ fn virtual_vendor(mac: MacAddr) -> Option<&'static str> {
     VIRTUAL_PREFIXES
         .iter()
         .find(|(prefix, _)| *prefix == [a, b, c])
-        .map(|(_, name)| *name)
+        .map(|(_, name)| name())
 }
 
 fn embedded_name(key: u64) -> Option<&'static str> {

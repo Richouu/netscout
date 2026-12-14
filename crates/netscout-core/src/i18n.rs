@@ -502,8 +502,8 @@ mod tests {
         );
         let _en = scoped(Lang::En);
         assert_eq!(
-            plural(0, "{} sonde", "{} sondes"),
-            "0 sondes",
+            plural(0, "{} essai", "{} essais"),
+            "0 essais",
             "pluriel à 0 en anglais (texte hors catalogue, resté en français)"
         );
     }

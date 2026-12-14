@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+use crate::i18n::{tr, trf};
 use crate::iface::NetInterface;
 use crate::mac::MacAddr;
 use crate::netinfo::Dhcp;
@@ -42,10 +43,10 @@ impl DhcpServer {
     pub fn label(&self) -> String {
         let mut details = Vec::new();
         if let Some(offered) = self.offered {
-            details.push(format!("propose {offered}"));
+            details.push(trf("propose {}", &[&offered]));
         }
         if let Some(router) = self.router {
-            details.push(format!("passerelle {router}"));
+            details.push(trf("passerelle {}", &[&router]));
         }
         if !self.dns.is_empty() {
             let dns: Vec<String> = self.dns.iter().map(ToString::to_string).collect();
@@ -62,18 +63,19 @@ impl DhcpServer {
 /// Bilan en une phrase : un serveur, aucun, ou plusieurs (l'alerte).
 pub fn verdict(servers: &[DhcpServer]) -> String {
     match servers {
-        [] => "Aucun serveur DHCP n'a répondu : les adresses sont peut-être fixes, ou le serveur \
-               ne répond pas à cet ordinateur."
-            .to_owned(),
-        [server] => format!("Un seul serveur DHCP : {}.", server.label()),
+        [] => tr(
+            "Aucun serveur DHCP n'a répondu : les adresses sont peut-être fixes, ou le \
+                  serveur ne répond pas à cet ordinateur.",
+        )
+        .to_owned(),
+        [server] => trf("Un seul serveur DHCP : {}.", &[&server.label()]),
         many => {
             let list: Vec<String> = many.iter().map(DhcpServer::label).collect();
-            format!(
+            trf(
                 "Attention : {} serveurs DHCP répondent ({}). Un second serveur, souvent une box \
                  ou un routeur branché par erreur, distribue des adresses qui coupent les \
                  appareils du réseau.",
-                many.len(),
-                list.join(" ; ")
+                &[&many.len(), &list.join(" ; ")],
             )
         }
     }
@@ -87,14 +89,18 @@ pub fn report(result: &Result<Vec<DhcpServer>, String>, known: Dhcp) -> String {
         Err(error) => error,
     };
     let fallback = match known {
-        Dhcp::Server(server) => format!(
-            " Serveur DHCP de cet ordinateur : {server}. Un second serveur ne se voit pas sans \
-             la recherche, mais les conflits d'adresses qu'il provoque sont signalés au scan."
+        Dhcp::Server(server) => trf(
+            " Serveur DHCP de cet ordinateur : {}. Un second serveur ne se voit pas sans la \
+             recherche, mais les conflits d'adresses qu'il provoque sont signalés au scan.",
+            &[&server],
         ),
-        Dhcp::Static => " Cet ordinateur a une adresse fixe.".to_owned(),
+        Dhcp::Static => tr(" Cet ordinateur a une adresse fixe.").to_owned(),
         Dhcp::Unknown => String::new(),
     };
-    format!("Recherche des serveurs DHCP impossible : {error}.{fallback}")
+    trf(
+        "Recherche des serveurs DHCP impossible : {}.{}",
+        &[error, &fallback],
+    )
 }
 
 /// DHCPDISCOVER (RFC 2131) au nom de `mac`, réponse demandée en diffusion.
@@ -192,7 +198,7 @@ pub async fn find_servers(
 ) -> Result<Vec<DhcpServer>, String> {
     let mac = interface
         .mac
-        .ok_or_else(|| format!("{} n'a pas d'adresse MAC", interface.name))?;
+        .ok_or_else(|| trf("{} n'a pas d'adresse MAC", &[&interface.name]))?;
     let xid = transaction_id();
     let message = discover(xid, mac);
     let replies = sys::exchange(interface, helper, &message).await?;
@@ -244,7 +250,10 @@ mod sys {
             .kill_on_drop(true)
             .spawn()
             .map_err(|error| format!("netscout-arp-helper : {error}"))?;
-        let stdout = child.stdout.take().ok_or("sortie du helper indisponible")?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| crate::i18n::tr("sortie du helper indisponible").to_owned())?;
         let mut lines = BufReader::new(stdout).lines();
         let mut replies = Vec::new();
         let read = async {
@@ -311,7 +320,7 @@ mod sys {
             .networks
             .first()
             .map(|network| network.addr())
-            .ok_or_else(|| format!("{} n'a pas d'adresse IPv4", interface.name))?;
+            .ok_or_else(|| crate::i18n::trf("{} n'a pas d'adresse IPv4", &[&interface.name]))?;
         socket
             .set_reuse_address(true)
             .and_then(|()| socket.set_broadcast(true))

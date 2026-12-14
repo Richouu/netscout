@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::host::{Detection, HostRecord, HostStatus};
+use crate::i18n::{self, tr, trf};
 use crate::iface::{NetInterface, is_local_address};
 use crate::range::RangeError;
 use crate::scanner::ScanError;
@@ -80,19 +81,37 @@ impl WatchMode {
         }
     }
 
-    /// Explication en mots simples, pour la ligne de commande (la fenêtre a les siennes, traduites).
-    pub const fn explanation(self) -> &'static str {
+    /// Nom anglais du mode, accepté aussi par la ligne de commande.
+    pub const fn english_name(self) -> &'static str {
         match self {
-            Self::Fast => {
+            Self::Fast => "fast",
+            Self::Normal => "normal",
+            Self::Discreet => "low-traffic",
+            Self::Custom => "custom",
+        }
+    }
+
+    /// Nom du mode dans la langue de l'interface.
+    pub fn local_name(self) -> &'static str {
+        match i18n::current() {
+            i18n::Lang::Fr => self.name(),
+            i18n::Lang::En => self.english_name(),
+        }
+    }
+
+    /// Explication en mots simples, pour la ligne de commande (la fenêtre a les siennes, traduites).
+    pub fn explanation(self) -> &'static str {
+        match self {
+            Self::Fast => tr(
                 "toutes les 10 s : les arrivées apparaissent presque tout de suite, \
-                 un peu plus de trafic (254 petits paquets toutes les 10 s sur un réseau domestique)"
-            }
-            Self::Normal => "toutes les minutes : bon équilibre pour un usage courant",
-            Self::Discreet => {
+                 un peu plus de trafic (254 petits paquets toutes les 10 s sur un réseau domestique)",
+            ),
+            Self::Normal => tr("toutes les minutes : bon équilibre pour un usage courant"),
+            Self::Discreet => tr(
                 "toutes les 5 min : très peu de trafic, une arrivée peut mettre \
-                 jusqu'à 5 minutes à s'afficher"
-            }
-            Self::Custom => "intervalle choisi, de 5 s à 1 h",
+                 jusqu'à 5 minutes à s'afficher",
+            ),
+            Self::Custom => tr("intervalle choisi, de 5 s à 1 h"),
         }
     }
 }
@@ -104,43 +123,63 @@ impl FromStr for WatchMode {
         let text = text.trim().to_lowercase();
         Self::ALL
             .into_iter()
-            .find(|mode| mode.name() == text || (*mode == Self::Custom && text == "personnalisé"))
+            .find(|mode| {
+                mode.name() == text
+                    || mode.english_name() == text
+                    || (*mode == Self::Custom && text == "personnalisé")
+            })
             .ok_or(WatchError::Mode(text))
     }
 }
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum WatchError {
-    #[error("« {0} » n'est pas un mode de surveillance (rapide, normal, discret ou personnalise)")]
+    #[error(
+        "{}",
+        trf(
+            "« {} » n'est pas un mode de surveillance (rapide, normal, discret ou personnalise)",
+            &[.0]
+        )
+    )]
     Mode(String),
     #[error(
-        "l'intervalle doit être compris entre {} s et {} s",
-        CUSTOM_INTERVAL_RANGE_SECS.0,
-        CUSTOM_INTERVAL_RANGE_SECS.1
+        "{}",
+        trf(
+            "l'intervalle doit être compris entre {} s et {} s",
+            &[&CUSTOM_INTERVAL_RANGE_SECS.0, &CUSTOM_INTERVAL_RANGE_SECS.1]
+        )
     )]
     Interval,
     #[error(
-        "le délai avant déconnexion doit être compris entre {} s et {} h",
-        GRACE_RANGE_SECS.0,
-        GRACE_RANGE_SECS.1 / 3600
+        "{}",
+        trf(
+            "le délai avant déconnexion doit être compris entre {} s et {} h",
+            &[&GRACE_RANGE_SECS.0, &(GRACE_RANGE_SECS.1 / 3600)]
+        )
     )]
     Grace,
     #[error(
-        "la sonde de suivi doit avoir lieu toutes les {} à {} s",
-        FOLLOWUP_RANGE_SECS.0,
-        FOLLOWUP_RANGE_SECS.1
+        "{}",
+        trf(
+            "la sonde de suivi doit avoir lieu toutes les {} à {} s",
+            &[&FOLLOWUP_RANGE_SECS.0, &FOLLOWUP_RANGE_SECS.1]
+        )
     )]
     Followup,
     #[error(
-        "le seuil d'instabilité doit être de {} à {} micro-coupures",
-        UNSTABLE_OUTAGES_RANGE.0,
-        UNSTABLE_OUTAGES_RANGE.1
+        "{}",
+        trf(
+            "le seuil d'instabilité doit être de {} à {} micro-coupures",
+            &[&UNSTABLE_OUTAGES_RANGE.0, &UNSTABLE_OUTAGES_RANGE.1]
+        )
     )]
     UnstableOutages,
     #[error(
-        "la fenêtre d'instabilité doit être de {} à {} min",
-        UNSTABLE_WINDOW_RANGE_MINS.0,
-        UNSTABLE_WINDOW_RANGE_MINS.1
+        "{}",
+        trf(
+            "la fenêtre d'instabilité doit être de {} à {} min",
+            &[&UNSTABLE_WINDOW_RANGE_MINS.0, &UNSTABLE_WINDOW_RANGE_MINS.1]
+        )
     )]
     UnstableWindow,
 }
@@ -148,7 +187,10 @@ pub enum WatchError {
 /// Erreur qui empêche la surveillance de démarrer ou de continuer.
 #[derive(Debug, Error)]
 pub enum RunError {
-    #[error("une surveillance est déjà en cours (fenêtre de NetScout ou tâche de fond)")]
+    #[error(
+        "{}",
+        tr("une surveillance est déjà en cours (fenêtre de NetScout ou tâche de fond)")
+    )]
     AlreadyRunning,
     #[error(transparent)]
     Store(#[from] StoreError),
@@ -156,11 +198,14 @@ pub enum RunError {
     Scan(#[from] ScanError),
     #[error(transparent)]
     Range(#[from] RangeError),
-    #[error("aucune interface active : indiquez la plage à surveiller")]
+    #[error("{}", tr("aucune interface active : indiquez la plage à surveiller"))]
     NoNetwork,
     #[error(
-        "{0} adresses : la surveillance est limitée à {max} adresses (un réseau local en /20)",
-        max = system::MAX_WATCHED_ADDRESSES
+        "{}",
+        trf(
+            "{} adresses : la surveillance est limitée à {} adresses (un réseau local en /20)",
+            &[.0, &system::MAX_WATCHED_ADDRESSES]
+        )
     )]
     TooLarge(u64),
 }
@@ -230,19 +275,18 @@ impl LinkQuality {
         } else {
             (u64::from(self.lost) * 100 + u64::from(self.probes) / 2) / u64::from(self.probes)
         };
-        let mut text = format!("pertes {}/{} ({percent} %)", self.lost, self.probes);
+        let mut text = trf("pertes {}/{} ({} %)", &[&self.lost, &self.probes, &percent]);
         if let (Some(avg), Some(max)) = (self.rtt_avg_us, self.rtt_max_us) {
             let ms = |us: u64| {
                 if us < 100 {
-                    "moins de 0,1".to_owned()
+                    tr("moins de 0,1").to_owned()
                 } else {
-                    format!("{:.1}", us as f64 / 1000.0).replace('.', ",")
+                    i18n::decimal(&format!("{:.1}", us as f64 / 1000.0))
                 }
             };
-            text.push_str(&format!(
+            text.push_str(&trf(
                 ", réponse en {} ms en moyenne, {} ms au plus",
-                ms(avg),
-                ms(max)
+                &[&ms(avg), &ms(max)],
             ));
         }
         text
@@ -253,43 +297,47 @@ impl Event {
     /// Phrase du journal et des notifications.
     pub fn describe(&self) -> String {
         match self {
-            Self::Started { network, present } => {
-                let plural = if *present > 1 { "s" } else { "" };
-                format!(
-                    "Surveillance de {network} démarrée : {present} appareil{plural} présent{plural}"
-                )
-            }
-            Self::Stopped => "Surveillance arrêtée".to_owned(),
+            Self::Started { network, present } => i18n::pluralf(
+                *present as u64,
+                "Surveillance de {1} démarrée : {0} appareil présent",
+                "Surveillance de {1} démarrée : {0} appareils présents",
+                &[network],
+            ),
+            Self::Stopped => tr("Surveillance arrêtée").to_owned(),
             Self::Arrived {
                 device,
                 unknown: true,
-            } => format!("Arrivée d'un appareil jamais vu : {}", device.label()),
-            Self::Arrived { device, .. } => format!("Arrivée : {}", device.label()),
+            } => trf("Arrivée d'un appareil jamais vu : {}", &[&device.label()]),
+            Self::Arrived { device, .. } => trf("Arrivée : {}", &[&device.label()]),
             Self::Left {
                 device,
                 absent_secs,
-            } => format!(
+            } => trf(
                 "Hors-ligne : {}, plus de réponse depuis {}",
-                device.label(),
-                format_duration(Duration::from_secs(*absent_secs))
+                &[
+                    &device.label(),
+                    &format_duration(Duration::from_secs(*absent_secs)),
+                ],
             ),
-            Self::IpChanged { device, previous } => format!(
-                "Changement d'IP : {}, {previous} → {}",
-                device.label(),
-                device.ip
+            Self::IpChanged { device, previous } => trf(
+                "Changement d'IP : {}, {} → {}",
+                &[&device.label(), previous, &device.ip],
             ),
             Self::Unstable {
                 device,
                 outages,
                 window_secs,
                 quality,
-            } => format!(
-                "Appareil instable : {}, {outages} micro-coupures en {}{}",
-                device.label(),
-                format_duration(Duration::from_secs(*window_secs)),
-                quality
-                    .map(|quality| format!(" ; {}", quality.describe()))
-                    .unwrap_or_default()
+            } => trf(
+                "Appareil instable : {}, {} micro-coupures en {}{}",
+                &[
+                    &device.label(),
+                    outages,
+                    &format_duration(Duration::from_secs(*window_secs)),
+                    &quality
+                        .map(|quality| format!(" ; {}", quality.describe()))
+                        .unwrap_or_default(),
+                ],
             ),
         }
     }
@@ -305,7 +353,12 @@ pub const DURATION_EXAMPLES: &str = "90, 90 s, 2 min, 2 min 30, 1 h";
 /// [`format_duration`] pour une durée entière.
 pub fn parse_duration(text: &str) -> Result<Duration, String> {
     let text = text.trim();
-    let invalid = || format!("« {text} » n'est pas une durée (exemples : {DURATION_EXAMPLES})");
+    let invalid = || {
+        trf(
+            "« {} » n'est pas une durée (exemples : {})",
+            &[&text, &DURATION_EXAMPLES],
+        )
+    };
     let lower = text.to_lowercase();
     let mut rest = lower.as_str();
     if rest.is_empty() {
@@ -326,9 +379,9 @@ pub fn parse_duration(text: &str) -> Result<Duration, String> {
             ("", None) => 1,
             ("", Some(3600)) => 60,
             ("", Some(60)) => 1,
-            ("s" | "sec" | "secs" | "seconde" | "secondes", _) => 1,
+            ("s" | "sec" | "secs" | "seconde" | "secondes" | "second" | "seconds", _) => 1,
             ("m" | "mn" | "min" | "mins" | "minute" | "minutes", _) => 60,
-            ("h" | "heure" | "heures", _) => 3600,
+            ("h" | "heure" | "heures" | "hour" | "hours", _) => 3600,
             _ => return Err(invalid()),
         };
         if previous.is_some_and(|previous| factor >= previous || number > 59) {
@@ -392,19 +445,26 @@ pub fn describe_followup_traffic(load: FollowupLoad, every: Duration) -> String 
     let shown = if rate >= 1.0 || rate == 0.0 {
         format!("{rate:.0}")
     } else {
-        format!("{rate:.1}").replace('.', ",")
+        i18n::decimal(&format!("{rate:.1}"))
     };
     let devices = load.devices;
-    let mut text = format!(
-        "environ {shown} paquet{} par seconde pour {devices} appareil{}",
-        if rate >= 1.5 { "s" } else { "" },
-        if devices > 1 { "s" } else { "" }
+    let packets = if rate >= 1.5 {
+        trf("environ {} paquets par seconde", &[&shown])
+    } else {
+        trf("environ {} paquet par seconde", &[&shown])
+    };
+    let mut text = i18n::pluralf(
+        devices as u64,
+        "{1} pour {0} appareil",
+        "{1} pour {0} appareils",
+        &[&packets],
     );
     let silent = load.ping_silent.min(devices);
     if load.arp && silent > 0 {
-        text.push_str(&format!(
-            ", dont {silent} qui ignore{} le ping (ping puis ARP)",
-            if silent > 1 { "nt" } else { "" }
+        text.push_str(&i18n::plural(
+            silent as u64,
+            ", dont {} qui ignore le ping (ping puis ARP)",
+            ", dont {} qui ignorent le ping (ping puis ARP)",
         ));
     }
     text
@@ -418,7 +478,7 @@ pub fn format_duration(duration: Duration) -> String {
     if tenths < 100 {
         return match tenths % 10 {
             0 => format!("{} s", tenths / 10),
-            decimal => format!("{},{decimal} s", tenths / 10),
+            decimal => i18n::decimal(&format!("{}.{decimal} s", tenths / 10)),
         };
     }
     let secs = millis.saturating_add(500) / 1000;

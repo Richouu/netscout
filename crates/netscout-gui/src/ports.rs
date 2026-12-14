@@ -50,7 +50,7 @@ fn open(window: &AppWindow) {
     if window.get_ports_list().is_empty() {
         window.set_ports_list(portscan::DEFAULT_PORTS.into());
     }
-    window.set_ports_warning(portscan::WARNING.into());
+    window.set_ports_warning(portscan::warning().into());
     window.set_ports_error(SharedString::new());
     window.set_ports_open(true);
 }

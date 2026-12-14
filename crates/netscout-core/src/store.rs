@@ -7,15 +7,17 @@ use std::path::{Path, PathBuf};
 use directories::ProjectDirs;
 use thiserror::Error;
 
+use crate::i18n::trf;
+
 #[derive(Debug, Error)]
 pub enum StoreError {
-    #[error("impossible de lire ou d'écrire {}: {source}", path.display())]
+    #[error("{}", trf("impossible de lire ou d'écrire {} : {}", &[&.path.display(), .source]))]
     Io {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("fichier {} illisible : {reason}", path.display())]
+    #[error("{}", trf("fichier {} illisible : {}", &[&.path.display(), .reason]))]
     Format { path: PathBuf, reason: String },
 }
 
