@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use time::{OffsetDateTime, UtcOffset, macros::format_description};
 
 use crate::host::{DeviceKey, HostRecord, HostStatus};
+use crate::i18n::{self, Lang};
 use crate::scanner::ScanSummary;
 use crate::store::{self, StoreError};
 
@@ -32,23 +33,35 @@ pub fn init_local_offset() {
     }
 }
 
-/// Date lisible d'un instant en millisecondes Unix : « 05/11/2026 14:32 ».
+/// Date lisible d'un instant en millisecondes Unix : « 05/11/2026 14:32 », « 5 Nov 2026 14:32 »
+/// en anglais (le jour et le mois ne s'y confondent pas).
 pub fn format_timestamp(millis: u64) -> String {
-    let seconds = i64::try_from(millis / 1000).unwrap_or(i64::MAX);
-    let offset = LOCAL_OFFSET.get().copied().unwrap_or(UtcOffset::UTC);
-    let format = format_description!("[day]/[month]/[year] [hour]:[minute]");
-    OffsetDateTime::from_unix_timestamp(seconds)
-        .ok()
-        .and_then(|date| date.to_offset(offset).format(format).ok())
-        .unwrap_or_default()
+    match i18n::current() {
+        Lang::Fr => format_with(
+            millis,
+            format_description!("[day]/[month]/[year] [hour]:[minute]"),
+        ),
+        Lang::En => format_with(
+            millis,
+            format_description!("[day padding:none] [month repr:short] [year] [hour]:[minute]"),
+        ),
+    }
 }
 
-/// Date et heure à la seconde : « 05/11/2026 14:32:07 ».
+/// Date et heure à la seconde : « 05/11/2026 14:32:07 », « 5 Nov 2026 14:32:07 ».
 pub fn format_timestamp_seconds(millis: u64) -> String {
-    format_with(
-        millis,
-        format_description!("[day]/[month]/[year] [hour]:[minute]:[second]"),
-    )
+    match i18n::current() {
+        Lang::Fr => format_with(
+            millis,
+            format_description!("[day]/[month]/[year] [hour]:[minute]:[second]"),
+        ),
+        Lang::En => format_with(
+            millis,
+            format_description!(
+                "[day padding:none] [month repr:short] [year] [hour]:[minute]:[second]"
+            ),
+        ),
+    }
 }
 
 /// Heure à la seconde : « 14:32:07 ».
@@ -436,5 +449,21 @@ mod tests {
     fn timestamps_are_formatted() {
         // 2024-01-02 03:04 UTC ; sans `init_local_offset`, l'heure reste en UTC.
         assert_eq!(format_timestamp(1_704_164_640_000), "02/01/2024 03:04");
+    }
+
+    /// En anglais, le mois s'écrit en lettres : « 02/01 » se lirait 1er février.
+    #[test]
+    fn english_dates_name_the_month() {
+        let _en = i18n::scoped(Lang::En);
+        assert_eq!(format_timestamp(1_704_164_640_000), "2 Jan 2024 03:04");
+        assert_eq!(
+            format_timestamp_seconds(1_793_889_127_000),
+            "5 Nov 2026 14:32:07"
+        );
+        let _fr = i18n::scoped(Lang::Fr);
+        assert_eq!(
+            format_timestamp_seconds(1_793_889_127_000),
+            "05/11/2026 14:32:07"
+        );
     }
 }
