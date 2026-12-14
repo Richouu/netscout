@@ -3,6 +3,13 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
+## 0.8.0 — 14 décembre 2026
+
+- NetScout est disponible en français et en anglais. L'installateur demande la langue, et Réglages › Langue passe tout de suite de Système à Français ou English. Avec « Système », NetScout est en français sur un système en français, en anglais sinon.
+- Ligne de commande : `netscout-cli` parle la même langue que NetScout. `--lang fr` ou `--lang en` la choisit pour une commande ; `--help` est traduit aussi. Les modes de surveillance s'écrivent en français comme avant ou en anglais (`fast`, `normal`, `low-traffic`, `custom`), et `debit receive` et `debit send` équivalent à `debit recevoir` et `debit envoyer`.
+- Les rapports de réseau suivent la langue de NetScout. En anglais, les dates donnent le mois en lettres, par exemple « 14 Dec 2026 10:30 ». Rien ne change pour les scripts : les en-têtes des colonnes de l'export CSV de la liste restent en français, les clés JSON et les codes de sortie sont les mêmes.
+- Surveillance : quand un autre appareil reprend l'adresse IP d'un appareil parti, la sonde de suivi les distingue désormais par leur adresse MAC. L'ancien appareil n'est plus maintenu en ligne par les réponses du nouveau, et ne revient plus quand le nouveau revient.
+
 ## 0.7.1 — 13 décembre 2026
 
 - Surveillance : un appareil parti passe « Hors-ligne » plus près du délai réglé. Sur notre réseau de test, avec un délai réglé à 10 s, NetScout a signalé l'appareil hors ligne après 10 à 11 s sans réponse, contre 15 à 22 s auparavant.

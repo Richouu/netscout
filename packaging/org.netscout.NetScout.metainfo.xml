@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.8.0" date="2026-12-14">
+      <description>
+        <p>NetScout is now available in English and French: the window, the command line (with --lang) and the network reports. The installer asks for the language, and Settings › Language changes it right away; with "System", NetScout uses French on a French system and English otherwise. Monitoring: when another device takes over the IP address of a device that left, the follow-up probe tells them apart by their MAC address, so the old device is no longer kept online by the new one's replies.</p>
+        <p xml:lang="fr">NetScout est disponible en français et en anglais : la fenêtre, la ligne de commande (avec --lang) et les rapports de réseau. L'installateur demande la langue, et Réglages › Langue la change tout de suite ; avec « Système », NetScout est en français sur un système en français, en anglais sinon. Surveillance : quand un autre appareil reprend l'adresse IP d'un appareil parti, la sonde de suivi les distingue par leur adresse MAC, et les réponses du nouveau ne maintiennent plus l'ancien en ligne.</p>
+      </description>
+    </release>
     <release version="0.7.1" date="2026-12-13">
       <description>
         <p>Watch: a device that left is shown "Offline" closer to the set delay. In our test network, with the delay set to 10 s, NetScout marked the device offline after 10–11 s without a reply, down from 15–22 s. When a scan detects that another device has taken over a departed device's IP address, replies from the new device no longer keep the old one online. The old device is marked offline after the configured delay. The command line refuses a report file whose extension is not .pdf, .html, .htm or .csv. Windows: if the NetScout window fails to start, a dialog reports the error and shows the path to crash.log if the error could be logged.</p>

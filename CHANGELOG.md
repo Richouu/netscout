@@ -3,6 +3,13 @@
 This file is shown as is in Help › What's new: one "##" heading per version, then one "-"
 line per change. French version: CHANGELOG.fr.md.
 
+## 0.8.0 — December 14, 2026
+
+- NetScout is now available in English and French. The installer asks for the language, and Settings › Language switches between System, Français and English right away. With "System", NetScout uses French on a French system and English otherwise.
+- Command line: `netscout-cli` uses the same language as NetScout. `--lang en` or `--lang fr` chooses it for one command; `--help` is translated too. Watch modes can be written in English (`fast`, `normal`, `low-traffic`, `custom`) or in French as before, and `debit receive` and `debit send` work like `debit recevoir` and `debit envoyer`.
+- Network reports follow the language of NetScout. Dates in English show the month in letters, for example "14 Dec 2026 10:30". For scripts, nothing changes: the column headers of the CSV export of the device list stay in French, and JSON keys and exit codes are the same.
+- Monitoring: when another device takes over the IP address of a device that left, the follow-up probe now tells them apart by their MAC address. The old device is no longer kept online by the new one's replies, and no longer comes back when the new one returns.
+
 ## 0.7.1 — December 13, 2026
 
 - Monitoring: a device that leaves is marked "Offline" closer to the delay you set. On our test network, with the delay set to 10 s, NetScout reported the device offline after 10 to 11 s without a reply, instead of 15 to 22 s before.

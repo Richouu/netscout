@@ -5,7 +5,7 @@
 # par packaging/check-release.sh.
 
 Name:           netscout
-Version:        0.7.1
+Version:        0.8.0
 Release:        1%{?dist}
 Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
 Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
@@ -107,6 +107,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
+* Mon Dec 14 2026 NetScout <netscout@localhost> - 0.8.0-1
+- Interface, ligne de commande et rapports en anglais et en français
+- Langue choisie à l'installation, dans les réglages ou par --lang
+- Sonde de suivi : appareil désigné par sa MAC après reprise d'une IP
+
 * Sun Dec 13 2026 NetScout <netscout@localhost> - 0.7.1-1
 - Départ déclaré plus près du délai réglé
 - Départ d'un appareil dont l'IP est reprise par un autre
