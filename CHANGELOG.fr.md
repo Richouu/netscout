@@ -5,9 +5,9 @@ puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
 ## 0.8.0 — 14 décembre 2026
 
-- NetScout est disponible en français et en anglais. L'installateur demande la langue, et Réglages › Langue passe tout de suite de Système à Français ou English. Avec « Système », NetScout est en français sur un système en français, en anglais sinon.
+- NetScout est disponible en français et en anglais. L'installateur demande la langue, et Outils › Réglages › Langue passe tout de suite de Langue du système à Français ou English. Avec « Langue du système », NetScout est en français sur un système en français, en anglais sinon.
 - Ligne de commande : `netscout-cli` parle la même langue que NetScout. `--lang fr` ou `--lang en` la choisit pour une commande ; `--help` est traduit aussi. Les modes de surveillance s'écrivent en français comme avant ou en anglais (`fast`, `normal`, `low-traffic`, `custom`), et `debit receive` et `debit send` équivalent à `debit recevoir` et `debit envoyer`.
-- Les rapports de réseau suivent la langue de NetScout. En anglais, les dates donnent le mois en lettres, par exemple « 14 Dec 2026 10:30 ». Rien ne change pour les scripts : les en-têtes des colonnes de l'export CSV de la liste restent en français, les clés JSON et les codes de sortie sont les mêmes.
+- Les sorties texte et les rapports de réseau suivent la langue choisie. En anglais, les dates donnent le mois en lettres, par exemple « 14 Dec 2026 10:30 ». Les en-têtes des CSV de la liste et du diagnostic ne changent pas, ni les clés JSON et les codes de sortie ; la colonne heure du CSV du diagnostic garde son format.
 - Surveillance : quand un autre appareil reprend l'adresse IP d'un appareil parti, la sonde de suivi les distingue désormais par leur adresse MAC. L'ancien appareil n'est plus maintenu en ligne par les réponses du nouveau, et ne revient plus quand le nouveau revient.
 
 ## 0.7.1 — 13 décembre 2026
@@ -29,7 +29,7 @@ puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
 ## 0.6.1 — 3 décembre 2026
 
-- Scan plus rapide sur le réseau local avec le mode ARP (Linux) : quand le balayage ARP ne laisse pas de doute, une adresse restée muette est déclarée vide sans attendre le ping et le TCP. Il fait au moins trois passages et mesure combien de requêtes se perdent ; sur un lien qui en perd, il ajoute des passages, jusqu'à huit. S'il doute encore, le ping et le TCP décident comme avant : le gain ne s'applique que sur un réseau sans perte, et le scan ne perd pas plus d'appareils que la 0.6.0. Sur un réseau de test, un /24 passe de 7 à 3 s et un /22 de 28 à 6 s, avec les mêmes appareils trouvés. Derrière un routeur, sans le mode ARP ou sous Windows, rien ne change.
+- Scan plus rapide sur le réseau local avec le mode ARP (Linux) : quand le balayage ARP est assez sûr, NetScout déclare vides les adresses restées muettes sans attendre le ping et le TCP. Il fait au moins trois passages et mesure combien de requêtes se perdent ; sur un lien qui en perd, il ajoute des passages, jusqu'à huit. S'il doute encore, le ping et le TCP décident comme avant : le gain ne s'applique donc que sur un réseau sans perte. Sur notre réseau de test, un /24 est passé de 7 à 3 s et un /22 de 28 à 6 s, avec les mêmes appareils trouvés qu'en 0.6.0. Derrière un routeur, sans le mode ARP ou sous Windows, rien ne change.
 - Surveillance du réseau : la fenêtre est allégée. Il reste une ligne courte sous chaque réglage, et l'explication complète s'ouvre avec le bouton « ? » à côté de son titre.
 
 ## 0.6.0 — 2 décembre 2026
@@ -61,7 +61,7 @@ puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
 ## 0.5.0 — 1er décembre 2026
 
-- Appareils instables : la surveillance repère les micro-coupures, quand un appareil présent ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes. Au-delà de 3 en 10 minutes (réglable), un événement « instable » est écrit dans le journal et notifié. Un téléphone en veille ou qui ignore des pings n'est pas signalé.
+- Appareils instables : la surveillance repère les micro-coupures, quand un appareil présent ne répond plus, ni au ping ni à l'ARP, puis revient en moins de 2 minutes. Par défaut, 3 micro-coupures en 10 minutes (réglable) déclenchent un événement « instable » dans le journal et une notification. Un ping perdu seul ne compte pas si l'appareil répond toujours à l'ARP.
 - Sonde de suivi des appareils présents toutes les 10 secondes (réglable de 5 à 60) ; la fenêtre indique le trafic qu'elle représente. Décocher la détection la coupe.
 - Diagnostic d'un appareil (clic droit, panneau de détails ou Outils › Diagnostic d'un appareil…) : une sonde toutes les 0,5 à 10 secondes, graphique de latence et de pertes, disponibilité, latence minimale, moyenne et maximale, liste des coupures avec leur heure, leur durée et les sondes perdues, export CSV.
 - Ligne de commande : netscout-cli monitor <ip> pour le même diagnostic, avec un bilan des coupures ; netscout-cli watch accepte --unstable, --unstable-window, --followup et --no-instability.

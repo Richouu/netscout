@@ -22,7 +22,10 @@ Archive .zip : c'est la version portable. Décompressez-la et double-cliquez
 sur netscout.exe.
 
 Au premier lancement, Windows peut afficher « Windows a protégé votre
-ordinateur » : NetScout n'est pas signé numériquement. Cliquez sur
+ordinateur » : NetScout n'est pas signé numériquement. Ne continuez que si le
+fichier vient de la page officielle des versions de NetScout et que son
+SHA-256 correspond à la ligne de ce fichier dans SHA256SUMS (pour le .zip,
+vérifiez l'archive avant de la décompresser). Cliquez alors sur
 « Informations complémentaires », puis sur « Exécuter quand même ».
 
 Raccourcis : Ctrl+R scanner, Échap arrêter, Ctrl+F rechercher, Ctrl+E exporter,
@@ -32,22 +35,28 @@ Ctrl+O importer une liste d'adresses, Ctrl+H historique, Ctrl+D favori.
 Langue
 ------
 
-NetScout existe en français et en anglais. Il démarre dans la langue choisie à
-l'installation, sinon dans celle de Windows (le français pour un Windows en
-français, l'anglais sinon). Outils > Réglages > Langue la change aussitôt, et ce
-choix est gardé.
+NetScout existe en français et en anglais. Tant qu'aucune langue n'a été
+choisie dans NetScout, il prend celle choisie dans l'installateur. Le ZIP
+portable prend par défaut la langue de Windows : le français sur un système
+en français, l'anglais sinon. Pour la changer, ouvrez Outils > Réglages >
+Langue et choisissez Langue du système, Français ou English.
 
 
 En ligne de commande
 --------------------
 
-netscout-cli.exe s'utilise dans un terminal (PowerShell ou Invite de commandes) :
+netscout-cli.exe s'utilise dans un terminal (PowerShell ou Invite de commandes).
+Ouvrez le terminal dans le dossier qui contient netscout-cli.exe : le dossier
+décompressé, ou le dossier d'installation (par défaut
+%LOCALAPPDATA%\Programs\NetScout pour une installation pour vous seul).
+Remplacez 192.168.1.0/24 par votre propre plage :
 
-    netscout-cli.exe --interfaces
-    netscout-cli.exe 192.168.1.0/24
-    netscout-cli.exe 192.168.1.0/24 --json > resultat.json
+    .\netscout-cli.exe --interfaces
+    .\netscout-cli.exe 192.168.1.0/24
+    .\netscout-cli.exe 192.168.1.0/24 --json > resultat.json
 
-netscout-cli.exe --help liste toutes les options.
+.\netscout-cli.exe --help liste toutes les options ; --lang fr ou --lang en
+choisit la langue pour une commande.
 
 
 Actions sur un hôte
@@ -75,8 +84,10 @@ qui n'est pas le vôtre, décochez l'option dans Outils > Réglages.
 Vos données
 -----------
 
-Version installée : réglages, favoris et historique sont enregistrés dans
-%APPDATA%\netscout. Supprimez ce dossier pour tout effacer.
+Version installée : les réglages (settings.toml) sont enregistrés dans
+%APPDATA%\netscout\config, les favoris, l'historique et les autres données
+dans %APPDATA%\netscout\data. Supprimez le dossier %APPDATA%\netscout pour
+tout effacer.
 
 Version portable : ils sont dans le sous-dossier « donnees », à côté de
 netscout.exe, tant que le fichier portable.txt s'y trouve. Supprimez

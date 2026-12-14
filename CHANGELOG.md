@@ -5,9 +5,9 @@ line per change. French version: CHANGELOG.fr.md.
 
 ## 0.8.0 — December 14, 2026
 
-- NetScout is now available in English and French. The installer asks for the language, and Settings › Language switches between System, Français and English right away. With "System", NetScout uses French on a French system and English otherwise.
+- NetScout is now available in English and French. The installer asks for the language, and Tools › Settings › Language switches between System language, Français and English right away. With "System language", NetScout uses French on a French system and English otherwise.
 - Command line: `netscout-cli` uses the same language as NetScout. `--lang en` or `--lang fr` chooses it for one command; `--help` is translated too. Watch modes can be written in English (`fast`, `normal`, `low-traffic`, `custom`) or in French as before, and `debit receive` and `debit send` work like `debit recevoir` and `debit envoyer`.
-- Network reports follow the language of NetScout. Dates in English show the month in letters, for example "14 Dec 2026 10:30". For scripts, nothing changes: the column headers of the CSV export of the device list stay in French, and JSON keys and exit codes are the same.
+- Text output and network reports follow the selected language. Dates in English show the month in letters, for example "14 Dec 2026 10:30". Device-list and diagnostics CSV headers remain unchanged, as do JSON keys and exit codes; the time column of the diagnostics CSV keeps its format.
 - Monitoring: when another device takes over the IP address of a device that left, the follow-up probe now tells them apart by their MAC address. The old device is no longer kept online by the new one's replies, and no longer comes back when the new one returns.
 
 ## 0.7.1 — December 13, 2026
@@ -29,7 +29,7 @@ line per change. French version: CHANGELOG.fr.md.
 
 ## 0.6.1 — December 3, 2026
 
-- Faster scans on the local network with ARP mode (Linux): when the ARP sweep leaves no doubt, an address that stays silent is declared empty without waiting for ping and TCP. It makes at least three rounds and measures how many requests are lost; on a link that loses some, it adds rounds, up to eight. If it is still unsure, ping and TCP decide as before: the gain only applies on a network without loss, and the scan does not miss more devices than 0.6.0. On a test network, a /24 goes from 7 to 3 s and a /22 from 28 to 6 s, with the same devices found. Behind a router, without ARP mode or on Windows, nothing changes.
+- Faster scans on the local network with ARP mode (Linux): when the ARP sweep is confident enough, NetScout treats addresses that did not reply as empty without waiting for ping or TCP. It makes at least three rounds and measures how many requests are lost; on a link that loses some, it adds rounds, up to eight. If it is still unsure, ping and TCP decide as before, so the gain only applies on a network without loss. On our test network, a /24 went from 7 to 3 s and a /22 from 28 to 6 s, and the same devices were found as in 0.6.0. Behind a router, without ARP mode or on Windows, nothing changes.
 - Network monitoring: the window is simpler. Each setting keeps one short line, and the full explanation opens with the "?" button next to its title.
 
 ## 0.6.0 — December 2, 2026
@@ -57,11 +57,11 @@ line per change. French version: CHANGELOG.fr.md.
 - After an update, this message lists all the changes since the version used until then, not only the latest one.
 - If NetScout crashes, a report is written to crash.log, in the data folder.
 - Linux packages: the window did not open under X11 without libxkbcommon-x11, libx11, libxcursor, libxi and libxrandr, which are now installed with NetScout.
-- French grammar fixes for singular counts ("1 probe, 1 reply", "1 device present", "1/1 address probed").
+- Fixed singular forms in French device and probe counts.
 
 ## 0.5.0 — December 1, 2026
 
-- Unstable devices: monitoring detects short outages, when a present device stops replying to both ping and ARP, then comes back within 2 minutes. Above 3 in 10 minutes (adjustable), an "unstable" event is written to the log and notified. A phone in sleep mode or one that ignores some pings is not reported.
+- Unstable devices: monitoring detects short outages, when a present device stops replying to both ping and ARP, then comes back within 2 minutes. By default, 3 short outages in 10 minutes (adjustable) trigger an "unstable" event in the log and a notification. A missed ping alone does not count if the device still responds to ARP.
 - Follow-up probe of present devices every 10 seconds (adjustable from 5 to 60); the window shows the traffic it represents. Unchecking detection turns it off.
 - Device diagnostics (right-click, details panel or Tools › Device diagnostics…): one probe every 0.5 to 10 seconds, latency and packet loss chart, availability, minimum, average and maximum latency, list of outages with their time, duration and lost probes, CSV export.
 - Command line: netscout-cli monitor <ip> for the same diagnostics, with a summary of outages; netscout-cli watch accepts --unstable, --unstable-window, --followup and --no-instability.

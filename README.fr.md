@@ -23,7 +23,7 @@ Version actuelle : **0.8.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la pol
 - Partages du réseau : inventaire des partages disque des serveurs et NAS, « Analyser avec ScanDisk » (`\\serveur\partage` sous Windows ; sous Linux, le montage existant, sinon `gio mount`).
 - Test de débit entre deux PC du réseau local, dans les deux sens, à la demande et protégé par un code à 6 chiffres.
 
-NetScout est en français et en anglais : la fenêtre, la ligne de commande et les rapports de réseau. L'installateur demande la langue, et Réglages › Langue la change à tout moment (Système, Français ou English), tout de suite. Avec « Système », NetScout est en français sur un système en français, en anglais sinon.
+NetScout est en français et en anglais : la fenêtre, la ligne de commande et les rapports de réseau. L'installateur demande la langue, et Outils › Réglages › Langue la change à tout moment, tout de suite (Langue du système, Français ou English). Avec « Langue du système », NetScout est en français sur un système en français, en anglais sinon.
 
 ## Installation
 
@@ -74,7 +74,7 @@ Téléchargez aussi `SHA256SUMS`, dans le même dossier que le paquet.
 
 **Mode portable** : un fichier `portable.txt` à côté de l'exécutable suffit ; réglages, favoris et historique vont alors dans le sous-dossier `donnees/` à côté de lui. L'archive `.zip` et l'option « Version portable » de l'installateur posent ce fichier. Aide › À propos indique l'emplacement utilisé.
 
-**Langue** : `language` dans `settings.toml` (`"system"`, `"fr"` ou `"en"`), réglé par Réglages › Langue. Tant qu'il n'est pas réglé, NetScout prend la langue choisie dans l'installateur (`language.txt` à côté de `netscout.exe`), sinon celle du système. `netscout-cli` suit le même choix, et `--lang fr` ou `--lang en` le remplace pour une commande.
+**Langue** : `language` dans `settings.toml` (`"system"`, `"fr"` ou `"en"`), réglé par Outils › Réglages › Langue. Tant qu'il n'est pas réglé, NetScout prend la langue choisie dans l'installateur (`language.txt` à côté de `netscout.exe`), sinon celle du système. `netscout-cli` suit le même choix, et `--lang fr` ou `--lang en` le remplace pour une commande.
 
 **Mode ARP (Linux)** : le balayage ARP est plus fiable que le ping mais demande `CAP_NET_RAW`. Les paquets Arch et Fedora accordent la capacité eux-mêmes. Sur une compilation locale, lancer à la main :
 

@@ -22,7 +22,10 @@ installation types.
 netscout.exe.
 
 The first time you run it, Windows may show "Windows protected your PC":
-NetScout is not digitally signed. Click "More info", then "Run anyway".
+NetScout is not digitally signed. Continue only if the file comes from the
+official NetScout release page and its SHA-256 matches the line for that file
+in SHA256SUMS (for the .zip, check the archive before extracting it). Then
+click "More info", then "Run anyway".
 
 Shortcuts: Ctrl+R scan, Esc stop, Ctrl+F search, Ctrl+E export, Ctrl+O import a
 list of addresses, Ctrl+H history, Ctrl+D favorite.
@@ -31,22 +34,27 @@ list of addresses, Ctrl+H history, Ctrl+D favorite.
 Language
 --------
 
-NetScout is available in English and French. It starts in the language chosen
-in the installer, or else in the language of Windows (French for a French
-Windows, English otherwise). Tools > Settings > Language changes it at once,
-and that choice is kept.
+NetScout is available in English and French. If you haven't already chosen a
+language in NetScout, the app uses the language selected in the installer. The
+portable ZIP uses the Windows language by default: French on a French system,
+English otherwise. To change it, open Tools > Settings > Language and choose
+System language, Français, or English.
 
 
 Command line
 ------------
 
-netscout-cli.exe runs in a terminal (PowerShell or Command Prompt):
+netscout-cli.exe runs in a terminal (PowerShell or Command Prompt). Open the
+terminal in the folder that contains netscout-cli.exe: the extracted folder,
+or the installation folder (by default %LOCALAPPDATA%\Programs\NetScout when
+installed for you only). Replace 192.168.1.0/24 with your own range:
 
-    netscout-cli.exe --interfaces
-    netscout-cli.exe 192.168.1.0/24
-    netscout-cli.exe 192.168.1.0/24 --json > result.json
+    .\netscout-cli.exe --interfaces
+    .\netscout-cli.exe 192.168.1.0/24
+    .\netscout-cli.exe 192.168.1.0/24 --json > result.json
 
-netscout-cli.exe --help lists all the options.
+.\netscout-cli.exe --help lists all the options; --lang en or --lang fr
+chooses the language for one command.
 
 
 Actions on a host
@@ -75,8 +83,10 @@ option off in Tools > Settings.
 Your data
 ---------
 
-Installed version: settings, favorites and history are saved in
-%APPDATA%\netscout. Delete this folder to erase everything.
+Installed version: settings (settings.toml) are saved in
+%APPDATA%\netscout\config, and favorites, history and other data in
+%APPDATA%\netscout\data. Delete the %APPDATA%\netscout folder to erase
+everything.
 
 Portable version: they are in the "donnees" subfolder, next to netscout.exe,
 as long as the portable.txt file is there. Delete portable.txt to go back to

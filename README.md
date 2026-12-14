@@ -23,7 +23,7 @@ Current version: **0.8.0**. License: GPL-3.0-or-later (and OFL-1.1 for the font)
 - Network shares: inventory of the disk shares of servers and NAS, “Analyze with ScanDisk” (`\\server\share` on Windows; on Linux, the existing mount, otherwise `gio mount`).
 - Speed test between two PCs on the local network, in both directions, on request and protected by a 6-digit code.
 
-NetScout is in English and French: the window, the command line and the network reports. The installer asks for the language, and Settings › Language changes it at any time (System, Français or English), right away. With “System”, NetScout is in French on a French system and in English otherwise.
+NetScout is in English and French: the window, the command line and the network reports. The installer asks for the language, and Tools › Settings › Language changes it at any time, right away (System language, Français or English). With “System language”, NetScout is in French on a French system and in English otherwise.
 
 ## Installation
 
@@ -74,7 +74,7 @@ Also download `SHA256SUMS` into the same folder as the package.
 
 **Portable mode**: a `portable.txt` file next to the executable is enough; settings, favorites and history then go into the `donnees/` subfolder next to it. The `.zip` archive and the “Portable version” option of the installer create this file. Help › About NetScout… shows the location in use.
 
-**Language**: `language` in `settings.toml` (`"system"`, `"fr"` or `"en"`), set by Settings › Language. As long as it is not set, NetScout uses the language chosen in the installer (`language.txt` next to `netscout.exe`), otherwise the system language. `netscout-cli` follows the same choice, and `--lang fr` or `--lang en` overrides it for one command.
+**Language**: `language` in `settings.toml` (`"system"`, `"fr"` or `"en"`), set by Tools › Settings › Language. As long as it is not set, NetScout uses the language chosen in the installer (`language.txt` next to `netscout.exe`), otherwise the system language. `netscout-cli` follows the same choice, and `--lang fr` or `--lang en` overrides it for one command.
 
 **ARP mode (Linux)**: the ARP sweep is more reliable than ping but needs `CAP_NET_RAW`. The Arch and Fedora packages grant the capability themselves. For a local build, run by hand:
 
