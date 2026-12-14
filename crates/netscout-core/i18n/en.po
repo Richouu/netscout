@@ -1491,7 +1491,7 @@ msgid "Délai de chaque sonde, en millisecondes"
 msgstr "Timeout of each probe, in milliseconds"
 
 msgid "Hôtes sondés et connexions TCP simultanés"
-msgstr "Hosts probed and TCP connections at the same time"
+msgstr "Number of hosts to probe and TCP connections to open at the same time"
 
 msgid "Ports du repli TCP, séparés par des virgules"
 msgstr "Ports for the TCP fallback, separated by commas"
@@ -1514,8 +1514,8 @@ msgstr "Does not detect the operating system of hosts (SSH, SMB, RDP and web con
 msgid "Ne lit pas le titre de la page des appareils web"
 msgstr "Does not read the page title of web devices"
 
-msgid "Désactive le ping ICMP : sondes TCP et table des voisins uniquement"
-msgstr "Turns off ICMP ping: TCP probes and the neighbor table only"
+msgid "Désactive le ping ICMP : restent les sondes TCP, la table des voisins et l'ARP s'il est actif"
+msgstr "Turns off ICMP ping; TCP probes, the neighbor table and ARP (when enabled) can still be used"
 
 msgid "Inclut aussi les hôtes hors ligne dans le résultat"
 msgstr "Also includes offline hosts in the result"
@@ -1538,8 +1538,8 @@ msgstr "With --network: adds the public IP address, obtained with a DNS query to
 msgid "Cherche les serveurs DHCP du réseau au lieu de scanner : un seul DHCPDISCOVER, aucune offre acceptée, aucun bail pris. Plus d'un serveur : un second serveur est branché"
 msgstr "Looks for the DHCP servers on the network instead of scanning: a single DHCPDISCOVER, no offer accepted, no lease taken. More than one server means an extra server is connected"
 
-msgid "Écrit aussi le rapport de réseau (.pdf, .html ou .csv) : résumé, fiche du réseau et second serveur DHCP, nouveautés depuis la dernière visite, bilan de la dernière surveillance (journal, moins de 24 h), appareils instables, conflits, appareils et adresses libres"
-msgstr "Also writes the network report (.pdf, .html or .csv): summary, network details and extra DHCP server, changes since the last scan, results of the last monitoring session (log, less than 24 h old), unstable devices, conflicts, devices and available IP addresses"
+msgid "Écrit aussi le rapport de réseau (.pdf, .html, .htm ou .csv) : résumé, fiche du réseau et second serveur DHCP, nouveautés depuis la dernière visite, bilan de la dernière surveillance (journal, moins de 24 h), appareils instables, conflits, appareils et adresses libres"
+msgstr "Also writes a network report (.pdf, .html, .htm or .csv): summary, network details, DHCP findings, changes since the last scan, recent monitoring results, unstable devices, IP conflicts, devices and available IP addresses"
 
 msgid "Langue des messages et de l'aide : fr ou en (par défaut, celle choisie dans NetScout, sinon celle du système)"
 msgstr "Language of messages and help: fr or en (default: the language chosen in NetScout, otherwise the system language)"
@@ -1563,7 +1563,7 @@ msgid "Test de débit entre deux PC du réseau local, dans les deux sens (à la 
 msgstr "Speed test between two PCs on the local network, in both directions (on demand)"
 
 msgid "Partages disque de serveurs SMB, sans identifiants (inventaire avant une migration)"
-msgstr "Disk shares of SMB servers, without credentials (inventory before a migration)"
+msgstr "Lists SMB file shares without signing in (useful for a pre-migration inventory)"
 
 msgid "Ouvre un partage dans ScanDisk : \\\\serveur\\partage sous Windows, son montage sous Linux (monté par gio s'il ne l'est pas encore)"
 msgstr "Opens a share in ScanDisk: \\\\server\\share on Windows, its mount point on Linux (mounted with gio if needed)"
@@ -1577,8 +1577,8 @@ msgstr "fast (every 10 s), normal (every minute), low-traffic (every 5 min) or c
 msgid "Intervalle entre deux passages, de 5 s à 1 h (30s, 2m…) : mode personnalisé"
 msgstr "Time between two scans, from 5 s to 1 h (30s, 2m…): custom mode"
 
-msgid "Absence avant de déclarer un appareil hors ligne, en secondes ou avec une unité, de 10 s à 24 h (10 par défaut), jamais moins de deux sondes de suivi. Un téléphone en veille peut se taire quelques minutes : un délai plus long (5m) ne garde que les vrais départs"
-msgstr "How long a device must be silent before it is reported offline, in seconds or with a unit, from 10 s to 24 h (10 by default), never less than two follow-up probes. A phone on standby can stay silent for a few minutes: a longer delay (5m) reports only real departures"
+msgid "Absence avant de déclarer un appareil hors ligne, en secondes ou avec une unité, de 10 s à 24 h (10 par défaut), jamais moins de deux sondes de suivi. Un téléphone en veille peut se taire quelques minutes : un délai plus long (5m) évite ces fausses déconnexions"
+msgstr "Time without a reply before a device is marked offline: 10 s to 24 h (default: 10 s). Enter seconds or include a unit. NetScout also requires two missed follow-up probes, or two missed scans if follow-up probes are off. A longer delay (for example, 5m) can reduce false offline alerts from sleeping phones"
 
 msgid "Ne notifie que les appareils jamais vus (ni surveillés, ni en favori, ni dans l'historique)"
 msgstr "Only notifies devices never seen before (not monitored, not a favorite, not in the history)"
@@ -1593,7 +1593,7 @@ msgid "Coupe la détection des appareils instables (micro-coupures) et sa sonde 
 msgstr "Turns off unstable device detection (short outages) and its follow-up probe"
 
 msgid "Sonde de suivi des appareils présents, de 5 à 60 s (5s par défaut) : un ping, puis l'ARP s'il reste sans réponse"
-msgstr "Follow-up probe of present devices, from 5 to 60 s (5s by default): a ping, then ARP if there is no reply"
+msgstr "Time between follow-up probes: 5 to 60 s (default: 5s). Each probe pings the device, then tries ARP if there is no reply"
 
 msgid "Micro-coupures qui rendent un appareil instable, de 2 à 20 (3 par défaut). Une micro-coupure : plus de réponse, ni au ping ni à l'ARP, puis un retour en moins de 2 min"
 msgstr "Short outages that make a device unstable, from 2 to 20 (3 by default). A short outage: no reply to ping or ARP, then back within 2 min"
@@ -1613,8 +1613,8 @@ msgstr "Sends a test notification, then exits"
 msgid "Surveillance fenêtre fermée : on (maintenant et à chaque ouverture de session), off (l'arrête et la retire) ou status"
 msgstr "Monitoring with the window closed: on (now and at each login), off (stops and removes it) or status"
 
-msgid "Écrit le rapport de réseau (.pdf, .html ou .csv) de la surveillance en cours ou de la dernière (son journal), avec un scan du réseau surveillé, puis quitte sans surveiller"
-msgstr "Writes the network report (.pdf, .html or .csv) of the current or last monitoring session (its log), with a scan of the monitored network, then exits without monitoring"
+msgid "Écrit le rapport de réseau (.pdf, .html, .htm ou .csv) de la surveillance en cours ou de la dernière (son journal), avec un scan du réseau surveillé, puis quitte sans surveiller"
+msgstr "Writes a network report (.pdf, .html, .htm or .csv) from the current or most recent monitoring log, adds a scan of the monitored network, then exits without starting monitoring"
 
 msgid "Adresse IP de l'appareil"
 msgstr "IP address of the device"
@@ -1623,7 +1623,7 @@ msgid "Intervalle entre deux sondes, de 0,5 à 10 s (1s, 500ms, 2,5s)"
 msgstr "Time between two probes, from 0.5 to 10 s (1s, 500ms, 2.5s)"
 
 msgid "Durée du diagnostic (30s, 10m, 1h) ; sans elle, jusqu'à Ctrl+C"
-msgstr "Length of the diagnostics (30s, 10m, 1h); without it, until Ctrl+C"
+msgstr "How long to run diagnostics (30s, 10m, 1h). If omitted, runs until you press Ctrl+C"
 
 msgid "Enregistre toutes les sondes dans ce fichier CSV à la fin"
 msgstr "Saves all probes to this CSV file at the end"
@@ -1665,7 +1665,7 @@ msgid "Attend un test (2 minutes au plus, un seul test) et affiche le code à do
 msgstr "Waits for a test (2 minutes at most, a single test) and shows the code to enter on the other PC"
 
 msgid "Mesure le débit vers un PC qui attend, avec son code"
-msgstr "Measures the speed with a PC that is waiting, using its code"
+msgstr "Measures throughput in both directions with a PC waiting for a test; enter the code shown on that PC"
 
 msgid "Adresse IP du PC qui attend"
 msgstr "IP address of the waiting PC"
@@ -1682,8 +1682,8 @@ msgstr "{} addresses to scan, this can take a very long time. Add --yes to confi
 msgid "--free : {} adresses, la liste des adresses libres s'arrête à {}."
 msgstr "--free: {} addresses, the list of available IP addresses stops at {}."
 
-msgid "Ping ICMP indisponible : sondes TCP uniquement."
-msgstr "ICMP ping unavailable: TCP probes only."
+msgid "Ping ICMP indisponible : le scan continue sans ping."
+msgstr "ICMP ping unavailable. Scanning is still possible without ping."
 
 msgid "arrêt anormal du scan"
 msgstr "the scan stopped unexpectedly"
@@ -1707,10 +1707,10 @@ msgid "écriture du rapport {}"
 msgstr "writing the report {}"
 
 msgid "Rapport enregistré : {} (comparé au scan du {})"
-msgstr "Report saved: {} (compared with the scan of {})"
+msgstr "Report saved: {} (compared with the scan on {})"
 
-msgid "extension « .{} » non reconnue : le rapport s'écrit en .pdf, .html ou .csv"
-msgstr "unrecognized extension \".{}\": the report is written as .pdf, .html or .csv"
+msgid "extension « .{} » non reconnue : utilisez .pdf, .html, .htm ou .csv, ou aucune extension pour un PDF"
+msgstr "Unrecognized extension \".{}\". Use .pdf, .html, .htm or .csv, or omit the extension for PDF."
 
 msgid "Réseau détecté : {}"
 msgstr "Network detected: {}"
@@ -1779,7 +1779,7 @@ msgid "Surveillance en mode {} : un passage toutes les {}, déconnexion après {
 msgstr "Monitoring in {} mode: one scan every {}, offline after {} of silence{}. Ctrl+C to stop."
 
 msgid "Appareils instables : {} micro-coupures en {} (silence complet, ni ping ni ARP, de moins de 2 min) ; sonde de suivi toutes les {}."
-msgstr "Unstable devices: {} short outages in {} (no reply to ping or ARP, for less than 2 min); follow-up probe every {}."
+msgstr "Unstable devices: {} short outages in {} trigger an alert (no reply to ping or ARP, then a reply in under 2 min). Follow-up probe every {}."
 
 msgid "Détection des appareils instables coupée."
 msgstr "Unstable device detection is off."

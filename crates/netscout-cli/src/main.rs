@@ -110,7 +110,10 @@ struct Args {
     #[arg(long, help = tr("Ne lit pas le titre de la page des appareils web"))]
     no_titles: bool,
 
-    #[arg(long, help = tr("Désactive le ping ICMP : sondes TCP et table des voisins uniquement"))]
+    #[arg(long, help = tr(
+        "Désactive le ping ICMP : restent les sondes TCP, la table des voisins et l'ARP s'il est \
+         actif"
+    ))]
     no_icmp: bool,
 
     #[arg(long, help = tr("Inclut aussi les hôtes hors ligne dans le résultat"))]
@@ -150,7 +153,7 @@ struct Args {
         value_name = tr("FICHIER"),
         value_parser = report_file,
         help = tr(
-            "Écrit aussi le rapport de réseau (.pdf, .html ou .csv) : résumé, fiche du réseau et \
+            "Écrit aussi le rapport de réseau (.pdf, .html, .htm ou .csv) : résumé, fiche du réseau et \
              second serveur DHCP, nouveautés depuis la dernière visite, bilan de la dernière \
              surveillance (journal, moins de 24 h), appareils instables, conflits, appareils et \
              adresses libres"
@@ -388,7 +391,10 @@ async fn run(argv: Vec<OsString>) -> Result<ExitCode> {
         sweeper
     };
     if !prober.icmp_available() && !args.no_icmp {
-        eprintln!("{}", tr("Ping ICMP indisponible : sondes TCP uniquement."));
+        eprintln!(
+            "{}",
+            tr("Ping ICMP indisponible : le scan continue sans ping.")
+        );
     }
 
     let cancel = CancellationToken::new();
@@ -601,7 +607,8 @@ fn report_file(value: &str) -> std::result::Result<PathBuf, String> {
     match ReportFormat::from_extension(&path) {
         Some(_) => Ok(path),
         None => Err(trf(
-            "extension « .{} » non reconnue : le rapport s'écrit en .pdf, .html ou .csv",
+            "extension « .{} » non reconnue : utilisez .pdf, .html, .htm ou .csv, ou aucune \
+             extension pour un PDF",
             &[&path.extension().unwrap_or_default().to_string_lossy()],
         )),
     }
@@ -1024,7 +1031,7 @@ mod tests {
                 .expect("rapport .txt refusé")
                 .to_string();
             assert!(error.contains("« .txt » non reconnue"), "{error}");
-            assert!(error.contains(".pdf, .html ou .csv"), "{error}");
+            assert!(error.contains(".pdf, .html, .htm ou .csv"), "{error}");
         }
         for file in ["r.HTML", "r.htm", "rapport"] {
             let args = Args::try_parse_from(["netscout-cli", "--report", file]).unwrap();

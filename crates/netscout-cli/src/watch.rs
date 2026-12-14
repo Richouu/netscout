@@ -40,8 +40,8 @@ pub struct WatchArgs {
     #[arg(long, value_parser = parse_duration, help = tr(
         "Absence avant de déclarer un appareil hors ligne, en secondes ou avec une unité, de \
          10 s à 24 h (10 par défaut), jamais moins de deux sondes de suivi. Un téléphone en \
-         veille peut se taire quelques minutes : un délai plus long (5m) ne garde que les vrais \
-         départs"
+         veille peut se taire quelques minutes : un délai plus long (5m) évite ces fausses \
+         déconnexions"
     ))]
     grace: Option<Duration>,
 
@@ -118,7 +118,7 @@ pub struct WatchArgs {
         value_parser = crate::report_file,
         conflicts_with_all = ["journal", "test_notification", "background"],
         help = tr(
-            "Écrit le rapport de réseau (.pdf, .html ou .csv) de la surveillance en cours ou de \
+            "Écrit le rapport de réseau (.pdf, .html, .htm ou .csv) de la surveillance en cours ou de \
              la dernière (son journal), avec un scan du réseau surveillé, puis quitte sans \
              surveiller"
         )
