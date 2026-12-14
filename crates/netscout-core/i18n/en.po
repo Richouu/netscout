@@ -1904,5 +1904,5 @@ msgstr "Wrong code from {1} ({0} attempts left)."
 msgid "Test de débit : {}"
 msgstr "Speed test: {}"
 
-msgid "l'option --lang est donnée plusieurs fois : indiquez une seule langue"
-msgstr "the --lang option is given more than once: choose a single language"
+msgid "l'option --lang ne peut être utilisée qu'une fois"
+msgstr "--lang can only be used once"

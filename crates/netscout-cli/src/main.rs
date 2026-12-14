@@ -219,7 +219,7 @@ fn main() -> ExitCode {
         Args::command()
             .error(
                 ErrorKind::ArgumentConflict,
-                tr("l'option --lang est donnée plusieurs fois : indiquez une seule langue"),
+                tr("l'option --lang ne peut être utilisée qu'une fois"),
             )
             .exit();
     }
