@@ -7,8 +7,9 @@ line per change. French version: CHANGELOG.fr.md.
 
 - NetScout is now available in English and French. The installer asks for the language, and Tools › Settings › Language switches between System language, Français and English right away. With "System language", NetScout uses French on a French system and English otherwise.
 - Command line: `netscout-cli` uses the same language as NetScout. `--lang en` or `--lang fr` chooses it for one command; `--help` is translated too. Watch modes can be written in English (`fast`, `normal`, `low-traffic`, `custom`) or in French as before, and `debit receive` and `debit send` work like `debit recevoir` and `debit envoyer`.
-- Text output and network reports follow the selected language. Dates in English show the month in letters, for example "14 Dec 2026 10:30". Device-list and diagnostics CSV headers remain unchanged, as do JSON keys and exit codes; the time column of the diagnostics CSV keeps its format.
+- Text output and network reports follow the selected language. Dates in English show the month in letters, for example "14 Dec 2026 10:30". Device-list and diagnostics CSV headers remain unchanged, as do JSON keys and exit codes; the time column of the diagnostics CSV keeps its format. Some device-list values are translated, such as the status ("Online" for "En ligne") and the detection ("ARP only" for "ARP seul"), and the network report CSV also has translated headers. For a stable device list in scripts, use `netscout-cli --json`. For a report CSV in a predictable language, set `--lang en` or `--lang fr` when generating it.
 - Monitoring: when another device takes over the IP address of a device that left, the follow-up probe now tells them apart by their MAC address. The old device is no longer kept online by the new one's replies, and no longer comes back when the new one returns.
+- Monitoring: with ARP scanning off (`--no-arp`, ARP turned off in the settings, or Linux without the ARP helper), NetScout no longer briefly marks a device offline when it takes over a recently vacated IP address, ignores ping, and the system can identify it by a different MAC address.
 
 ## 0.7.1 — December 13, 2026
 
