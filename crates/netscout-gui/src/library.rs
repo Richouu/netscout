@@ -471,9 +471,10 @@ fn show_network_line(window: &AppWindow, state: &UiState) {
     );
 }
 
-/// Rang du choix de langue dans Réglages ; la langue du système tant que rien n'est choisi.
+/// Rang du choix de langue dans Réglages ; sans choix, la langue de l'installation, sinon celle
+/// du système.
 pub fn language_index(settings: &Settings) -> i32 {
-    let choice = settings.language.unwrap_or(LanguageChoice::System);
+    let choice = settings.language_shown_with(netscout_core::i18n::installed());
     LanguageChoice::ALL
         .iter()
         .position(|candidate| *candidate == choice)

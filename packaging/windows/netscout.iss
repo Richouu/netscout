@@ -15,7 +15,7 @@ AppName=NetScout
 AppVersion={#AppVersion}
 AppVerName=NetScout {#AppVersion}
 AppPublisher=NetScout
-AppComments=Scanner réseau : trouve les appareils du réseau local
+AppComments={cm:AppComment}
 DefaultDirName={autopf}\NetScout
 DefaultGroupName=NetScout
 DisableProgramGroupPage=yes
@@ -37,12 +37,23 @@ CloseApplications=yes
 ; inscrit dans Windows, ni désinstallation, ni raccourci ; les données restent dans le dossier.
 Uninstallable=not IsPortable
 CreateUninstallRegKey=not IsPortable
+; Choix de la langue au début de l'installation, proposée d'après celle de Windows (le
+; français pour un Windows en français, sinon l'anglais, première langue de la liste). Le
+; choix est écrit dans language.txt, à côté du programme : NetScout le reprend tant que la
+; langue n'est pas choisie dans ses Réglages.
+ShowLanguageDialog=yes
 
 [Languages]
-Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 
 [CustomMessages]
+english.LanguageCode=en
+french.LanguageCode=fr
+english.AppComment=Network scanner: finds the devices on your local network
+french.AppComment=Scanner réseau : trouve les appareils du réseau local
+english.ShortcutComment=Network scanner
+french.ShortcutComment=Scanner réseau
 french.ModeTitle=Type d'installation
 french.ModeSubtitle=Comment voulez-vous utiliser NetScout ?
 french.ModeIntro=Choisissez le type d'installation, puis cliquez sur Suivant.
@@ -68,7 +79,7 @@ Source: "{#StageDir}\LICENSE.dependencies.txt"; DestDir: "{app}"; Flags: ignorev
 Source: "{#StageDir}\portable.txt"; DestDir: "{app}"; Flags: ignoreversion; Check: IsPortable
 
 [Icons]
-Name: "{autoprograms}\NetScout"; Filename: "{app}\netscout.exe"; Comment: "Scanner réseau"; Check: not IsPortable
+Name: "{autoprograms}\NetScout"; Filename: "{app}\netscout.exe"; Comment: "{cm:ShortcutComment}"; Check: not IsPortable
 Name: "{autodesktop}\NetScout"; Filename: "{app}\netscout.exe"; Tasks: desktopicon; Check: not IsPortable
 
 [Run]
@@ -79,6 +90,10 @@ Name: "{autodesktop}\NetScout"; Filename: "{app}\netscout.exe"; Tasks: desktopic
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetScout - test de debit"""; Flags: runhidden; Check: IsAdminInstallMode and not IsPortable
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NetScout - test de debit"" dir=in action=allow protocol=TCP localport=47123 profile=private program=""{app}\netscout.exe"""; Flags: runhidden; Check: IsAdminInstallMode and not IsPortable
 Filename: "{app}\netscout.exe"; Description: "{cm:LaunchProgram,NetScout}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; Écrit par [Code] (langue de l'installation), donc inconnu de la liste des fichiers installés.
+Type: files; Name: "{app}\language.txt"
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetScout - test de debit"""; Flags: runhidden; RunOnceId: "NetScoutFirewall"; Check: IsAdminInstallMode
@@ -147,4 +162,14 @@ begin
       WizardForm.DirEdit.Text := InstalledDir;
   end;
   Result := True;
+end;
+
+{ Langue choisie pour l'installation (« fr » ou « en »), notée à côté du programme : c'est la
+  langue de NetScout tant qu'aucune n'est choisie dans ses Réglages. Réécrite à chaque mise à
+  jour, elle ne remplace jamais un choix fait dans l'application. }
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\language.txt'), ExpandConstant('{cm:LanguageCode}'),
+      False);
 end;

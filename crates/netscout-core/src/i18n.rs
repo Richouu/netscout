@@ -138,6 +138,22 @@ pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Lang {
         .map_or(Lang::En, |value| Lang::from_locale(&value))
 }
 
+/// Fichier que l'installateur Windows écrit à côté du programme : la langue choisie pour
+/// l'installation (« fr » ou « en »).
+pub const INSTALLER_MARKER: &str = "language.txt";
+
+/// Langue choisie à l'installation, si l'installateur l'a notée à côté du programme.
+pub fn installed() -> Option<Lang> {
+    let exe = std::env::current_exe().ok()?;
+    installed_in(exe.parent()?)
+}
+
+/// Langue notée par l'installateur dans le dossier `dir`.
+pub fn installed_in(dir: &std::path::Path) -> Option<Lang> {
+    let text = std::fs::read_to_string(dir.join(INSTALLER_MARKER)).ok()?;
+    Lang::from_code(text.trim_start_matches('\u{feff}'))
+}
+
 /// Catalogue anglais des textes du cœur, de la fenêtre (hors fichiers .slint) et du CLI.
 pub const EN_PO: &str = include_str!("../i18n/en.po");
 
@@ -489,6 +505,21 @@ mod tests {
         assert_eq!(placeholders("{} et {}"), [0, 1]);
         assert_eq!(placeholders("{1} puis {0}"), [0, 1]);
         assert_eq!(placeholders("{{}} {nom}"), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn installer_marker_gives_the_installed_language() {
+        let dir = crate::store::testing::TempDir::new("langue-installee");
+        assert_eq!(installed_in(&dir.0), None);
+        for (text, lang) in [
+            ("en", Some(Lang::En)),
+            ("fr\r\n", Some(Lang::Fr)),
+            ("de", None),
+            ("", None),
+        ] {
+            std::fs::write(dir.0.join(INSTALLER_MARKER), text).unwrap();
+            assert_eq!(installed_in(&dir.0), lang, "{text:?}");
+        }
     }
 
     #[test]

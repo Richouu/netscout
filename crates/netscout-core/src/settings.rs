@@ -190,10 +190,27 @@ pub enum SettingsError {
 }
 
 impl Settings {
-    /// Langue de l'interface : celle choisie dans Réglages, sinon celle du système.
+    /// Langue de l'interface : celle choisie dans Réglages, sinon celle de l'installation,
+    /// sinon celle du système.
     pub fn ui_language(&self) -> Lang {
-        self.language
-            .map_or_else(i18n::system, LanguageChoice::lang)
+        self.ui_language_with(i18n::installed())
+    }
+
+    /// Comme [`Settings::ui_language`], avec la langue de l'installation `installed`.
+    pub fn ui_language_with(&self, installed: Option<Lang>) -> Lang {
+        match self.language {
+            Some(choice) => choice.lang(),
+            None => installed.unwrap_or_else(i18n::system),
+        }
+    }
+
+    /// Choix montré dans Réglages : celui de l'utilisateur, sinon la langue de l'installation.
+    pub fn language_shown_with(&self, installed: Option<Lang>) -> LanguageChoice {
+        self.language.unwrap_or(match installed {
+            Some(Lang::Fr) => LanguageChoice::Fr,
+            Some(Lang::En) => LanguageChoice::En,
+            None => LanguageChoice::System,
+        })
     }
 
     /// Réglages enregistrés ; les valeurs par défaut si le fichier n'existe pas.
@@ -412,6 +429,26 @@ mod tests {
             assert_eq!(settings.language, None, "{unknown}");
             assert_eq!(settings.zoom_percent, 125, "{unknown}");
         }
+    }
+
+    #[test]
+    fn a_choice_in_settings_beats_the_installer_language() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.ui_language_with(Some(Lang::En)), Lang::En);
+        assert_eq!(settings.ui_language_with(Some(Lang::Fr)), Lang::Fr);
+        assert_eq!(
+            settings.language_shown_with(Some(Lang::En)),
+            LanguageChoice::En
+        );
+        assert_eq!(settings.language_shown_with(None), LanguageChoice::System);
+        settings.language = Some(LanguageChoice::Fr);
+        assert_eq!(settings.ui_language_with(Some(Lang::En)), Lang::Fr);
+        settings.language = Some(LanguageChoice::System);
+        assert_eq!(
+            settings.language_shown_with(Some(Lang::En)),
+            LanguageChoice::System,
+            "« langue du système » choisie dans Réglages l'emporte aussi"
+        );
     }
 
     #[test]
