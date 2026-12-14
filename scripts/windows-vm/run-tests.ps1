@@ -59,7 +59,8 @@ Check 'netscout-cli --version' ($LASTEXITCODE -eq 0) "$version"
 
 # --- Diagnostic d'un appareil -------------------------------------------------------------
 $csv = "$Work\sondes.csv"
-$out = & $Cli monitor 127.0.0.1 --duration 5s --csv $csv 2>&1
+# Textes contrôlés en français, quelle que soit la langue de Windows.
+$out = & $Cli monitor 127.0.0.1 --duration 5s --csv $csv --lang fr 2>&1
 Check 'monitor : bilan' (($LASTEXITCODE -eq 0) -and (($out -join ' ') -match 'Bilan : \d+ sondes')) "$(($out | Select-Object -Last 3) -join ' / ')"
 $lines = @(Get-Content $csv -ErrorAction SilentlyContinue).Count
 Check 'monitor : CSV des sondes' ($lines -ge 5) "$lines lignes"
@@ -137,8 +138,9 @@ Check 'valeur Run écrite' ($value -eq ('"' + "$Work\bin\netscout.exe" + '" --wa
 Start-Sleep -Seconds 5
 $proc = Get-Process -Name netscout -ErrorAction SilentlyContinue
 Check 'netscout.exe tourne en tâche de fond' ($null -ne $proc) "$(@($proc).Count) processus"
-$out = & $Cli watch --background status 2>&1
-Check 'état de la tâche de fond' (($out -join ' ') -match 'activée') "$($out -join ' / ')"
+# Ligne entière : « désactivée » contient aussi « activée ».
+$out = & $Cli watch --background status --lang fr 2>&1
+Check 'état de la tâche de fond' (@($out | Where-Object { "$_" -ceq 'Tâche de fond : activée' }).Count -eq 1) "$($out -join ' / ')"
 $out = & $Cli watch --background off 2>&1
 Check 'tâche de fond désactivée' ($LASTEXITCODE -eq 0) "$out"
 $value = (Get-ItemProperty -Path $RunKey -Name 'NetScout surveillance' -ErrorAction SilentlyContinue).'NetScout surveillance'
