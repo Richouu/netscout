@@ -184,7 +184,9 @@ impl Tracker {
 
     /// Comme `see`, pour des relevés tirés en partie de la table des voisins : un appareil
     /// parti depuis moins de `NEIGHBOR_DOUBT` y est ignoré, sauf si son IP est dans
-    /// `confirmed` (réponse à une sonde).
+    /// `confirmed` (réponse à une sonde). À l'IP d'un tel départ, seul un relevé avec une autre
+    /// MAC connue compte : c'est un autre appareil. Sans MAC d'un côté ou de l'autre, on ne sait
+    /// pas qui répond.
     pub fn see_passive(
         &mut self,
         sightings: &[Sighting],
@@ -197,7 +199,9 @@ impl Tracker {
                 confirmed.contains(&sighting.ip)
                     || !self.departed.iter().any(|(key, (device, at))| {
                         now.saturating_duration_since(*at) < NEIGHBOR_DOUBT
-                            && (*key == sighting.key() || device.ip == sighting.ip)
+                            && (*key == sighting.key()
+                                || (device.ip == sighting.ip
+                                    && (device.mac.is_none() || sighting.mac.is_none())))
                     })
             })
             .cloned()
@@ -680,6 +684,33 @@ mod tests {
         assert_eq!(
             kinds(&tracker.see_passive(seen, &[], after_doubt)),
             [(ChangeKind::Arrived, phone.ip)]
+        );
+    }
+
+    /// Juste après le départ d'un appareil, la table des voisins montre à son IP un appareil à
+    /// une autre MAC : il arrive. Sans MAC, rien ne le distingue de l'appareil parti.
+    #[test]
+    fn another_mac_at_a_departed_ip_is_not_doubted() {
+        let start = Instant::now();
+        let mut tracker = Tracker::new(Duration::from_secs(10));
+        let phone = device(30, Some(0x30));
+        tracker.inventory(std::slice::from_ref(&phone), start);
+        let left = start + Duration::from_secs(10);
+        assert_eq!(tracker.expire(left).len(), 1);
+        let later = left + Duration::from_secs(5);
+        let unknown = device(30, None);
+        assert!(
+            tracker
+                .see_passive(std::slice::from_ref(&unknown), &[], later)
+                .is_empty()
+        );
+        let newcomer = device(30, Some(0x31));
+        let changes = tracker.see_passive(std::slice::from_ref(&newcomer), &[], later);
+        assert_eq!(kinds(&changes), [(ChangeKind::Arrived, newcomer.ip)]);
+        assert_eq!(tracker.present(), [&newcomer]);
+        assert_eq!(
+            tracker.recently_departed(later),
+            std::slice::from_ref(&phone)
         );
     }
 

@@ -209,10 +209,9 @@ where
                     .into_iter()
                     .filter(|device| !is_local_address(&setup.scan.interfaces, device.ip))
                     .collect();
-                let doubtful: HashSet<Ipv4Addr> = departed.iter().map(|device| device.ip).collect();
                 present.extend(departed.iter().cloned());
                 let (answers, rtts, load) =
-                    followup_round(&present, &doubtful, &setup.scan, &sources, &cancel).await;
+                    followup_round(&present, &departed, &setup.scan, &sources, &cancel).await;
                 instability.note_rtts(rtts);
                 let _ = updates.send(WatchUpdate::Followup(load)).await;
                 let now = Instant::now().into_std();
@@ -324,11 +323,12 @@ fn followup_targets(tracker: &Tracker, interfaces: &[NetInterface]) -> Vec<Sight
 /// mais répondent à l'ARP. Sans mode ARP (helper absent), la table des voisins est relue juste
 /// après le ping, qui a fait vérifier l'adresse MAC par le système. Renvoie les réponses, avec
 /// la MAC qui a répondu (réponse ARP, ou table des voisins après le ping), et les paquets émis.
-/// Les IP `doubtful` (départs récents) ne se fient pas à la table des voisins, qui peut encore
-/// les dire confirmées.
+/// Pour les départs récents (`doubtful`), la table des voisins, qui peut encore les dire
+/// confirmés, ne compte pas : ni pour leur MAC, ni à leur IP quand leur MAC est inconnue. Une
+/// autre MAC confirmée à la même IP reste une réponse, celle d'un autre appareil.
 async fn followup_round<P, I, N, A>(
     devices: &[Sighting],
-    doubtful: &HashSet<Ipv4Addr>,
+    doubtful: &[Sighting],
     config: &ScanConfig,
     sources: &Sources<P, I, N, A>,
     cancel: &CancellationToken,
@@ -407,7 +407,9 @@ where
             for n in neighbors {
                 if n.state == NeighborState::Reachable
                     && targets.contains(n.ip)
-                    && !doubtful.contains(&n.ip)
+                    && !doubtful.iter().any(|device| {
+                        device.ip == n.ip && device.mac.is_none_or(|mac| mac == n.mac)
+                    })
                 {
                     answers.insert(n.ip, Some(n.mac));
                 }
@@ -856,6 +858,11 @@ mod tests {
         /// Un autre appareil (`mac`) répond désormais à cette IP.
         fn give(&self, last: u8, mac: MacAddr) {
             self.0.lock().unwrap().insert(ip(last), (mac, true, true));
+        }
+
+        /// Un autre appareil (`mac`) prend cette IP, ignore les pings mais répond à l'ARP.
+        fn give_unpingable(&self, last: u8, mac: MacAddr) {
+            self.0.lock().unwrap().insert(ip(last), (mac, false, true));
         }
 
         fn set(&self, last: u8, ping: bool, arp: bool) {
@@ -1512,11 +1519,12 @@ mod tests {
     }
 
     /// Surveillance de .7, .9 et .20 réglée par défaut, avec la table des voisins réelle ou une
-    /// table qui ne confirme jamais. `script` agit sur le réseau ; renvoie les événements avec
-    /// leur instant depuis le début.
+    /// table qui ne confirme jamais, avec ou sans balayage ARP. `script` agit sur le réseau ;
+    /// renvoie les événements avec leur instant depuis le début.
     async fn watch_reassigned<F>(
         name: &str,
         confirming: bool,
+        sweeping: bool,
         script: impl FnOnce(Radio) -> F,
         duration: Duration,
     ) -> Vec<(Duration, Event)>
@@ -1545,7 +1553,7 @@ mod tests {
                 radio: radio.clone(),
                 confirming,
             }),
-            arp: Some(Arc::new(radio.clone())),
+            arp: sweeping.then(|| Arc::new(radio.clone())),
             oui: Arc::new(OuiDb::embedded()),
             notifier: Arc::new(Recorder::default()) as Arc<dyn Notifier>,
         };
@@ -1601,6 +1609,7 @@ mod tests {
         let events = watch_reassigned(
             "watch-taken",
             false,
+            true,
             |network| async move {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 network.give(9, NEWCOMER);
@@ -1628,6 +1637,7 @@ mod tests {
         let events = watch_reassigned(
             "watch-taken-twice",
             true,
+            true,
             |network| async move {
                 tokio::time::sleep(Duration::from_secs(2)).await;
                 network.give(9, NEWCOMER);
@@ -1652,5 +1662,34 @@ mod tests {
             "{events:?}"
         );
         assert!(moments(&events, mac(9), false).is_empty(), "{events:?}");
+    }
+
+    /// Sans balayage ARP : .9 se coupe à 2 s et un autre appareil prend aussitôt son IP. Le
+    /// nouveau ignore les pings, mais la table des voisins le confirme avec sa MAC. L'ancien
+    /// part une fois ; le nouveau arrive et reste. Le départ de l'ancien faisait écarter pendant
+    /// 60 s toute son IP, et donc les confirmations du nouveau : faux départ, puis faux retour.
+    #[tokio::test(start_paused = true)]
+    async fn the_departure_of_the_old_device_does_not_hide_the_new_one() {
+        let events = watch_reassigned(
+            "watch-taken-no-arp",
+            true,
+            false,
+            |network| async move {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                network.give_unpingable(9, NEWCOMER);
+            },
+            Duration::from_secs(2 * 60),
+        )
+        .await;
+        let old_gone = moments(&events, mac(9), true);
+        assert_eq!(old_gone.len(), 1, "{events:?}");
+        assert!(
+            old_gone[0] < Duration::from_secs(2 + 15),
+            "ancien .9 hors ligne après {:?}",
+            old_gone[0]
+        );
+        assert!(moments(&events, mac(9), false).is_empty(), "{events:?}");
+        assert_eq!(moments(&events, NEWCOMER, false).len(), 1, "{events:?}");
+        assert!(moments(&events, NEWCOMER, true).is_empty(), "{events:?}");
     }
 }
