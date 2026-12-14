@@ -241,7 +241,8 @@ pub fn format_clock(at_ms: u64) -> String {
 }
 
 /// Sondes en CSV : heure, horodatage, numéro, méthode, latence en millisecondes (vide si
-/// perdue), perdue (0 ou 1).
+/// perdue), perdue (0 ou 1). Fichier lu par des scripts : en-têtes et format de l'heure
+/// restent les mêmes dans les deux langues.
 pub fn samples_csv(samples: &[Sample]) -> Result<Vec<u8>, csv::Error> {
     let mut writer = csv::Writer::from_writer(Vec::new());
     writer.write_record([
@@ -254,7 +255,7 @@ pub fn samples_csv(samples: &[Sample]) -> Result<Vec<u8>, csv::Error> {
     ])?;
     for sample in samples {
         writer.write_record([
-            history::format_timestamp_seconds(sample.at_ms),
+            history::format_timestamp_seconds_in(i18n::Lang::Fr, sample.at_ms),
             sample.at_ms.to_string(),
             sample.sequence.to_string(),
             sample.method.to_string(),
@@ -581,6 +582,23 @@ mod tests {
             lines[1]
         );
         assert!(lines[2].ends_with(",1001000,1,TCP 443,,1"), "{}", lines[2]);
+    }
+
+    #[test]
+    fn csv_keeps_its_format_in_english() {
+        let french = {
+            let _french = i18n::scoped(i18n::Lang::Fr);
+            samples_csv(&[sample(0, Some(2))]).unwrap()
+        };
+        let _english = i18n::scoped(i18n::Lang::En);
+        let english = samples_csv(&[sample(0, Some(2))]).unwrap();
+        assert_eq!(english, french);
+        let csv = String::from_utf8(english).unwrap();
+        let hour = csv.lines().nth(1).unwrap().split(',').next().unwrap();
+        assert!(
+            hour.split(' ').next().unwrap().split('/').count() == 3,
+            "{hour}"
+        );
     }
 
     /// Appareil simulé : ignore le ping ou non, répond sur un port TCP, coupé à certaines

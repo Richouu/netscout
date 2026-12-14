@@ -50,7 +50,13 @@ pub fn format_timestamp(millis: u64) -> String {
 
 /// Date et heure à la seconde : « 05/11/2026 14:32:07 », « 5 Nov 2026 14:32:07 ».
 pub fn format_timestamp_seconds(millis: u64) -> String {
-    match i18n::current() {
+    format_timestamp_seconds_in(i18n::current(), millis)
+}
+
+/// Comme [`format_timestamp_seconds`], dans la langue `lang` : les fichiers lus par des
+/// scripts gardent le format français quelle que soit la langue de l'interface.
+pub fn format_timestamp_seconds_in(lang: Lang, millis: u64) -> String {
+    match lang {
         Lang::Fr => format_with(
             millis,
             format_description!("[day]/[month]/[year] [hour]:[minute]:[second]"),
