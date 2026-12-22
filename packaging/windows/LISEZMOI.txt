@@ -48,9 +48,9 @@ Langue et choisissez Langue du système, Français ou English.
 Nouvelles versions
 ------------------
 
-NetScout consulte GitHub une fois par jour au maximum pour signaler les
-nouvelles versions. Vous pouvez désactiver cette vérification dans Outils >
-Réglages > Nouvelles versions.
+NetScout consulte automatiquement GitHub, une fois par jour au maximum, pour
+signaler les nouvelles versions. Vous pouvez désactiver cette vérification dans
+Outils > Réglages > Nouvelles versions.
 
 
 En ligne de commande

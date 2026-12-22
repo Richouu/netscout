@@ -77,7 +77,7 @@ Téléchargez aussi `SHA256SUMS`, dans le même dossier que le paquet.
 
 **Langue** : `language` dans `settings.toml` (`"system"`, `"fr"` ou `"en"`), réglé par Outils › Réglages › Langue. Tant qu'il n'est pas réglé, NetScout prend la langue choisie dans l'installateur (`language.txt` à côté de `netscout.exe`), sinon celle du système. `netscout-cli` suit le même choix, et `--lang fr` ou `--lang en` le remplace pour une commande. Les en-têtes des CSV de la liste et du diagnostic restent les mêmes dans les deux langues, comme les clés JSON et les codes de sortie. Certaines valeurs de la liste sont traduites, comme le statut (« En ligne » ou « Online ») et la détection (« ARP seul » ou « ARP only »), et le CSV du rapport traduit aussi ses en-têtes. Pour lire la liste dans un script, utilisez `netscout-cli --json`. Pour un rapport CSV dans une langue prévisible, ajoutez `--lang fr` ou `--lang en` à la commande qui le génère.
 
-**Nouvelles versions** : NetScout consulte GitHub une fois par jour au maximum pour signaler les nouvelles versions. Vous pouvez désactiver cette vérification dans Outils › Réglages › Nouvelles versions.
+**Nouvelles versions** : NetScout consulte automatiquement GitHub, une fois par jour au maximum, pour signaler les nouvelles versions. Vous pouvez désactiver cette vérification dans Outils › Réglages › Nouvelles versions.
 
 **Mode ARP (Linux)** : le balayage ARP est plus fiable que le ping mais demande `CAP_NET_RAW`. Les paquets Arch et Fedora accordent la capacité eux-mêmes. Sur une compilation locale, lancer à la main :
 

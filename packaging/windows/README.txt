@@ -47,8 +47,8 @@ System language, Français, or English.
 New versions
 ------------
 
-NetScout checks GitHub at most once a day to tell you about new versions. You
-can turn this off in Tools > Settings > New versions.
+NetScout automatically checks GitHub at most once a day to tell you about new
+versions. You can turn this off in Tools > Settings > New versions.
 
 
 Command line
