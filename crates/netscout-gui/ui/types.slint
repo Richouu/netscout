@@ -74,6 +74,9 @@ export struct NameRow {
 
 export struct HostDetails {
     row: HostRow,
+    /// Actions de `row.offers`, réparties entre la fiche (trois au plus) et « Autres ».
+    quick: [ActionOffer],
+    others: [ActionOffer],
     /// Nom et note du favori.
     label: string,
     note: string,
@@ -262,6 +265,44 @@ export global Labels {
             return @tr("Redémarrer via SSH…");
         }
         return @tr("Éteindre via SSH…");
+    }
+
+    /// Libellé court d'une action mise en avant dans la fiche.
+    public pure function short-action(kind: ActionKind) -> string {
+        if kind == ActionKind.open-nas {
+            return @tr("Interface du NAS");
+        }
+        if kind == ActionKind.open-web {
+            return @tr("Site web");
+        }
+        if kind == ActionKind.open-files {
+            return @tr("Partages");
+        }
+        if kind == ActionKind.ssh {
+            return @tr("SSH");
+        }
+        if kind == ActionKind.rdp {
+            return @tr("RDP");
+        }
+        if kind == ActionKind.vnc {
+            return @tr("VNC");
+        }
+        if kind == ActionKind.ftp {
+            return @tr("FTP");
+        }
+        if kind == ActionKind.printer-supplies {
+            return @tr("Encre");
+        }
+        if kind == ActionKind.wake-on-lan {
+            return @tr("Réveiller");
+        }
+        if kind == ActionKind.ping {
+            return @tr("Ping");
+        }
+        if kind == ActionKind.diagnose {
+            return @tr("Diagnostic");
+        }
+        return Labels.action(kind);
     }
 
     public pure function detection(host: HostRow) -> string {

@@ -2,7 +2,7 @@ import { Button, LineEdit, ListView, Palette, ProgressIndicator } from "std-widg
 import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Icon, Icons, Labels, MonitorKind, NameRow, NameSourceKind, Phase, Question, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, Theme } from "types.slint";
 import { HostRowView, Layout, TableHeader } from "table.slint";
 import { DetailsPanel } from "details.slint";
-import { IconButton, MenuEntry, MenuSeparatorLine, SegmentedChoice } from "widgets.slint";
+import { ActionButton, IconButton, MenuEntry, MenuSeparatorLine, SegmentedChoice } from "widgets.slint";
 // Police embarquée : sous Windows, le rendu logiciel ne doit dépendre d'aucune police installée.
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
@@ -296,6 +296,8 @@ export component AppWindow inherits Window {
     /// Hôte du menu contextuel ouvert, et position du clic dans la fenêtre.
     property <HostRow> context-row;
     property <length> context-x;
+    /// Bas du bouton « Autres » de la fiche.
+    property <length> others-y;
     property <length> context-y;
     /// Colonnes affichées : celles des réglages, moins ce qui ne tient pas. Avec le panneau de
     /// détails ouvert, il montre déjà le reste ; fenêtre étroite : sans Détection ni Temps.
@@ -325,6 +327,17 @@ export component AppWindow inherits Window {
     /// Déplace la ligne choisie et la garde à l'écran, au-dessus de la barre de défilement.
     function move-row(delta: int) {
         reveal-row(root.move-current(delta), rows.visible-height - (rows.content-width > rows.visible-width ? 14px : 0px));
+    }
+
+    pure function offer-ready(offer: ActionOffer) -> bool {
+        return offer.missing == "" && !(offer.action == ActionKind.list-shares && root.shares-state == SharesState.loading);
+    }
+
+    function choose-other(offer: ActionOffer) {
+        if root.offer-ready(offer) {
+            others-popup.close();
+            root.details-action(offer.action);
+        }
     }
 
     function reveal-row(row: int, room: length) {
@@ -427,7 +440,7 @@ export component AppWindow inherits Window {
     in property <string> question-target;
     property <bool> save-question: root.question == Question.save-settings || root.question == Question.save-watch || root.question == Question.save-network;
     /// Un dialogue ou un menu est ouvert par-dessus la fenêtre : Échap ne ferme que lui.
-    property <bool> covered: root.question != Question.none || root.history-open || root.settings-open || root.watch-open || root.diagnose-open || root.changelog-open || root.ports-open || root.free-open || root.speed-open || root.network-open || root.net-shares-open || root.dhcp-open || root.about-open || context-popup.is-open || recent-popup.is-open || zoom-popup.is-open;
+    property <bool> covered: root.question != Question.none || root.history-open || root.settings-open || root.watch-open || root.diagnose-open || root.changelog-open || root.ports-open || root.free-open || root.speed-open || root.network-open || root.net-shares-open || root.dhcp-open || root.about-open || context-popup.is-open || others-popup.is-open || recent-popup.is-open || zoom-popup.is-open;
     in property <MonitorKind> monitor-kind: MonitorKind.none;
     in property <string> monitor-ip;
     in property <bool> monitor-running;
@@ -1162,6 +1175,10 @@ export component AppWindow inherits Window {
                 action(kind) => {
                     root.details-action(kind);
                 }
+                show-others(y) => {
+                    root.others-y = y - content.absolute-position.y;
+                    others-popup.show();
+                }
                 stop-monitor => {
                     root.stop-monitor();
                 }
@@ -1413,6 +1430,70 @@ export component AppWindow inherits Window {
                     text: @tr("Copier toutes les informations");
                     activated => {
                         root.copy-host-info(root.context-row.ip);
+                    }
+                }
+            }
+        }
+    }
+
+    // « Autres » : les actions de la fiche qui n'y ont pas de bouton. Flèches, Entrée et Échap.
+    others-popup := PopupWindow {
+        x: root.width - self.width - 16px;
+        y: max(8px, min(root.others-y + 6px, root.height - self.height - 8px));
+        width: 300px;
+        height: others-box.preferred-height;
+
+        others-box := Rectangle {
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.border;
+            border-radius: Theme.radius;
+            drop-shadow-blur: 12px;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: #00000040;
+
+            others-keys := FocusScope {
+                property <int> current: -1;
+
+                width: 0;
+                height: 0;
+                init => {
+                    self.focus();
+                }
+                key-pressed(event) => {
+                    if event.text == Key.DownArrow {
+                        self.current = min(root.details.others.length - 1, self.current + 1);
+                        return accept;
+                    }
+                    if event.text == Key.UpArrow {
+                        self.current = max(0, self.current - 1);
+                        return accept;
+                    }
+                    if event.text == Key.Escape {
+                        others-popup.close();
+                        return accept;
+                    }
+                    if (event.text == Key.Return || event.text == Key.Space) && self.current >= 0 {
+                        root.choose-other(root.details.others[self.current]);
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+
+                for offer[index] in root.details.others: ActionButton {
+                    icon: Icons.action(offer.action);
+                    text: Labels.action(offer.action);
+                    danger: offer.action == ActionKind.reboot || offer.action == ActionKind.shutdown;
+                    enabled: root.offer-ready(offer);
+                    current: index == others-keys.current;
+                    hint: offer.missing != "" ? @tr("Installez {0}", offer.missing) : "";
+                    clicked => {
+                        root.choose-other(offer);
                     }
                 }
             }

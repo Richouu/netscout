@@ -635,6 +635,60 @@ fn each_empty_table_says_why() {
     );
 }
 
+/// Aucune action ne se perd : trois boutons au plus, le reste sous « Autres », aussi au clavier.
+#[test]
+fn the_other_actions_open_under_the_buttons() {
+    play(
+        "the_other_actions_open_under_the_buttons",
+        |paths| save_scan(paths, SCAN, vec![host(5)]),
+        |ui, _| {
+            open_scan(&ui);
+            ui.run(|window| window.invoke_select_host("192.0.2.5".into()));
+            ui.settle();
+            let (quick, others, all) = ui.run(|window| {
+                let details = window.get_details();
+                let kinds = |model: slint::ModelRc<netscout_gui::ui::ActionOffer>| {
+                    model.iter().map(|offer| offer.action).collect::<Vec<_>>()
+                };
+                (
+                    kinds(details.quick),
+                    kinds(details.others),
+                    kinds(details.row.offers),
+                )
+            });
+            assert!((1..=3).contains(&quick.len()), "{quick:?}");
+            assert_eq!(quick.len() + others.len(), all.len());
+            assert!(
+                all.iter()
+                    .all(|kind| quick.contains(kind) || others.contains(kind))
+            );
+
+            assert!(!ui.shown("Scanner les ports…"));
+            let (corner, size) = ui.place("Autres actions").unwrap();
+            assert!(
+                corner.x + size.width <= 1024.0 - 16.0,
+                "{corner:?} {size:?}"
+            );
+            ui.click("Autres actions");
+            assert!(ui.shown("Scanner les ports…"));
+            ui.key(Key::Escape);
+            assert!(!ui.shown("Scanner les ports…"));
+            assert!(ui.run(|window| window.get_details_open()));
+
+            ui.click("Autres actions");
+            let rank = others
+                .iter()
+                .position(|kind| *kind == ActionKind::PortScan)
+                .unwrap();
+            for _ in 0..=rank {
+                ui.key(Key::DownArrow);
+            }
+            ui.key(Key::Return);
+            ui.wait("scan de ports ouvert", |window| window.get_ports_open());
+        },
+    );
+}
+
 #[test]
 fn the_watch_button_opens_from_the_keyboard() {
     play(

@@ -6,8 +6,8 @@
 use std::net::{Ipv4Addr, SocketAddrV4};
 use std::rc::Rc;
 
-use netscout_core::actions::{self, Action, Missing};
-use netscout_core::host::HostRecord;
+use netscout_core::actions::{self, Action, Missing, Offer};
+use netscout_core::host::{HostRecord, HostStatus};
 use netscout_core::i18n::{tr, trf};
 use netscout_core::iface::NetInterface;
 use netscout_core::monitor::MonitorLine;
@@ -378,8 +378,14 @@ pub fn host_details(record: &HostRecord, state: &UiState) -> HostDetails {
             },
         })
         .collect();
+    let (quick, others) = split_offers(
+        actions::offers(record, &state.details.tools),
+        record.status == HostStatus::Online,
+    );
     HostDetails {
         row: host_row(record, &state.row_context()),
+        quick: offer_model(quick),
+        others: offer_model(others),
         label: annotation.label.into(),
         note: annotation.note.into(),
         workgroup: record.workgroup.clone().unwrap_or_default().into(),
@@ -397,7 +403,56 @@ pub fn host_details(record: &HostRecord, state: &UiState) -> HostDetails {
 }
 
 pub fn offers(record: &HostRecord, tools: &Toolbox) -> ModelRc<ActionOffer> {
-    let offers: Vec<ActionOffer> = actions::offers(record, tools)
+    offer_model(actions::offers(record, tools))
+}
+
+/// Actions mises en avant dans la fiche, les plus utiles d'abord ; l'accès web d'un NAS reste
+/// sous « Autres », à côté de son interface. Un appareil éteint se réveille d'abord.
+const QUICK: [Action; 10] = [
+    Action::OpenNas,
+    Action::OpenWeb,
+    Action::OpenFiles,
+    Action::Rdp,
+    Action::Ssh,
+    Action::Vnc,
+    Action::PrinterSupplies,
+    Action::Ftp,
+    Action::Ping,
+    Action::Diagnose,
+];
+const MAX_QUICK: usize = 3;
+
+/// Sépare les actions possibles à montrer dans la fiche de toutes les autres.
+fn split_offers(offers: Vec<Offer>, online: bool) -> (Vec<Offer>, Vec<Offer>) {
+    let nas = offers.iter().any(|offer| offer.action == Action::OpenNas);
+    let rank = |action: Action| match action {
+        Action::WakeOnLan if !online => Some(0),
+        Action::OpenWeb if nas => None,
+        _ => QUICK
+            .iter()
+            .position(|quick| *quick == action)
+            .map(|place| place + 1),
+    };
+    let mut ranked: Vec<(usize, Offer)> = offers
+        .iter()
+        .filter(|offer| offer.missing.is_none())
+        .filter_map(|offer| Some((rank(offer.action)?, *offer)))
+        .collect();
+    ranked.sort_by_key(|(place, _)| *place);
+    let quick: Vec<Offer> = ranked
+        .into_iter()
+        .take(MAX_QUICK)
+        .map(|(_, offer)| offer)
+        .collect();
+    let others = offers
+        .into_iter()
+        .filter(|offer| !quick.contains(offer))
+        .collect();
+    (quick, others)
+}
+
+fn offer_model(offers: Vec<Offer>) -> ModelRc<ActionOffer> {
+    let offers: Vec<ActionOffer> = offers
         .into_iter()
         .map(|offer| ActionOffer {
             action: action_kind(offer.action),
@@ -569,6 +624,47 @@ mod tests {
             rtt: None,
         };
         assert_eq!(monitor_text(ip, &lost), "Pas de réponse (séq. 4)");
+    }
+
+    #[test]
+    fn the_sheet_shows_three_actions_and_keeps_the_others() {
+        let offer = |action, missing| Offer { action, missing };
+        let nas = vec![
+            offer(Action::OpenNas, None),
+            offer(Action::OpenWeb, None),
+            offer(Action::OpenFiles, None),
+            offer(Action::ListShares, None),
+            offer(Action::Ssh, None),
+            offer(Action::WakeOnLan, None),
+            offer(Action::Ping, None),
+            offer(Action::Shutdown, None),
+        ];
+        let actions =
+            |offers: &[Offer]| -> Vec<Action> { offers.iter().map(|offer| offer.action).collect() };
+        let (quick, others) = split_offers(nas.clone(), true);
+        assert_eq!(
+            actions(&quick),
+            [Action::OpenNas, Action::OpenFiles, Action::Ssh]
+        );
+        assert_eq!(quick.len() + others.len(), nas.len());
+        assert!(others.iter().all(|offer| !quick.contains(offer)));
+
+        let (quick, _) = split_offers(nas, false);
+        assert_eq!(quick[0].action, Action::WakeOnLan);
+
+        let (quick, others) = split_offers(
+            vec![
+                offer(Action::Rdp, Some(Missing::RdpClient)),
+                offer(Action::Ping, None),
+            ],
+            true,
+        );
+        assert_eq!(actions(&quick), [Action::Ping]);
+        assert_eq!(
+            others[0].missing,
+            Some(Missing::RdpClient),
+            "dit quoi installer"
+        );
     }
 
     #[test]

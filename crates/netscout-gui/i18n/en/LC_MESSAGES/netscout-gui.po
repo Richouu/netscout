@@ -324,8 +324,41 @@ msgstr "INK AND PAGE COUNT"
 msgid "Lecture SNMP…"
 msgstr "Reading printer data via SNMP…"
 
-msgid "ACTIONS"
-msgstr "ACTIONS"
+msgid "Autres"
+msgstr "More"
+
+msgid "Autres actions"
+msgstr "More actions"
+
+msgid "Interface du NAS"
+msgstr "NAS interface"
+
+msgid "Site web"
+msgstr "Website"
+
+msgid "Partages"
+msgstr "Shares"
+
+msgid "SSH"
+msgstr "SSH"
+
+msgid "RDP"
+msgstr "RDP"
+
+msgid "VNC"
+msgstr "VNC"
+
+msgid "FTP"
+msgstr "FTP"
+
+msgid "Encre"
+msgstr "Ink"
+
+msgid "Réveiller"
+msgstr "Wake"
+
+msgid "Diagnostic"
+msgstr "Diagnostics"
 
 msgid "Installez {0}"
 msgstr "Install {0}"

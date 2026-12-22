@@ -2,7 +2,7 @@
 
 import { Button, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
 import { ActionKind, HostDetails, Icon, Icons, Labels, MonitorKind, ShareRow, SharesState, Theme } from "types.slint";
-import { ActionButton, Card, IconButton, LinkText } from "widgets.slint";
+import { Card, CompactButton, IconButton, LinkText } from "widgets.slint";
 
 component Secondary inherits Text {
     color: Theme.muted;
@@ -54,6 +54,8 @@ export component DetailsPanel inherits Rectangle {
 
     callback close();
     callback action(ActionKind);
+    /// Ouvre le menu « Autres », sous cette hauteur dans la fenêtre.
+    callback show-others(length);
     callback stop-monitor();
     callback open-share(string);
     callback analyse-share(string);
@@ -112,12 +114,14 @@ export component DetailsPanel inherits Rectangle {
                     spacing: 0px;
 
                     Text {
+                        horizontal-stretch: 0;
                         color: root.details.row.online ? Theme.muted : root.details.row.known ? Theme.danger : Theme.muted;
                         font-weight: !root.details.row.online && root.details.row.known ? 600 : 400;
                         text: root.details.row.online ? @tr("En ligne") : root.details.row.known ? @tr("Hors-ligne") : @tr("Libre");
                     }
 
                     Text {
+                        horizontal-stretch: 1;
                         color: Theme.muted;
                         overflow: elide;
                         text: root.details.row.name != "" ? " · " + root.details.row.ip : "";
@@ -132,6 +136,44 @@ export component DetailsPanel inherits Rectangle {
                 clicked => {
                     root.close();
                 }
+            }
+        }
+
+        // Trois actions au plus, selon les services trouvés ; toutes les autres sous « Autres ».
+        HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 12px;
+            spacing: 6px;
+
+            for offer[index] in root.details.quick: CompactButton {
+                horizontal-stretch: index == 0 ? 1 : 0;
+                primary: index == 0;
+                text: Labels.short-action(offer.action);
+                name: Labels.action(offer.action);
+                clicked => {
+                    root.action(offer.action);
+                }
+            }
+
+            others := CompactButton {
+                horizontal-stretch: 0;
+                menu: true;
+                text: @tr("Autres");
+                name: @tr("Autres actions");
+                clicked => {
+                    root.show-others(others.absolute-position.y + others.height);
+                }
+            }
+        }
+
+        if root.status != "": HorizontalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-bottom: 12px;
+
+            Secondary {
+                text: root.status;
             }
         }
 
@@ -189,123 +231,6 @@ export component DetailsPanel inherits Rectangle {
                             wrap: word-wrap;
                             text: root.details.conflict;
                         }
-                    }
-                }
-
-                Card {
-                    title: @tr("INFORMATIONS");
-
-                    InfoLine {
-                        label: @tr("Adresse IP");
-                        value: root.details.row.ip;
-                        mono: true;
-                    }
-
-                    if root.details.row.mac != "": InfoLine {
-                        label: @tr("Adresse MAC");
-                        value: root.details.row.mac;
-                        mono: true;
-                    }
-
-                    if Labels.vendor-detail(root.details.row) != "": InfoLine {
-                        label: @tr("Fabricant");
-                        value: Labels.vendor-detail(root.details.row);
-                    }
-
-                    if root.details.workgroup != "": InfoLine {
-                        label: @tr("Groupe");
-                        value: root.details.workgroup;
-                    }
-
-                    if root.details.web-title != "": InfoLine {
-                        label: @tr("Page web");
-                        value: root.details.web-title;
-                    }
-
-                    if root.details.row.rtt != "": InfoLine {
-                        label: @tr("Temps");
-                        value: root.details.row.rtt;
-                    }
-
-                    if Labels.detection(root.details.row) != "": InfoLine {
-                        label: @tr("Détection");
-                        value: Labels.detection(root.details.row);
-                    }
-
-                    if root.details.row.os != "": InfoLine {
-                        label: @tr("Système");
-                        value: root.details.row.os;
-                    }
-
-                    if root.details.os-evidence != "": InfoLine {
-                        label: @tr("Révélé par");
-                        value: root.details.os-evidence;
-                    }
-
-                    for entry in root.details.names: InfoLine {
-                        label: @tr("Nom {0}", Labels.source(entry.source));
-                        value: entry.name;
-                    }
-
-                    if root.details.services != "": InfoLine {
-                        label: @tr("Services");
-                        value: root.details.services;
-                    }
-
-                    HorizontalLayout {
-                        spacing: 6px;
-                        alignment: start;
-
-                        Button {
-                            text: @tr("Copier l'IP");
-                            icon: Icons.copy;
-                            colorize-icon: true;
-                            clicked => {
-                                root.copy(root.details.row.ip);
-                            }
-                        }
-
-                        Button {
-                            text: @tr("Tout copier");
-                            icon: Icons.copy;
-                            colorize-icon: true;
-                            clicked => {
-                                root.copy-all();
-                            }
-                        }
-                    }
-                }
-
-                if root.printer-loading || root.printer-lines != "": Card {
-                    title: @tr("ENCRE ET COMPTEUR");
-
-                    Text {
-                        color: root.printer-loading ? Theme.muted : Palette.foreground;
-                        wrap: word-wrap;
-                        text: root.printer-loading ? @tr("Lecture SNMP…") : root.printer-lines;
-                    }
-                }
-
-                Card {
-                    title: @tr("ACTIONS");
-
-                    VerticalLayout {
-                        spacing: 2px;
-
-                        for offer in root.details.row.offers: ActionButton {
-                            icon: Icons.action(offer.action);
-                            text: Labels.action(offer.action);
-                            danger: offer.action == ActionKind.reboot || offer.action == ActionKind.shutdown;
-                            enabled: offer.missing == "" && !(offer.action == ActionKind.list-shares && root.shares-state == SharesState.loading);
-                            hint: offer.missing != "" ? @tr("Installez {0}", offer.missing) : "";
-                            clicked => {
-                                root.action(offer.action);
-                            }
-                        }
-                    }
-
-                    if root.status != "": Secondary {
-                        text: root.status;
                     }
                 }
 
@@ -388,6 +313,100 @@ export component DetailsPanel inherits Rectangle {
                             clicked => {
                                 root.smb-login(user-input.text, password-input.text);
                                 password-input.text = "";
+                            }
+                        }
+                    }
+                }
+
+                if root.printer-loading || root.printer-lines != "": Card {
+                    title: @tr("ENCRE ET COMPTEUR");
+
+                    Text {
+                        color: root.printer-loading ? Theme.muted : Palette.foreground;
+                        wrap: word-wrap;
+                        text: root.printer-loading ? @tr("Lecture SNMP…") : root.printer-lines;
+                    }
+                }
+
+                Card {
+                    title: @tr("INFORMATIONS");
+
+                    InfoLine {
+                        label: @tr("Adresse IP");
+                        value: root.details.row.ip;
+                        mono: true;
+                    }
+
+                    if root.details.row.mac != "": InfoLine {
+                        label: @tr("Adresse MAC");
+                        value: root.details.row.mac;
+                        mono: true;
+                    }
+
+                    if Labels.vendor-detail(root.details.row) != "": InfoLine {
+                        label: @tr("Fabricant");
+                        value: Labels.vendor-detail(root.details.row);
+                    }
+
+                    if root.details.workgroup != "": InfoLine {
+                        label: @tr("Groupe");
+                        value: root.details.workgroup;
+                    }
+
+                    if root.details.web-title != "": InfoLine {
+                        label: @tr("Page web");
+                        value: root.details.web-title;
+                    }
+
+                    if root.details.row.rtt != "": InfoLine {
+                        label: @tr("Temps");
+                        value: root.details.row.rtt;
+                    }
+
+                    if Labels.detection(root.details.row) != "": InfoLine {
+                        label: @tr("Détection");
+                        value: Labels.detection(root.details.row);
+                    }
+
+                    if root.details.row.os != "": InfoLine {
+                        label: @tr("Système");
+                        value: root.details.row.os;
+                    }
+
+                    if root.details.os-evidence != "": InfoLine {
+                        label: @tr("Révélé par");
+                        value: root.details.os-evidence;
+                    }
+
+                    for entry in root.details.names: InfoLine {
+                        label: @tr("Nom {0}", Labels.source(entry.source));
+                        value: entry.name;
+                    }
+
+                    if root.details.services != "": InfoLine {
+                        label: @tr("Services");
+                        value: root.details.services;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+
+                        Button {
+                            text: @tr("Copier l'IP");
+                            icon: Icons.copy;
+                            colorize-icon: true;
+                            clicked => {
+                                root.copy(root.details.row.ip);
+                            }
+                        }
+
+                        Button {
+                            text: @tr("Tout copier");
+                            icon: Icons.copy;
+                            colorize-icon: true;
+                            clicked => {
+                                root.copy-all();
                             }
                         }
                     }
