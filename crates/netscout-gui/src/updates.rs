@@ -1,7 +1,7 @@
 //! Annonce d'une version plus récente : bandeau, réglage et explication du premier lancement.
 //!
 //! La lecture, les contrôles et la mémoire sont dans la crate `update-notice`. Sans vraie clé
-//! publique dans `packaging/update-key.pub`, rien n'est affiché et aucune requête ne part.
+//! publique dans `packaging/update-notice.conf`, rien n'est affiché et aucune requête ne part.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -12,7 +12,7 @@ use netscout_core::actions;
 use netscout_core::history;
 use netscout_core::i18n::{tr, trf};
 use netscout_core::store::Paths;
-use slint::{ComponentHandle, SharedString, Timer, TimerMode};
+use slint::{ComponentHandle, Timer, TimerMode};
 use update_notice::{Checker, Date, Error, Program, Status, Trigger, Version};
 
 use crate::app::{UiState, append_notice};
@@ -21,16 +21,13 @@ use crate::help::VERSION;
 use crate::library;
 use crate::ui::AppWindow;
 
-const PUBLIC_KEY: &str = include_str!("../../../packaging/update-key.pub");
+const CONFIG: &str = include_str!("../../../packaging/update-notice.conf");
 /// Rythme auquel une fenêtre restée ouverte regarde si la vérification du jour est à faire.
 const TICK: Duration = Duration::from_secs(15 * 60);
 
 const PROGRAM: Program = Program {
-    product: "netscout",
-    channel: "stable",
-    repository: "Raphael/netscout",
+    config: CONFIG,
     installed: VERSION,
-    public_key: PUBLIC_KEY,
 };
 
 #[derive(Default)]
@@ -180,10 +177,8 @@ pub(crate) fn ignore(window: &AppWindow, state: &mut UiState) {
     let (Some(checker), Some(version)) = (&state.updates.checker, state.updates.announced) else {
         return;
     };
-    if checker.ignore(version).is_err() {
+    if !checker.ignore(version).is_ok_and(|status| status.saved) {
         append_notice(window, tr("Choix non enregistré."));
-        window.set_update_banner(SharedString::new());
-        return;
     }
     refresh(window, state);
 }
@@ -239,16 +234,15 @@ fn status_text(status: &Status) -> String {
             &[&notice.version, &long_date(notice.date)],
         ),
     };
-    match status.checked_at {
-        None => latest,
-        Some(at) => {
-            let at = history::format_timestamp(at.saturating_mul(1000));
-            format!(
-                "{latest}\n{}",
-                trf("Dernière vérification réussie : {}.", &[&at])
-            )
+    let mut lines = vec![latest];
+    if let Some(at) = status.checked_at {
+        let at = history::format_timestamp(at.saturating_mul(1000));
+        lines.push(trf("Dernière vérification réussie : {}.", &[&at]));
+        if !status.saved {
+            lines.push(tr("Ce résultat n'a pas pu être enregistré.").to_owned());
         }
     }
+    lines.join("\n")
 }
 
 fn failure_text(error: &Error) -> &'static str {
@@ -315,17 +309,19 @@ mod tests {
             announced: None,
             latest: None,
             checked_at: None,
+            saved: true,
         };
         assert_eq!(status_text(&status), "Aucune annonce reçue pour l'instant.");
         assert!(!status_text(&status).contains("à jour"));
     }
 
-    /// Le fichier de clé ne contient que sa ligne d'attente, ou une clé que le module accepte :
+    /// La ligne intégrée n'a pas de clé, ou en a une que le module accepte :
     /// une clé abîmée ou la clé d'essai laisserait la fonction inactive sans le dire.
     #[test]
     fn the_embedded_key_is_absent_or_usable() {
         let dir = std::env::temp_dir().join("netscout-cle");
         let active = Checker::new(PROGRAM, dir.join("avis.json")).is_some();
-        assert_eq!(active, PUBLIC_KEY.trim_end().lines().count() > 1);
+        assert!(CONFIG.contains("\nupdate-notice product=netscout channel=stable "));
+        assert_eq!(active, !CONFIG.trim_end().ends_with("key="));
     }
 }

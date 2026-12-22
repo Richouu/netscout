@@ -4,11 +4,12 @@
 
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
+use std::sync::mpsc;
 use std::time::Instant;
 
 use windows_sys::Win32::Foundation::GetLastError;
 use windows_sys::Win32::Networking::WinHttp::{
-    ERROR_WINHTTP_CANNOT_CONNECT, ERROR_WINHTTP_NAME_NOT_RESOLVED,
+    ERROR_WINHTTP_CANNOT_CONNECT, ERROR_WINHTTP_HEADER_NOT_FOUND, ERROR_WINHTTP_NAME_NOT_RESOLVED,
     WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_DISABLE_AUTHENTICATION, WINHTTP_DISABLE_COOKIES,
     WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_DISABLE_FEATURE,
     WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
@@ -17,7 +18,7 @@ use windows_sys::Win32::Networking::WinHttp::{
     WinHttpSetTimeouts,
 };
 
-use super::{Answer, CONNECT_TIMEOUT, TOTAL_TIMEOUT, Target, too_large};
+use super::{Answer, CONNECT_TIMEOUT, Target, long_redirect, remaining, too_large};
 use crate::Error;
 
 /// Adresse de redirection la plus longue acceptée, en caractères.
@@ -62,11 +63,27 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
-pub(super) fn get(target: &Target, agent: &str, limit: usize) -> Result<Answer, Error> {
-    let started = Instant::now();
+/// Dans un thread à part : les délais de WinHTTP valent par étape et ne bornent pas l'ensemble.
+/// Passé l'échéance, la requête est abandonnée et le thread finit seul.
+pub(super) fn get(
+    target: &Target,
+    agent: &str,
+    limit: usize,
+    deadline: Instant,
+) -> Result<Answer, Error> {
+    let (sender, receiver) = mpsc::channel();
+    let (target, agent) = (target.clone(), agent.to_owned());
+    std::thread::spawn(move || {
+        let _ = sender.send(request(&target, &agent, limit, deadline));
+    });
+    receiver
+        .recv_timeout(remaining(deadline)?)
+        .map_err(|_| Error::Fetch("délai dépassé".to_owned()))?
+}
+
+fn request(target: &Target, agent: &str, limit: usize, deadline: Instant) -> Result<Answer, Error> {
     let (agent, host) = (wide(agent), wide(&target.host));
     let (verb, path) = (wide("GET"), wide(&target.path));
-    let step = i32::try_from(CONNECT_TIMEOUT.as_millis()).unwrap_or(i32::MAX);
     // SAFETY : chaque chaîne est terminée par zéro et vit jusqu'à la fin de la fonction ; les
     // poignées sont vérifiées par Handle, et fermées dans l'ordre inverse de leur ouverture.
     let session = Handle::new(unsafe {
@@ -78,8 +95,8 @@ pub(super) fn get(target: &Target, agent: &str, limit: usize) -> Result<Answer, 
             0,
         )
     })?;
-    // SAFETY : session ouverte ci-dessus.
-    done(unsafe { WinHttpSetTimeouts(session.0, step, step, step, step) })?;
+    // Nom, connexion, envoi et réponse : quatre attentes qui tiennent ensemble dans l'échéance.
+    set_timeouts(&session, deadline, 4)?;
     // SAFETY : session ouverte, nom d'hôte terminé par zéro.
     let connection =
         Handle::new(unsafe { WinHttpConnect(session.0, host.as_ptr(), target.port, 0) })?;
@@ -119,9 +136,7 @@ pub(super) fn get(target: &Target, agent: &str, limit: usize) -> Result<Answer, 
     let mut body = Vec::new();
     let mut chunk = [0_u8; 1024];
     loop {
-        if started.elapsed() > TOTAL_TIMEOUT {
-            return Err(Error::Fetch("délai dépassé".to_owned()));
-        }
+        set_timeouts(&request, deadline, 1)?;
         let mut read = 0_u32;
         // SAFETY : le tampon et sa taille vont ensemble ; read reçoit le nombre d'octets écrits.
         done(unsafe {
@@ -142,9 +157,18 @@ pub(super) fn get(target: &Target, agent: &str, limit: usize) -> Result<Answer, 
     }
     Ok(Answer {
         status: status(&request)?,
-        location: location(&request),
+        location: location(&request)?,
         body,
     })
+}
+
+/// Partage le temps restant entre `steps` attentes ; une erreur s'il est écoulé.
+fn set_timeouts(handle: &Handle, deadline: Instant, steps: u32) -> Result<(), Error> {
+    let step = CONNECT_TIMEOUT.min(remaining(deadline)? / steps);
+    // Zéro voudrait dire sans limite.
+    let step = i32::try_from(step.as_millis()).unwrap_or(i32::MAX).max(1);
+    // SAFETY : poignée de session ou de requête ouverte, durées en millisecondes.
+    done(unsafe { WinHttpSetTimeouts(handle.0, step, step, step, step) })
 }
 
 fn status(request: &Handle) -> Result<u16, Error> {
@@ -164,8 +188,8 @@ fn status(request: &Handle) -> Result<u16, Error> {
     u16::try_from(status).map_err(|_| Error::Fetch("code HTTP invalide".to_owned()))
 }
 
-/// En-tête `Location` ; `None` s'il est absent ou trop long.
-fn location(request: &Handle) -> Option<String> {
+/// En-tête `Location` ; `None` s'il est absent.
+fn location(request: &Handle) -> Result<Option<String>, Error> {
     let mut buffer = vec![0_u16; MAX_LOCATION];
     let mut size = (buffer.len() * size_of::<u16>()) as u32;
     // SAFETY : le tampon et sa taille en octets vont ensemble ; size reçoit la taille écrite.
@@ -179,6 +203,15 @@ fn location(request: &Handle) -> Option<String> {
             null_mut(),
         )
     };
-    let text = buffer.get(..size as usize / size_of::<u16>())?;
-    (found != 0).then(|| String::from_utf16_lossy(text))
+    if found == 0 {
+        // SAFETY : lit le code d'erreur du thread, sans argument.
+        return match unsafe { GetLastError() } {
+            ERROR_WINHTTP_HEADER_NOT_FOUND => Ok(None),
+            _ => Err(long_redirect()),
+        };
+    }
+    let text = buffer
+        .get(..size as usize / size_of::<u16>())
+        .unwrap_or_default();
+    Ok(Some(String::from_utf16_lossy(text)))
 }

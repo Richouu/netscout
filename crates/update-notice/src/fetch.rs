@@ -8,12 +8,11 @@ mod system;
 #[path = "fetch/winhttp.rs"]
 mod system;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::Error;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-const TOTAL_TIMEOUT: Duration = Duration::from_secs(20);
 /// GitHub en fait deux : vers la version exacte, puis vers le serveur de fichiers.
 const MAX_REDIRECTS: usize = 4;
 
@@ -21,7 +20,7 @@ const MAX_REDIRECTS: usize = 4;
 #[derive(Debug)]
 pub(crate) struct Policy {
     pub(crate) secure: bool,
-    pub(crate) port: u16,
+    pub(crate) ports: &'static [u16],
     pub(crate) host: fn(&str) -> bool,
 }
 
@@ -29,14 +28,14 @@ impl Policy {
     pub(crate) fn github() -> Self {
         Self {
             secure: true,
-            port: 443,
+            ports: &[443],
             host: |host| host == "github.com" || host.ends_with(".githubusercontent.com"),
         }
     }
 }
 
 /// Adresse contrôlée, prête pour la requête.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Target {
     url: String,
     secure: bool,
@@ -61,13 +60,42 @@ impl Target {
         let plain = host
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-'));
-        (plain && port == policy.port && (policy.host)(host)).then(|| Self {
+        (plain && policy.ports.contains(&port) && (policy.host)(host)).then(|| Self {
             url: url.to_owned(),
             secure: policy.secure,
             host: host.to_owned(),
             port,
             path: path.to_owned(),
         })
+    }
+}
+
+/// Une vérification entière : son échéance, et si un serveur a répondu.
+#[derive(Debug)]
+pub(crate) struct Session {
+    deadline: Instant,
+    pub(crate) contacted: bool,
+}
+
+impl Session {
+    pub(crate) fn new(limit: Duration) -> Self {
+        Self {
+            deadline: Instant::now() + limit,
+            contacted: false,
+        }
+    }
+
+    fn remaining(&self) -> Result<Duration, Error> {
+        remaining(self.deadline)
+    }
+}
+
+fn remaining(deadline: Instant) -> Result<Duration, Error> {
+    let left = deadline.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        Err(Error::Fetch("délai dépassé".to_owned()))
+    } else {
+        Ok(left)
     }
 }
 
@@ -79,11 +107,21 @@ struct Answer {
 }
 
 /// Contenu de `url`, de `limit` octets au plus. `agent` est le seul nom envoyé.
-pub(crate) fn get(url: &str, policy: &Policy, agent: &str, limit: usize) -> Result<Vec<u8>, Error> {
+pub(crate) fn get(
+    url: &str,
+    policy: &Policy,
+    agent: &str,
+    limit: usize,
+    session: &mut Session,
+) -> Result<Vec<u8>, Error> {
     let refused = || Error::Fetch("adresse inattendue".to_owned());
     let mut target = Target::parse(url, policy).ok_or_else(refused)?;
     for _ in 0..=MAX_REDIRECTS {
-        let answer = system::get(&target, agent, limit)?;
+        session.remaining()?;
+        let answer = system::get(&target, agent, limit, session.deadline);
+        // Dans le doute (délai, réponse coupée), le serveur a été joint.
+        session.contacted |= !matches!(answer, Err(Error::Unreachable | Error::NoClient));
+        let answer = answer?;
         match answer.status {
             200 => return Ok(answer.body),
             301 | 302 | 303 | 307 | 308 => {
@@ -98,4 +136,8 @@ pub(crate) fn get(url: &str, policy: &Policy, agent: &str, limit: usize) -> Resu
 
 fn too_large() -> Error {
     Error::Fetch("fichier trop gros".to_owned())
+}
+
+fn long_redirect() -> Error {
+    Error::Fetch("redirection trop longue".to_owned())
 }

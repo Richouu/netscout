@@ -23,6 +23,10 @@ new_key other
     echo "untrusted comment: CLE D'ESSAI, refusee dans un logiciel publie"
     sed -n 2p "$work/test.pub"
 } > test-key.pub
+{
+    echo "untrusted comment: autre cle d'essai"
+    sed -n 2p "$work/other.pub"
+} > other-key.pub
 
 # notice NOM PRODUIT CANAL VERSION DATE [CLE [OPTION]]
 notice() {
@@ -40,7 +44,7 @@ notice 0.9.0-changed essai stable 0.9.0 2027-01-13
 notice 0.10.0 essai stable 0.10.0 2027-02-01
 notice other-product autre stable 0.9.0 2027-01-12
 notice other-channel essai beta 0.9.0 2027-01-12
-notice other-key essai stable 0.9.0 2027-01-12 other
+notice other-key essai stable 0.10.0 2027-01-12 other
 notice legacy essai stable 0.9.0 2027-01-12 test -l
 notice bad-version essai stable 0.9.0-rc1 2027-01-12
 notice bad-date essai stable 0.9.0 2027-02-30

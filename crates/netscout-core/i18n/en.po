@@ -1966,3 +1966,6 @@ msgstr "November"
 
 msgid "décembre"
 msgstr "December"
+
+msgid "Ce résultat n'a pas pu être enregistré."
+msgstr "This result could not be saved."

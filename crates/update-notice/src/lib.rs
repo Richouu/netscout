@@ -12,6 +12,7 @@
 #![deny(clippy::unwrap_used, clippy::expect_used)]
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod config;
 mod fetch;
 mod memory;
 mod notice;
@@ -20,11 +21,13 @@ mod tests;
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use minisign_verify::{PublicKey, Signature};
 
-use fetch::Policy;
+use config::Config;
+use fetch::{Policy, Session};
 use memory::Memory;
 pub use notice::{Date, Notice, Version};
 
@@ -32,6 +35,8 @@ pub use notice::{Date, Notice, Version};
 const MAX_BYTES: usize = 4096;
 /// Une vérification automatique par jour au plus.
 const DAY_SECONDS: u64 = 24 * 60 * 60;
+/// Délai d'une vérification entière : deux fichiers, leurs redirections et un nouvel essai.
+const TIME_LIMIT: Duration = Duration::from_secs(30);
 /// Clé publique des essais : elle n'est jamais acceptée par [`Checker::new`].
 const TEST_KEY: &str = include_str!("../testdata/test-key.pub");
 /// Début d'une clé publique minisign Ed25519 en base64.
@@ -40,15 +45,10 @@ const ED25519_PREFIX: &str = "RW";
 /// Ce que le logiciel sait de lui-même.
 #[derive(Clone, Copy, Debug)]
 pub struct Program {
-    /// Nom du produit dans l'avis, et seul nom envoyé avec la requête : « netscout ».
-    pub product: &'static str,
-    pub channel: &'static str,
-    /// Dépôt GitHub : « propriétaire/nom ».
-    pub repository: &'static str,
+    /// Contenu de `update-notice.conf` : produit, canal, dépôt et clé publique.
+    pub config: &'static str,
     /// Version installée : « 0.8.0 ».
     pub installed: &'static str,
-    /// Contenu du fichier `.pub` de minisign ; sans clé, la fonction est inactive.
-    pub public_key: &'static str,
 }
 
 /// Qui demande la vérification.
@@ -69,6 +69,8 @@ pub struct Status {
     pub latest: Option<Notice>,
     /// Dernière vérification réussie, en secondes depuis 1970.
     pub checked_at: Option<u64>,
+    /// Faux si la mémoire n'a pas pu être écrite : ce qui précède ne vaut que pour ce lancement.
+    pub saved: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,169 +114,191 @@ impl std::error::Error for Error {}
 /// du thread de l'interface.
 #[derive(Debug)]
 pub struct Checker {
-    program: Program,
+    config: Config,
     installed: Version,
     key: PublicKey,
     /// Mémoire séparée par produit, canal et clé publique.
     slot: String,
     file: PathBuf,
-    /// Lecture puis écriture de la mémoire, sans jamais couvrir une requête.
-    access: Mutex<()>,
+    /// Mémoire qui n'a pas pu être écrite : elle vaut jusqu'à la fin du lancement.
+    unsaved: Mutex<Option<Memory>>,
     policy: Policy,
     base: String,
+    time_limit: Duration,
 }
 
 impl Checker {
     /// `None` tant que le logiciel n'a pas de vraie clé publique : la fonction est inactive.
     /// `file` garde la mémoire des avis, à côté des autres données du logiciel.
     pub fn new(program: Program, file: PathBuf) -> Option<Self> {
-        let key = usable_key(program.public_key)?;
-        let base = format!("https://github.com/{}", program.repository);
-        Self::with(program, file, key, Policy::github(), base)
+        let config = Config::parse(program.config)?;
+        if !is_real_key(config.key) {
+            return None;
+        }
+        let base = format!("https://github.com/{}", config.repository);
+        Self::with(config, program.installed, file, Policy::github(), base)
     }
 
     fn with(
-        program: Program,
+        config: Config,
+        installed: &str,
         file: PathBuf,
-        key: &str,
         policy: Policy,
         base: String,
     ) -> Option<Self> {
         Some(Self {
-            program,
-            installed: Version::parse(program.installed)?,
-            key: PublicKey::from_base64(key).ok()?,
-            slot: format!("{}/{}/{key}", program.product, program.channel),
+            config,
+            installed: Version::parse(installed)?,
+            key: PublicKey::from_base64(config.key).ok()?,
+            slot: format!("{}/{}/{}", config.product, config.channel, config.key),
             file,
-            access: Mutex::new(()),
+            unsaved: Mutex::new(None),
             policy,
             base,
+            time_limit: TIME_LIMIT,
         })
     }
 
     pub fn status(&self) -> Status {
-        self.status_of(&Memory::load(&self.file))
+        let unsaved = self.lock();
+        self.status_of(&self.current(&unsaved), unsaved.is_none())
     }
 
     /// L'utilisateur a lu ce que fait la vérification. Avant cela, rien ne part tout seul.
     pub fn explained(&self) -> bool {
-        Memory::load(&self.file).explained
+        self.current(&self.lock()).explained
     }
 
     pub fn set_explained(&self) -> Result<(), Error> {
-        self.update(|memory| memory.explained = true).map(|_| ())
+        let status = self.update(|memory| {
+            memory.explained = true;
+            Ok(())
+        })?;
+        if status.saved {
+            Ok(())
+        } else {
+            Err(Error::Memory)
+        }
     }
 
     /// N'annonce plus cette version ; la suivante sera annoncée.
     pub fn ignore(&self, version: Version) -> Result<Status, Error> {
         self.update(|memory| {
             memory.slot_mut(&self.slot).ignored = Some(version.to_string());
+            Ok(())
         })
-        .map(|memory| self.status_of(&memory))
     }
 
     /// Vrai si la vérification automatique du jour reste à faire. Une date dans le futur (horloge
     /// remise à l'heure) ne bloque pas les vérifications.
     pub fn due(&self, now: u64) -> bool {
-        let memory = Memory::load(&self.file);
-        memory.explained && is_due(memory.last_attempt, now)
+        is_due(&self.current(&self.lock()), now)
     }
 
     /// Page de la version exacte, construite ici : l'avis ne fournit aucune adresse.
     pub fn page(&self, version: Version) -> String {
         format!(
             "https://github.com/{}/releases/tag/v{version}",
-            self.program.repository
+            self.config.repository
         )
     }
 
     /// Lit l'avis et le retient s'il passe tous les contrôles. Une erreur ne change jamais la
-    /// plus haute version vue. Une tentative qui n'a pas joint GitHub ne compte pas pour la
+    /// plus haute version vue. Une tentative qui n'a obtenu aucune réponse ne compte pas pour la
     /// limite d'une fois par jour.
     pub fn check(&self, now: u64, trigger: Trigger) -> Result<Status, Error> {
         let mut previous = None;
-        let mut allowed = true;
-        let recorded = self.update(|memory| {
-            allowed = trigger == Trigger::Manual
-                || (memory.explained && is_due(memory.last_attempt, now));
-            if allowed {
+        let mut reserved = false;
+        let status = self.update(|memory| {
+            reserved = trigger == Trigger::Manual || is_due(memory, now);
+            if reserved {
                 previous = memory.last_attempt.replace(now);
             }
-        });
-        if !allowed {
-            return Ok(self.status());
+            Ok(())
+        })?;
+        if !reserved {
+            return Ok(status);
         }
-        if trigger == Trigger::Daily {
-            recorded?;
+        if trigger == Trigger::Daily && !status.saved {
+            return Err(Error::Memory);
         }
-        let notice = match self.receive() {
-            Ok(notice) => notice,
-            Err(error) => {
-                if error == Error::Unreachable {
-                    let _ = self.update(|memory| memory.last_attempt = previous);
+        let mut session = Session::new(self.time_limit);
+        let received = self.receive(&mut session);
+        if !session.contacted {
+            // Seulement sa propre réservation : un autre processus a pu en faire une depuis.
+            self.update(|memory| {
+                if memory.last_attempt == Some(now) {
+                    memory.last_attempt = previous;
                 }
-                return Err(error);
-            }
-        };
-        self.accept(notice, now)
+                Ok(())
+            })?;
+        }
+        self.accept(received?, now)
     }
 
     /// Avis et signature, relus une seule fois s'ils ne vont pas ensemble : une publication a pu
     /// avoir lieu entre les deux lectures.
-    fn receive(&self) -> Result<Notice, Error> {
-        match self.receive_once() {
-            Err(Error::Signature) => self.receive_once(),
+    fn receive(&self, session: &mut Session) -> Result<Signed, Error> {
+        match self.receive_once(session) {
+            Err(Error::Signature) => self.receive_once(session),
             result => result,
         }
     }
 
-    fn receive_once(&self) -> Result<Notice, Error> {
-        let file = |name: &str| {
+    fn receive_once(&self, session: &mut Session) -> Result<Signed, Error> {
+        let mut file = |name: &str| {
             let url = format!("{}/releases/latest/download/{name}", self.base);
-            fetch::get(&url, &self.policy, self.program.product, MAX_BYTES)
+            fetch::get(&url, &self.policy, self.config.product, MAX_BYTES, session)
         };
         let bytes = file("avis.json")?;
         let signature = file("avis.json.minisig")?;
-        self.verify(&bytes, &signature)?;
-        Notice::read(&bytes, self.program.product, self.program.channel).map_err(Error::Content)
+        self.open(&bytes, &signature)
     }
 
-    fn verify(&self, bytes: &[u8], signature: &[u8]) -> Result<(), Error> {
-        let signature = std::str::from_utf8(signature)
-            .ok()
-            .and_then(|text| Signature::decode(text).ok())
-            .ok_or(Error::Signature)?;
+    /// Vérifie la signature sur les octets, et seulement ensuite lit le contenu.
+    fn open(&self, bytes: &[u8], signature: &[u8]) -> Result<Signed, Error> {
+        let text = std::str::from_utf8(signature).map_err(|_| Error::Signature)?;
+        let decoded = Signature::decode(text).map_err(|_| Error::Signature)?;
         self.key
-            .verify(bytes, &signature, false)
-            .map_err(|_| Error::Signature)
+            .verify(bytes, &decoded, false)
+            .map_err(|_| Error::Signature)?;
+        Ok(Signed {
+            notice: Notice::read(bytes, self.config.product, self.config.channel)
+                .map_err(Error::Content)?,
+            signature: text.to_owned(),
+        })
     }
 
-    fn accept(&self, notice: Notice, now: u64) -> Result<Status, Error> {
-        let _guard = self.lock();
-        let mut memory = Memory::load(&self.file);
-        let seen = self.seen(&memory);
-        let highest = seen.as_ref().map(|seen| seen.version);
-        if notice.version < self.installed.max(highest.unwrap_or(self.installed)) {
-            return Err(Error::Older);
-        }
-        if seen.is_some_and(|seen| seen.version == notice.version && seen != notice) {
-            return Err(Error::Changed);
-        }
-        let slot = memory.slot_mut(&self.slot);
-        slot.notice = Some(notice.text().to_owned());
-        slot.checked_at = Some(now);
-        // Sans mémoire inscriptible, le résultat demandé par l'utilisateur reste affiché.
-        let _ = memory.save(&self.file);
-        Ok(self.status_of(&memory))
+    fn accept(&self, signed: Signed, now: u64) -> Result<Status, Error> {
+        let Signed { notice, signature } = signed;
+        self.update(|memory| {
+            let seen = self.seen(memory);
+            let highest = seen.as_ref().map(|seen| seen.version);
+            if notice.version < self.installed.max(highest.unwrap_or(self.installed)) {
+                return Err(Error::Older);
+            }
+            if seen.is_some_and(|seen| seen.version == notice.version && seen != notice) {
+                return Err(Error::Changed);
+            }
+            let slot = memory.slot_mut(&self.slot);
+            slot.notice = Some(notice.text().to_owned());
+            slot.signature = Some(signature);
+            slot.checked_at = Some(now);
+            Ok(())
+        })
     }
 
-    /// Plus haute version authentifiée avec la clé actuelle.
+    /// Plus haute version authentifiée avec la clé actuelle. La signature est gardée avec l'avis et
+    /// vérifiée à chaque lecture : un fichier abîmé ou retouché vaut une mémoire vide.
     fn seen(&self, memory: &Memory) -> Option<Notice> {
-        let text = memory.slot(&self.slot)?.notice.as_ref()?;
-        Notice::read(text.as_bytes(), self.program.product, self.program.channel).ok()
+        let slot = memory.slot(&self.slot)?;
+        let (notice, signature) = (slot.notice.as_ref()?, slot.signature.as_ref()?);
+        self.open(notice.as_bytes(), signature.as_bytes())
+            .ok()
+            .map(|signed| signed.notice)
     }
 
-    fn status_of(&self, memory: &Memory) -> Status {
+    fn status_of(&self, memory: &Memory, saved: bool) -> Status {
         let slot = memory.slot(&self.slot);
         let ignored = slot
             .and_then(|slot| slot.ignored.as_deref())
@@ -286,39 +310,63 @@ impl Checker {
             }),
             latest,
             checked_at: slot.and_then(|slot| slot.checked_at),
+            saved,
         }
     }
 
-    fn update(&self, change: impl FnOnce(&mut Memory)) -> Result<Memory, Error> {
-        let _guard = self.lock();
-        let mut memory = Memory::load(&self.file);
-        change(&mut memory);
-        memory.save(&self.file).map_err(|_| Error::Memory)?;
-        Ok(memory)
+    /// Mémoire du disque, ou celle de ce lancement si elle n'a pas pu être écrite. Un avis plus
+    /// récent, écrit entre-temps par un autre processus, est repris.
+    fn current(&self, unsaved: &Option<Memory>) -> Memory {
+        let disk = Memory::load(&self.file);
+        let Some(mut memory) = unsaved.clone() else {
+            return disk;
+        };
+        let version = |memory: &Memory| self.seen(memory).map(|notice| notice.version);
+        if version(&disk) > version(&memory)
+            && let Some(slot) = disk.slot(&self.slot)
+        {
+            *memory.slot_mut(&self.slot) = slot.clone();
+        }
+        memory
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, ()> {
-        self.access
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    /// Lit, change et écrit la mémoire, à l'abri des autres threads et des autres processus. Si
+    /// `change` refuse, rien n'est écrit. Ne couvre jamais une requête.
+    fn update(
+        &self,
+        change: impl FnOnce(&mut Memory) -> Result<(), Error>,
+    ) -> Result<Status, Error> {
+        let mut unsaved = self.lock();
+        let file_lock = memory::lock(&self.file);
+        let mut memory = self.current(&unsaved);
+        change(&mut memory)?;
+        let saved = file_lock.is_ok() && memory.save(&self.file).is_ok();
+        let status = self.status_of(&memory, saved);
+        *unsaved = (!saved).then_some(memory);
+        Ok(status)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<Memory>> {
+        self.unsaved.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
-fn is_due(last_attempt: Option<u64>, now: u64) -> bool {
-    last_attempt.is_none_or(|last| last > now || now - last >= DAY_SECONDS)
+/// Avis dont la signature a été vérifiée.
+struct Signed {
+    notice: Notice,
+    signature: String,
 }
 
-/// Ligne de clé d'un fichier `.pub` de minisign : Ed25519 seulement, et jamais la clé d'essai.
-fn usable_key(text: &str) -> Option<&str> {
-    let key = key_line(text)?;
-    let valid = key.starts_with(ED25519_PREFIX) && PublicKey::from_base64(key).is_ok();
-    (valid && key_line(TEST_KEY) != Some(key)).then_some(key)
+fn is_due(memory: &Memory, now: u64) -> bool {
+    memory.explained
+        && memory
+            .last_attempt
+            .is_none_or(|last| last > now || now - last >= DAY_SECONDS)
 }
 
-fn key_line(text: &str) -> Option<&str> {
-    let mut lines = text.lines();
-    lines
-        .next()
-        .filter(|line| line.starts_with("untrusted comment:"))?;
-    lines.next().map(str::trim).filter(|line| !line.is_empty())
+/// Clé Ed25519 lisible, et autre que la clé d'essai.
+fn is_real_key(key: &str) -> bool {
+    key.starts_with(ED25519_PREFIX)
+        && PublicKey::from_base64(key).is_ok()
+        && TEST_KEY.lines().nth(1).map(str::trim) != Some(key)
 }

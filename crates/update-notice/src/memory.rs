@@ -1,30 +1,47 @@
 //! Mémoire des avis, dans un petit fichier JSON. Absente ou illisible, elle est vide : la version
-//! installée sert alors de plancher.
+//! installée sert alors de plancher. Un verrou sur un fichier voisin sépare les processus.
 
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Memory {
     /// L'utilisateur a lu ce que fait la vérification.
     pub explained: bool,
-    /// Dernière tentative qui a pu joindre GitHub, réussie ou non.
+    /// Dernière tentative qui a obtenu une réponse, réussie ou non.
     pub last_attempt: Option<u64>,
     /// Par produit, canal et clé publique.
     slots: BTreeMap<String, Slot>,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Slot {
     /// Texte exact du plus haut avis authentifié.
     pub notice: Option<String>,
+    /// Signature de cet avis, vérifiée à chaque lecture.
+    pub signature: Option<String>,
     pub checked_at: Option<u64>,
     pub ignored: Option<String>,
+}
+
+/// Attend son tour entre les processus ; le verrou est rendu quand le fichier est fermé.
+pub(crate) fn lock(path: &Path) -> io::Result<File> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_extension("lock"))?;
+    file.lock()?;
+    Ok(file)
 }
 
 impl Memory {
@@ -41,7 +58,6 @@ impl Memory {
             .parent()
             .filter(|parent| !parent.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
-        std::fs::create_dir_all(parent)?;
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
         file.write_all(&serde_json::to_vec_pretty(self)?)?;
         file.as_file().sync_all()?;

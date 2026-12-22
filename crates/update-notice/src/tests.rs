@@ -10,6 +10,13 @@ use std::sync::{Arc, Mutex};
 use super::*;
 use crate::fetch::Target;
 
+const CONFIG: Config = Config {
+    product: "essai",
+    channel: "stable",
+    repository: "exemple/essai",
+    key: "",
+};
+
 const NOW: u64 = 1_800_000_000;
 const NOTICE: &str = "/releases/latest/download/avis.json";
 const SIGNATURE: &str = "/releases/latest/download/avis.json.minisig";
@@ -107,24 +114,20 @@ impl Server {
     fn policy(&self) -> Policy {
         Policy {
             secure: false,
-            port: self.port,
+            ports: vec![self.port, closed_port()].leak(),
             host: |host| host == "127.0.0.1",
         }
     }
 
     fn checker(&self, dir: &Path) -> Checker {
-        self.checker_with(dir, "0.8.0", key_line(TEST_KEY).unwrap())
+        self.checker_with(dir, "0.8.0", key_line(TEST_KEY))
     }
 
-    fn checker_with(&self, dir: &Path, installed: &'static str, key: &str) -> Checker {
-        let program = Program {
-            installed,
-            ..PROGRAM
-        };
+    fn checker_with(&self, dir: &Path, installed: &str, key: &'static str) -> Checker {
         Checker::with(
-            program,
+            Config { key, ..CONFIG },
+            installed,
             dir.join("avis.json"),
-            key,
             self.policy(),
             self.url(""),
         )
@@ -132,14 +135,19 @@ impl Server {
     }
 }
 
-const PROGRAM: Program = Program {
-    product: "essai",
-    channel: "stable",
-    repository: "exemple/essai",
-    installed: "0.8.0",
-    public_key: "",
-};
+/// Deuxième ligne d'un fichier `.pub` de minisign.
+fn key_line(text: &'static str) -> &'static str {
+    text.lines().nth(1).unwrap()
+}
 
+/// Port local où rien n'écoute.
+fn closed_port() -> u16 {
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    closed.local_addr().unwrap().port()
+}
+
+/// Clé qui a signé l'avis « other-key ».
+const OTHER_KEY: &str = include_str!("../testdata/other-key.pub");
 /// Une autre clé Ed25519, celle de la documentation de minisign.
 const DOCUMENTATION_KEY: &str = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
 
@@ -452,17 +460,86 @@ fn at_most_one_check_a_day_even_after_a_refusal() {
 #[test]
 fn a_try_without_network_does_not_count() {
     let (server, dir) = setup();
-    let port = {
-        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-        closed.local_addr().unwrap().port()
-    };
     let mut checker = server.checker(dir.path());
-    checker.policy.port = port;
-    checker.base = format!("http://127.0.0.1:{port}");
+    checker.base = format!("http://127.0.0.1:{}", checker.policy.ports[1]);
     checker.set_explained().unwrap();
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Unreachable));
     assert!(checker.due(NOW + 1));
     assert_eq!(checker.status().checked_at, None);
+}
+
+/// Une réponse de GitHub, même suivie d'un échec, compte pour la journée.
+#[test]
+fn an_answer_followed_by_a_dead_end_counts() {
+    let (server, dir) = setup();
+    let checker = server.checker(dir.path());
+    checker.set_explained().unwrap();
+    let dead_end = format!("http://127.0.0.1:{}/fichier", checker.policy.ports[1]);
+    server.answer(NOTICE, vec![redirect(&dead_end)]);
+    assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Unreachable));
+    assert!(!checker.due(NOW + 1));
+}
+
+/// Avant, curl attendait que l'on lise son résumé, et le module que curl ait fini.
+#[test]
+fn an_endless_redirect_is_refused_without_blocking() {
+    let (server, dir) = setup();
+    let long = server.url(&format!("/{}", "a".repeat(90_000)));
+    server.answer(NOTICE, vec![redirect(&long)]);
+    let result = server.checker(dir.path()).check(NOW, Trigger::Manual);
+    assert!(matches!(result, Err(Error::Fetch(_))), "{result:?}");
+}
+
+/// Une seule échéance pour toute la vérification, même si le serveur ne répond jamais.
+#[test]
+fn a_silent_server_ends_with_the_time_limit() {
+    let (server, dir) = setup();
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut checker = server.checker(dir.path());
+    let port = silent.local_addr().unwrap().port();
+    checker.policy.ports = vec![port].leak();
+    checker.base = format!("http://127.0.0.1:{port}");
+    checker.time_limit = Duration::from_millis(800);
+    checker.set_explained().unwrap();
+    let started = std::time::Instant::now();
+    let result = checker.check(NOW, Trigger::Daily);
+    assert!(matches!(result, Err(Error::Fetch(_))), "{result:?}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(!checker.due(NOW + 1));
+}
+
+/// Plusieurs fenêtres ouvertes en même temps : une seule fait la vérification du jour.
+#[test]
+fn several_processes_share_one_daily_check() {
+    let (server, dir) = setup();
+    server.publish(signed!("0.9.0"));
+    server.checker(dir.path()).set_explained().unwrap();
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            let checker = server.checker(dir.path());
+            scope.spawn(move || checker.check(NOW, Trigger::Daily).unwrap());
+        }
+    });
+    assert_eq!(server.count(), 2);
+}
+
+#[test]
+fn several_processes_keep_the_highest_version() {
+    let (server, dir) = setup();
+    for _ in 0..20 {
+        let _ = std::fs::remove_file(dir.path().join("avis.json"));
+        std::thread::scope(|scope| {
+            for (notice, signature) in [signed!("0.9.0"), signed!("0.10.0"), signed!("0.8.0")] {
+                let checker = server.checker(dir.path());
+                scope.spawn(move || {
+                    let signed = checker.open(notice, signature).unwrap();
+                    let _ = checker.accept(signed, NOW);
+                });
+            }
+        });
+        let latest = server.checker(dir.path()).status().latest.unwrap();
+        assert_eq!(latest.version, version("0.10.0"));
+    }
 }
 
 /// Sans trace possible de la vérification, la limite d'une fois par jour ne tiendrait pas.
@@ -478,9 +555,15 @@ fn an_unwritable_memory_stops_the_daily_check_only() {
     std::fs::create_dir_all(blocked.join("plein")).unwrap();
     checker.file = blocked;
     assert_eq!(checker.set_explained(), Err(Error::Memory));
-    assert!(!checker.due(NOW));
+    assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Memory));
+    assert_eq!(server.count(), 0);
     let status = checker.check(NOW, Trigger::Manual).unwrap();
     assert!(status.announced.is_some());
+    assert!(!status.saved);
+    // Le résultat et le plancher valent jusqu'à la fin du lancement.
+    assert_eq!(checker.status(), status);
+    server.publish(signed!("0.8.0"));
+    assert_eq!(checker.check(NOW, Trigger::Manual), Err(Error::Older));
 }
 
 #[test]
@@ -502,12 +585,9 @@ fn an_ignored_version_stays_quiet_until_the_next_one() {
 #[test]
 fn the_highest_version_belongs_to_its_key() {
     let (server, dir) = setup();
-    server.publish(signed!("0.10.0"));
-    let other = server.checker_with(dir.path(), "0.8.0", DOCUMENTATION_KEY);
-    let mut memory = Memory::load(&other.file);
-    memory.slot_mut(&other.slot).notice =
-        Some(String::from_utf8(signed!("0.10.0").0.to_vec()).unwrap());
-    memory.save(&other.file).unwrap();
+    let other = server.checker_with(dir.path(), "0.8.0", key_line(OTHER_KEY));
+    server.publish(signed!("other-key"));
+    other.check(NOW, Trigger::Manual).unwrap();
     assert_eq!(other.status().latest.unwrap().version, version("0.10.0"));
 
     let checker = server.checker(dir.path());
@@ -525,6 +605,10 @@ fn an_erased_or_damaged_memory_starts_from_the_installed_version() {
     checker.check(NOW, Trigger::Manual).unwrap();
     server.publish(signed!("0.9.0"));
     assert_eq!(checker.check(NOW, Trigger::Manual), Err(Error::Older));
+    let kept = std::fs::read_to_string(&checker.file).unwrap();
+    // Version retouchée à la main : la signature gardée ne correspond plus.
+    std::fs::write(&checker.file, kept.replace("0.10.0", "9.10.0")).unwrap();
+    assert_eq!(checker.status().latest, None);
     std::fs::write(&checker.file, "abîmé").unwrap();
     assert!(checker.check(NOW, Trigger::Manual).is_ok());
 }
@@ -537,7 +621,7 @@ fn an_installed_update_is_no_longer_announced() {
         .checker(dir.path())
         .check(NOW, Trigger::Manual)
         .unwrap();
-    let updated = server.checker_with(dir.path(), "0.9.0", key_line(TEST_KEY).unwrap());
+    let updated = server.checker_with(dir.path(), "0.9.0", key_line(TEST_KEY));
     assert_eq!(updated.status().announced, None);
     assert!(updated.status().latest.is_some());
 }
@@ -546,24 +630,32 @@ fn an_installed_update_is_no_longer_announced() {
 #[test]
 fn a_program_without_a_real_key_never_checks() {
     let dir = tempfile::tempdir().unwrap();
-    let active = |public_key: &'static str| {
+    let active = |line: String| {
         let program = Program {
-            public_key,
-            ..PROGRAM
+            config: line.leak(),
+            installed: "0.8.0",
         };
         Checker::new(program, dir.path().join("avis.json")).is_some()
     };
-    for key in [
-        "",
-        "untrusted comment: aucune cle publique pour l'instant\n",
-        "untrusted comment: cle\nillisible\n",
-        DOCUMENTATION_KEY,
-        TEST_KEY,
-    ] {
-        assert!(!active(key), "{key:?}");
+    let line = |key: &str| {
+        format!(
+            "# essai\r\nupdate-notice product=essai channel=stable repository=a/b key={key}\r\n"
+        )
+    };
+    for key in ["", "illisible", key_line(TEST_KEY)] {
+        assert!(!active(line(key)), "{key:?}");
     }
-    let key = format!("untrusted comment: cle\r\n{DOCUMENTATION_KEY}\r\n");
-    assert!(active(key.leak()));
+    let real = line(DOCUMENTATION_KEY);
+    assert!(active(real.clone()));
+    for config in [
+        String::new(),
+        real.replace("channel", "canal"),
+        real.replace("product=essai ", ""),
+        format!("{real}{real}"),
+        format!("{} de=trop", real.trim_end()),
+    ] {
+        assert!(!active(config.clone()), "{config}");
+    }
 }
 
 #[test]
@@ -591,6 +683,7 @@ fn versions_are_three_plain_numbers() {
 #[ignore = "demande internet"]
 fn github_answers_through_its_redirects() {
     let url = "https://github.com/Richouu/netscout/releases/latest/download/SHA256SUMS";
-    let body = fetch::get(url, &Policy::github(), "netscout", MAX_BYTES).unwrap();
+    let mut session = Session::new(TIME_LIMIT);
+    let body = fetch::get(url, &Policy::github(), "netscout", MAX_BYTES, &mut session).unwrap();
     assert!(String::from_utf8(body).unwrap().contains("netscout"));
 }
