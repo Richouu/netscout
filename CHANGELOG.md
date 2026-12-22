@@ -3,6 +3,10 @@
 This file is shown as is in Help › What's new: one "##" heading per version, then one "-"
 line per change. French version: CHANGELOG.fr.md.
 
+## 0.8.1 — December 22, 2026
+
+- Windows Server: NetScout now starts without the "Wireless LAN Service" feature. If `wlanapi.dll` was missing, versions 0.6.0 through 0.8.0 failed to start, both in the GUI and on the command line. Without this feature, NetScout doesn't show the Wi-Fi network name or signal strength. This startup issue did not affect Windows 10 or 11.
+
 ## 0.8.0 — December 14, 2026
 
 - NetScout is now available in English and French. The installer asks for the language, and Tools › Settings › Language switches between System language, Français and English right away. With "System language", NetScout uses French on a French system and English otherwise.

@@ -3157,14 +3157,14 @@ dependencies = [
 
 [[package]]
 name = "netscout-arp-helper"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "libc",
 ]
 
 [[package]]
 name = "netscout-cli"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -3178,7 +3178,7 @@ dependencies = [
 
 [[package]]
 name = "netscout-core"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "csv",
  "directories",
@@ -3210,7 +3210,7 @@ dependencies = [
 
 [[package]]
 name = "netscout-gui"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "embed-resource",

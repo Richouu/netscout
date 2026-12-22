@@ -3,6 +3,10 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
+## 0.8.1 — 22 décembre 2026
+
+- Windows Server : NetScout démarre désormais même sans la fonctionnalité « Service de réseau local sans fil ». Si `wlanapi.dll` était absente, les versions 0.6.0 à 0.8.0 ne démarraient ni dans l'interface graphique ni en ligne de commande. Sans cette fonctionnalité, NetScout n'affiche ni le nom du réseau Wi-Fi ni la force du signal. Windows 10 et 11 n'étaient pas concernés par ce problème de démarrage.
+
 ## 0.8.0 — 14 décembre 2026
 
 - NetScout est disponible en français et en anglais. L'installateur demande la langue, et Outils › Réglages › Langue passe tout de suite de Langue du système à Français ou English. Avec « Langue du système », NetScout est en français sur un système en français, en anglais sinon.

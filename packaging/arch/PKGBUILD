@@ -4,7 +4,7 @@
 # sur un autre processeur. makepkg lancé directement ne contrôle pas le paquet : avant une
 # publication, le lot fini passe par packaging/check-release.sh.
 pkgname=netscout
-pkgver=0.8.0
+pkgver=0.8.1
 pkgrel=1
 pkgdesc="Scanner réseau graphique pour Linux, équivalent d'Advanced IP Scanner"
 arch=('x86_64' 'aarch64')

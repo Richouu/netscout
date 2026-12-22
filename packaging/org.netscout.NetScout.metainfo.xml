@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.8.1" date="2026-12-22">
+      <description>
+        <p>Windows Server: NetScout now starts even if the optional "Wireless LAN Service" feature is not installed. Versions 0.6.0 through 0.8.0 failed to start if wlanapi.dll was missing. No change on Linux.</p>
+        <p xml:lang="fr">Windows Server : NetScout démarre désormais même si la fonctionnalité facultative « Service de réseau local sans fil » n'est pas installée. En l'absence de wlanapi.dll, les versions 0.6.0 à 0.8.0 ne démarraient pas. Aucun changement sous Linux.</p>
+      </description>
+    </release>
     <release version="0.8.0" date="2026-12-14">
       <description>
         <p>NetScout is now available in English and French: the window, the command line (with --lang) and the network reports. The installer asks for the language, and Tools › Settings › Language changes it right away; with "System language", NetScout uses French on a French system and English otherwise. Monitoring: when another device takes over the IP address of a device that left, the follow-up probe tells them apart by their MAC address, so the old device is no longer kept online by the new one's replies. With ARP scanning off, a new device could briefly appear offline after reusing an IP address that another device had just stopped using. This happened when the new device did not answer ping. NetScout now keeps the new device online in this case if the operating system reports a MAC address different from the previous device's. Some device-list CSV values are translated, and the network report CSV also has translated headers; the device-list and diagnostics CSV headers, JSON keys and exit codes stay the same.</p>
