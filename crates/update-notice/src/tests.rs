@@ -114,7 +114,7 @@ impl Server {
     fn policy(&self) -> Policy {
         Policy {
             secure: false,
-            ports: vec![self.port, closed_port()].leak(),
+            ports: vec![self.port, CLOSED_PORT].leak(),
             host: |host| host == "127.0.0.1",
         }
     }
@@ -140,11 +140,9 @@ fn key_line(text: &'static str) -> &'static str {
     text.lines().nth(1).unwrap()
 }
 
-/// Port local où rien n'écoute.
-fn closed_port() -> u16 {
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
-    closed.local_addr().unwrap().port()
-}
+/// Port local où rien n'écoute : réservé, et hors de ceux que le système donne aux serveurs des
+/// autres essais. Un port libéré juste avant pourrait être repris par l'un d'eux.
+const CLOSED_PORT: u16 = 1023;
 
 /// Clé qui a signé l'avis « other-key ».
 const OTHER_KEY: &str = include_str!("../testdata/other-key.pub");
@@ -445,7 +443,7 @@ fn at_most_one_check_a_day_even_after_a_refusal() {
 fn a_try_without_network_does_not_count() {
     let (server, dir) = setup();
     let mut checker = server.checker(dir.path());
-    checker.base = format!("http://127.0.0.1:{}", checker.policy.ports[1]);
+    checker.base = format!("http://127.0.0.1:{CLOSED_PORT}");
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Unreachable));
     assert!(checker.due(NOW + 1));
     assert_eq!(checker.status().checked_at, None);
@@ -456,7 +454,7 @@ fn a_try_without_network_does_not_count() {
 fn an_answer_followed_by_a_dead_end_counts() {
     let (server, dir) = setup();
     let checker = server.checker(dir.path());
-    let dead_end = format!("http://127.0.0.1:{}/fichier", checker.policy.ports[1]);
+    let dead_end = format!("http://127.0.0.1:{CLOSED_PORT}/fichier");
     server.answer(NOTICE, vec![redirect(&dead_end)]);
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Unreachable));
     assert!(!checker.due(NOW + 1));
