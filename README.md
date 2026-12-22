@@ -77,6 +77,8 @@ Also download `SHA256SUMS` into the same folder as the package.
 
 **Language**: `language` in `settings.toml` (`"system"`, `"fr"` or `"en"`), set by Tools › Settings › Language. As long as it is not set, NetScout uses the language chosen in the installer (`language.txt` next to `netscout.exe`), otherwise the system language. `netscout-cli` follows the same choice, and `--lang fr` or `--lang en` overrides it for one command. The device-list and diagnostics CSV headers stay the same in both languages, as do JSON keys and exit codes. Some device-list values are translated, such as the status ("Online" or "En ligne") and the detection ("ARP only" or "ARP seul"), and the network report CSV also has translated headers. For a stable device list in scripts, use `netscout-cli --json`. For a report CSV in a predictable language, set `--lang en` or `--lang fr` when generating it.
 
+**New versions**: NetScout tells you when a newer version is available on GitHub. You can turn this off in Tools › Settings › New versions.
+
 **ARP mode (Linux)**: the ARP sweep is more reliable than ping but needs `CAP_NET_RAW`. The Arch and Fedora packages grant the capability themselves. For a local build, run by hand:
 
 ```bash
@@ -164,7 +166,7 @@ The spec is `packaging/fedora/netscout.spec` (tested on Fedora 44); `sh packagin
 
 ## Development
 
-A workspace of four crates in `crates/`: `netscout-core` (network logic, no interface), `netscout-cli`, `netscout-gui` (Slint) and `netscout-arp-helper` (the only privileged binary, which depends only on `libc`).
+A workspace of five crates in `crates/`: `netscout-core` (network logic, no interface), `netscout-cli`, `netscout-gui` (Slint), `netscout-arp-helper` (the only privileged binary, which depends only on `libc`) and `update-notice` (signed announcement of new versions).
 
 ```bash
 cargo clippy --workspace --all-targets -- -D warnings

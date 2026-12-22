@@ -44,6 +44,13 @@ English otherwise. To change it, open Tools > Settings > Language and choose
 System language, Français, or English.
 
 
+New versions
+------------
+
+NetScout tells you when a newer version is available on GitHub. You can turn
+this off in Tools > Settings > New versions.
+
+
 Command line
 ------------
 

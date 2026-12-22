@@ -45,6 +45,13 @@ en français, l'anglais sinon. Pour la changer, ouvrez Outils > Réglages >
 Langue et choisissez Langue du système, Français ou English.
 
 
+Nouvelles versions
+------------------
+
+NetScout signale les nouvelles versions disponibles sur GitHub. Vous pouvez
+désactiver cette vérification dans Outils > Réglages > Nouvelles versions.
+
+
 En ligne de commande
 --------------------
 

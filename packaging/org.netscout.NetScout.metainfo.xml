@@ -50,8 +50,8 @@
   <releases>
     <release version="0.8.1" date="2026-12-22">
       <description>
-        <p>Windows Server: NetScout now starts even if the optional "Wireless LAN Service" feature is not installed. Versions 0.6.0 through 0.8.0 failed to start if wlanapi.dll was missing. No change on Linux.</p>
-        <p xml:lang="fr">Windows Server : NetScout démarre désormais même si la fonctionnalité facultative « Service de réseau local sans fil » n'est pas installée. En l'absence de wlanapi.dll, les versions 0.6.0 à 0.8.0 ne démarraient pas. Aucun changement sous Linux.</p>
+        <p>Windows Server: NetScout now starts even if the optional "Wireless LAN Service" feature is not installed. Versions 0.6.0 through 0.8.0 failed to start if wlanapi.dll was missing. NetScout now also tells you when a newer version is available; you can turn this off in Settings.</p>
+        <p xml:lang="fr">Windows Server : NetScout démarre désormais même si la fonctionnalité facultative « Service de réseau local sans fil » n'est pas installée. En l'absence de wlanapi.dll, les versions 0.6.0 à 0.8.0 ne démarraient pas. NetScout signale aussi désormais les nouvelles versions ; vous pouvez désactiver cette vérification dans les Réglages.</p>
       </description>
     </release>
     <release version="0.8.0" date="2026-12-14">

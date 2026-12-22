@@ -111,7 +111,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %changelog
 * Tue Dec 22 2026 NetScout <netscout@localhost> - 0.8.1-1
 - Windows Server : démarrage sans le Service de réseau local sans fil
-- Aucun changement sous Linux
+- Annonce des nouvelles versions, désactivable dans les Réglages
 
 * Mon Dec 14 2026 NetScout <netscout@localhost> - 0.8.0-1
 - Interface, ligne de commande et rapports en anglais et en français

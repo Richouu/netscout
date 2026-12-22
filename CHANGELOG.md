@@ -6,6 +6,7 @@ line per change. French version: CHANGELOG.fr.md.
 ## 0.8.1 — December 22, 2026
 
 - Windows Server: NetScout now starts without the "Wireless LAN Service" feature. If `wlanapi.dll` was missing, versions 0.6.0 through 0.8.0 failed to start, both in the GUI and on the command line. Without this feature, NetScout doesn't show the Wi-Fi network name or signal strength. This startup issue did not affect Windows 10 or 11.
+- New versions: NetScout now tells you when a newer version is available. You can turn this off in Tools › Settings › New versions.
 
 ## 0.8.0 — December 14, 2026
 
