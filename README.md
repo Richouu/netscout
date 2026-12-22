@@ -49,7 +49,9 @@ sudo dnf install ./netscout-0.8.1-1.fc44.x86_64.rpm
 
 Tested on Fedora 44. The ARP helper goes into `/usr/libexec/netscout/`, with its capability. To uninstall: `sudo dnf remove netscout`.
 
-### Windows 10, Windows 11 and Windows Server 2016 or later (64-bit)
+### Windows (64-bit)
+
+Supported versions: Windows 10 and 11, and Windows Server 2016, 2019, 2022 and 2025 with Desktop Experience.
 
 - **Installer** `netscout-0.8.1-windows-x64-setup.exe`: it first asks for the language (English or French), then offers “Install NetScout on this computer” (Start menu, no administrator rights) or “Portable version”. NetScout opens in the language chosen here. On the command line, `/PORTABLE` chooses the portable version, `/DIR="folder"` the folder and `/LANG=english` or `/LANG=french` the language; add `/SILENT` to install without the wizard, for example `/SILENT /PORTABLE /LANG=english /DIR="C:\NetScout"`. When installed on this computer with administrator rights, it adds the firewall rule “NetScout - test de debit” (TCP 47123, `netscout.exe` only, Private profile only), removed on uninstall. Otherwise (portable version, or no administrator rights), Windows may ask for permission the first time a speed test waits for the other PC.
 - **.zip archive**: portable version, extract it and run `netscout.exe`.
