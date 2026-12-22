@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/netscout-core", "crates/netscout-cli", "crates/netscout-gui", "crates/netscout-arp-helper"]
+members = ["crates/netscout-core", "crates/netscout-cli", "crates/netscout-gui", "crates/netscout-arp-helper", "crates/update-notice"]
 
 [workspace.package]
 version = "0.8.0"
