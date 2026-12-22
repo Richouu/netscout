@@ -321,6 +321,8 @@ export global Theme {
     /// Fond des cartes : tableau, panneau, menus.
     out property <brush> card: dark ? #22272e : #ffffff;
     out property <brush> border: dark ? #373e47 : #dde1e6;
+    /// Contour d'un bouton posé sur un fond de barre.
+    out property <brush> button-border: dark ? #6e7781 : #8c959f;
     out property <brush> row-alt: dark ? #262c34 : #f8f9fb;
     out property <brush> hover: dark ? #2d3440 : #eef3fb;
     out property <brush> selected: dark ? #1f3a5f : #dbe8fb;
@@ -351,6 +353,7 @@ export global Icons {
     out property <image> info: @image-url("icons/info.svg");
     out property <image> external: @image-url("icons/external.svg");
     out property <image> chevron-down: @image-url("icons/chevron-down.svg");
+    out property <image> chevron-right: @image-url("icons/chevron-right.svg");
     out property <image> minus: @image-url("icons/minus.svg");
     out property <image> plus: @image-url("icons/plus.svg");
     out property <image> close: @image-url("icons/x.svg");

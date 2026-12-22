@@ -61,26 +61,26 @@ component ProgressLine inherits Rectangle {
     }
 }
 
-/// Pastille de la surveillance, toujours visible : active (vert) ou arrêtée (gris). Un clic
-/// ouvre la surveillance.
+/// Bouton de la surveillance, toujours visible, avec une pastille verte (active) ou grise
+/// (arrêtée) : il l'ouvre à la souris ou au clavier (Entrée ou Espace).
 component WatchBadge inherits Rectangle {
     in property <WatchStatus> status;
     callback clicked();
 
-    property <bool> active: root.status != WatchStatus.stopped;
-    property <brush> ink: root.active ? Theme.online : Theme.offline;
-
-    height: 26px;
-    border-radius: 13px;
-    background: root.active ? Theme.online-soft : Theme.offline-soft;
-    border-width: touch.has-hover ? 1px : 0px;
-    border-color: root.ink;
+    height: 32px;
+    border-radius: 16px;
+    background: touch.pressed ? Theme.selected : touch.has-hover ? Theme.hover : Theme.card;
+    border-width: 1px;
+    border-color: touch.has-hover ? Theme.accent : Theme.button-border;
     accessible-role: button;
-    accessible-label: badge-text.text;
+    accessible-label: root.status == WatchStatus.elsewhere ? @tr("Surveillance active (tâche de fond)") : badge-text.text;
+    accessible-action-default => {
+        root.clicked();
+    }
 
     HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 12px;
+        padding-left: 12px;
+        padding-right: 10px;
         spacing: 6px;
 
         Rectangle {
@@ -88,15 +88,54 @@ component WatchBadge inherits Rectangle {
             width: 8px;
             height: 8px;
             border-radius: 4px;
-            background: root.ink;
+            background: root.status != WatchStatus.stopped ? Theme.online : Theme.offline;
         }
 
         badge-text := Text {
             vertical-alignment: center;
             font-weight: 600;
-            color: root.ink;
-            text: root.status == WatchStatus.running ? @tr("Surveillance active") : root.status == WatchStatus.elsewhere ? @tr("Surveillance active (tâche de fond)") : @tr("Surveillance arrêtée");
+            color: Palette.foreground;
+            text: root.status != WatchStatus.stopped ? @tr("Surveillance active") : @tr("Surveillance arrêtée");
         }
+
+        // Fenêtre étroite : cette précision est coupée la première.
+        if root.status == WatchStatus.elsewhere: Text {
+            vertical-alignment: center;
+            overflow: elide;
+            min-width: 0px;
+            color: Theme.muted;
+            text: @tr("(tâche de fond)");
+        }
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            source: Icons.chevron-right;
+            tint: Palette.foreground;
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: self.height / 2;
+        border-width: 2px;
+        border-color: Theme.accent;
     }
 
     touch := TouchArea {
@@ -888,6 +927,7 @@ export component AppWindow inherits Window {
             }
 
             WatchBadge {
+                horizontal-stretch: 0;
                 y: (parent.height - self.height) / 2;
                 status: root.watch-status;
                 clicked => {

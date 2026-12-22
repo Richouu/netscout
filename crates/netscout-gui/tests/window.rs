@@ -634,3 +634,23 @@ fn each_empty_table_says_why() {
         },
     );
 }
+
+#[test]
+fn the_watch_button_opens_from_the_keyboard() {
+    play(
+        "the_watch_button_opens_from_the_keyboard",
+        |_| {},
+        |ui, _| {
+            // Plage invalide : « Scanner », sur le chemin de Tab, ne lance rien.
+            ui.run(|window| window.set_range_text("x".into()));
+            for _ in 0..12 {
+                if ui.run(|window| window.get_watch_open()) {
+                    return;
+                }
+                ui.key(Key::Tab);
+                ui.key(Key::Space);
+            }
+            panic!("la surveillance ne s'ouvre pas au clavier");
+        },
+    );
+}

@@ -12,6 +12,9 @@ msgstr ""
 msgid "Surveillance active"
 msgstr "Monitoring active"
 
+msgid "(tâche de fond)"
+msgstr "(background task)"
+
 msgid "Surveillance active (tâche de fond)"
 msgstr "Monitoring active (background task)"
 

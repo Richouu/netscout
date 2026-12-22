@@ -129,7 +129,7 @@ impl HostTable {
     }
 
     /// Appareil connu à cette adresse (favori, départ pendant la surveillance) : éteint, il est
-    /// « Hors-ligne » et reste affiché même avec « En ligne seulement ».
+    /// « Hors-ligne » et reste affiché même avec « En ligne ».
     pub fn is_known(&self, ip: Ipv4Addr) -> bool {
         self.favorites.contains_key(&ip) || self.departed.contains(&ip)
     }
