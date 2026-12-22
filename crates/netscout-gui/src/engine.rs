@@ -39,6 +39,7 @@ use netscout_core::wol;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
+use update_notice::{Checker, Status, Trigger};
 
 use crate::batch::{Batch, Batcher};
 use crate::speed::SpeedUpdate;
@@ -142,6 +143,11 @@ pub enum UiMessage {
     PortScanEnded {
         session: u64,
         complete: bool,
+    },
+    /// Résultat de la recherche d'une version plus récente.
+    Update {
+        trigger: Trigger,
+        result: Result<Status, update_notice::Error>,
     },
 }
 
@@ -316,6 +322,31 @@ async fn network_sheet(public_ip: bool) -> UiMessage {
         sheet: Some(sheet),
         public_ip,
     }
+}
+
+/// Cherche si une version plus récente est annoncée. La requête bloque : hors du thread UI.
+pub fn spawn_update_check(
+    handle: &Handle,
+    checker: Arc<Checker>,
+    now: u64,
+    trigger: Trigger,
+    ui: UiSender,
+) {
+    handle.spawn_blocking(move || {
+        let result = checker.check(now, trigger);
+        let _ = ui.send(UiMessage::Update { trigger, result });
+    });
+}
+
+/// Ouvre une page web ; l'échec éventuel s'affiche en bas de la fenêtre.
+pub fn spawn_page(handle: &Handle, launch: Launch, ui: UiSender) {
+    handle.spawn(async move {
+        if let Err(error) = launch.spawn() {
+            let _ = ui.send(UiMessage::Notice(crate::app::capitalize(
+                &error.to_string(),
+            )));
+        }
+    });
 }
 
 /// Lance un programme externe ; l'échec éventuel revient en `ActionStatus`.

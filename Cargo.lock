@@ -3228,6 +3228,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "tracing-subscriber",
+ "update-notice",
 ]
 
 [[package]]

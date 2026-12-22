@@ -153,6 +153,19 @@ export component AppWindow inherits Window {
     in property <string> arp-status;
     in property <string> arp-command;
     in property <int> language-choice;
+    /// Recherche d'une nouvelle version : inactive tant que le logiciel n'a pas de clé publique.
+    in property <bool> update-active;
+    in property <bool> update-checking;
+    /// Explication du premier lancement ; pendant ce lancement, rien ne part avant la réponse.
+    in property <bool> update-intro;
+    /// Version annoncée ; vide sans annonce.
+    in property <string> update-banner;
+    in property <string> update-status;
+    in property <string> update-failure;
+    callback check-update();
+    callback open-update();
+    callback ignore-update();
+    callback answer-update-intro(bool);
     in-out property <string> favorite-label;
     in-out property <string> favorite-note;
     /// Plages des derniers scans, la plus récente en premier.
@@ -713,6 +726,82 @@ export component AppWindow inherits Window {
                 color: Theme.muted;
                 font-size: 12px;
                 wrap: word-wrap;
+            }
+        }
+
+        if root.update-intro: HorizontalLayout {
+            padding-left: Layout.gutter;
+            padding-right: Layout.gutter;
+            padding-top: 12px;
+
+            Banner {
+                accent: Theme.accent;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 10px;
+
+                    Text {
+                        // Sans cela, la hauteur compte une seule ligne et le texte est coupé.
+                        min-height: self.preferred-height;
+                        wrap: word-wrap;
+                        color: Palette.foreground;
+                        text: @tr("NetScout consulte un fichier d'annonce sur GitHub au maximum une fois par jour pour vous signaler les nouvelles versions. GitHub voit votre adresse IP, l'heure de la requête et le nom du logiciel. NetScout n'envoie aucun résultat de scan et ne télécharge ni n'installe de mise à jour. Vous pouvez changer ce choix dans les Réglages.");
+                    }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: 12px;
+
+                        Button {
+                            text: @tr("Compris");
+                            primary: true;
+                            clicked => {
+                                root.answer-update-intro(true);
+                            }
+                        }
+
+                        Button {
+                            text: @tr("Ne pas vérifier");
+                            clicked => {
+                                root.answer-update-intro(false);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if root.update-banner != "": HorizontalLayout {
+            padding-left: Layout.gutter;
+            padding-right: Layout.gutter;
+            padding-top: 12px;
+
+            Banner {
+                accent: Theme.accent;
+
+                Text {
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    color: Palette.foreground;
+                    text: root.update-banner;
+                }
+
+                Button {
+                    text: @tr("Voir la version");
+                    primary: true;
+                    clicked => {
+                        root.open-update();
+                    }
+                }
+
+                Button {
+                    text: @tr("Ignorer cette version");
+                    clicked => {
+                        root.ignore-update();
+                    }
+                }
             }
         }
 
@@ -1328,6 +1417,13 @@ export component AppWindow inherits Window {
         arp-status: root.arp-status;
         arp-command: root.arp-command;
         language: root.language-choice;
+        update-active: root.update-active;
+        update-checking: root.update-checking;
+        update-status: root.update-status;
+        update-failure: root.update-failure;
+        check-update => {
+            root.check-update();
+        }
         copy(text) => {
             root.copy-text(text);
         }

@@ -38,6 +38,8 @@ Requires:       libXi.so.6()(64bit)
 Requires:       libXrandr.so.2()(64bit)
 Requires:       libEGL.so.1()(64bit)
 Requires:       hicolor-icon-theme
+# Recherche des nouvelles versions.
+Requires:       curl
 
 Recommends:     xdg-utils
 Recommends:     xdg-desktop-portal
