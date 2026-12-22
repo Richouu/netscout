@@ -848,8 +848,8 @@ async fn receive_messages(
             UiMessage::WatchEnded(result) => watch::ended(&window, &mut state, result),
             UiMessage::WatchJournal(result) => watch::journal_loaded(&window, &mut state, result),
             UiMessage::WatchPoll => watch::poll(&window, &mut state),
-            UiMessage::WatchBackground(result) => {
-                watch::background_changed(&window, &mut state, result);
+            UiMessage::WatchBackground(change) => {
+                watch::background_changed(&window, &mut state, &change);
             }
             UiMessage::WatchNotified(result) => watch::notified(&window, result),
             UiMessage::Diagnose { session, sample } => {

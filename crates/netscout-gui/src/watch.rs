@@ -378,11 +378,21 @@ pub fn save(window: &AppWindow, state: &mut UiState) -> bool {
     true
 }
 
+/// Fin d'une activation ou d'un retrait de la tâche de fond.
+#[derive(Debug)]
+pub struct BackgroundChange {
+    /// Ce qui était demandé : `true` pour l'activer.
+    requested: bool,
+    /// État relu après coup, même en cas d'échec.
+    active: bool,
+    error: Option<String>,
+}
+
 fn set_background(window: &AppWindow, state: &UiState, enable: bool) {
     window.set_watch_busy(true);
     let ui = state.ui_tx.clone();
     state.handle.spawn_blocking(move || {
-        let result = Background::new()
+        let error = Background::new()
             .and_then(|tasks| {
                 if enable {
                     let program = std::env::current_exe()
@@ -394,25 +404,29 @@ fn set_background(window: &AppWindow, state: &UiState, enable: bool) {
                                     .into(),
                             )
                         })?;
-                    tasks.enable(&program)?;
+                    tasks.enable(&program)
                 } else {
-                    tasks.disable()?;
+                    tasks.disable()
                 }
-                Ok(tasks.is_enabled())
             })
-            .map_err(|error| error.to_string());
-        let _ = ui.send(UiMessage::WatchBackground(result));
+            .err()
+            .map(|error| error.to_string());
+        let _ = ui.send(UiMessage::WatchBackground(BackgroundChange {
+            requested: enable,
+            active: Background::new().is_ok_and(|tasks| tasks.is_enabled()),
+            error,
+        }));
     });
 }
 
-pub fn background_changed(window: &AppWindow, state: &mut UiState, result: Result<bool, String>) {
+pub fn background_changed(window: &AppWindow, state: &mut UiState, change: &BackgroundChange) {
     window.set_watch_busy(false);
-    match result {
-        Ok(enabled) => {
-            state.watch.background = enabled;
-            window.set_watch_background_active(enabled);
+    state.watch.background = change.active;
+    window.set_watch_background_active(change.active);
+    match &change.error {
+        None => {
             window.set_watch_info(
-                if enabled {
+                if change.active {
                     tr("Tâche de fond activée : la surveillance continue fenêtre fermée.")
                 } else {
                     tr("Tâche de fond désactivée et retirée.")
@@ -420,21 +434,20 @@ pub fn background_changed(window: &AppWindow, state: &mut UiState, result: Resul
                 .into(),
             );
         }
-        Err(error) => {
-            window.set_watch_error(capitalize(&error).into());
+        Some(error) => {
+            window.set_watch_error(capitalize(error).into());
             if !window.get_watch_open() {
-                // Seul un changement est demandé : l'inverse de l'état connu.
-                let notice = if state.watch.background {
-                    trf("Impossible de désactiver la tâche de fond : {}", &[&error])
+                let notice = if change.requested {
+                    trf("Impossible d'activer la tâche de fond : {}", &[error])
                 } else {
-                    trf("Impossible d'activer la tâche de fond : {}", &[&error])
+                    trf("Impossible de désactiver la tâche de fond : {}", &[error])
                 };
                 window.set_notice(notice.into());
             }
         }
     }
     let mut form = window.get_watch_form();
-    form.background = state.watch.background;
+    form.background = change.active;
     window.set_watch_form(form);
     refresh_status(window, state);
 }

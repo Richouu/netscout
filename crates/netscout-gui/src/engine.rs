@@ -43,6 +43,7 @@ use update_notice::{Checker, Status, Trigger};
 
 use crate::batch::{Batch, Batcher};
 use crate::speed::SpeedUpdate;
+use crate::watch::BackgroundChange;
 
 /// Cadence d'envoi vers l'interface : fluide à l'œil, sans saturer le thread UI.
 const FLUSH_INTERVAL: Duration = Duration::from_millis(80);
@@ -119,7 +120,7 @@ pub enum UiMessage {
     /// Relecture périodique demandée par le dialogue ouvert.
     WatchPoll,
     /// Tâche de fond activée ou retirée : son nouvel état.
-    WatchBackground(Result<bool, String>),
+    WatchBackground(BackgroundChange),
     WatchNotified(Result<(), String>),
     /// Sonde du diagnostic ; `session` écarte celles d'un diagnostic arrêté.
     Diagnose {

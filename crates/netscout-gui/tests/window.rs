@@ -139,8 +139,8 @@ fn play(test: &str, prepare: impl Fn(&Paths), scenario: impl FnOnce(Ui, Paths) +
     }
     .save(&paths.settings_file())
     .unwrap();
-    prepare(&paths);
     let programs = program_folder(&dir.0);
+    prepare(&paths);
     let output = Command::new(&copy)
         .args([test, "--exact", "--nocapture"])
         .env(CHILD, &dir.0)
@@ -514,6 +514,7 @@ fn the_watch_and_network_forms_ask_too() {
 }
 
 /// Change la case de la tâche de fond, ferme et répond « Enregistrer ».
+#[cfg(target_os = "linux")]
 fn save_background_on_close(ui: &Ui, enable: bool) {
     ui.run(|window| window.invoke_show_watch());
     ui.settle();
@@ -527,6 +528,10 @@ fn save_background_on_close(ui: &Ui, enable: bool) {
     assert_eq!(ui.question(), Question::SaveWatch);
     ui.key(Key::Return);
     assert!(!ui.run(|window| window.get_watch_open()));
+}
+
+#[cfg(target_os = "linux")]
+fn wait_for_background_failure(ui: &Ui, enable: bool) {
     let failure = if enable {
         "Impossible d'activer la tâche de fond : "
     } else {
@@ -537,12 +542,16 @@ fn save_background_on_close(ui: &Ui, enable: bool) {
     });
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn a_background_task_refused_after_closing_is_reported() {
     play(
         "a_background_task_refused_after_closing_is_reported",
         |_| {},
-        |ui, _| save_background_on_close(&ui, true),
+        |ui, _| {
+            save_background_on_close(&ui, true);
+            wait_for_background_failure(&ui, true);
+        },
     );
 }
 
@@ -556,7 +565,54 @@ fn a_background_task_that_will_not_stop_is_reported() {
             std::fs::create_dir_all(&units).unwrap();
             std::fs::write(units.join("netscout-watch.service"), "").unwrap();
         },
-        |ui, _| save_background_on_close(&ui, false),
+        |ui, _| {
+            save_background_on_close(&ui, false);
+            wait_for_background_failure(&ui, false);
+        },
+    );
+}
+
+/// Pendant l'activation, l'unité existe déjà : rouvrir la fenêtre ne doit pas faire croire
+/// qu'elle a réussi, ni changer ce que dit l'échec.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_slow_background_failure_shows_the_real_state() {
+    play(
+        "a_slow_background_failure_shows_the_real_state",
+        |paths| {
+            let dir = paths.data.parent().unwrap();
+            std::fs::write(dir.join("netscout-cli"), "").unwrap();
+            // Écrit par un shell : ce processus ne garde pas le script ouvert en écriture.
+            let written = Command::new("/bin/sh")
+                .current_dir(dir.join("bin"))
+                .args(["-c", "rm systemctl && printf '#!/bin/sh\\n/bin/sleep 1\\nexit 1\\n' > systemctl && chmod +x systemctl"])
+                .status()
+                .unwrap();
+            assert!(written.success());
+        },
+        |ui, _| {
+            for close_again in [false, true] {
+                save_background_on_close(&ui, true);
+                ui.run(|window| window.set_notice(SharedString::new()));
+                std::thread::sleep(Duration::from_millis(300));
+                ui.run(|window| window.invoke_show_watch());
+                assert!(ui.run(|window| window.get_watch_busy()));
+                assert!(ui.run(|window| window.get_watch_form().background));
+                if close_again {
+                    ui.settle();
+                    ui.key(Key::Escape);
+                    wait_for_background_failure(&ui, true);
+                    ui.run(|window| window.invoke_show_watch());
+                } else {
+                    ui.wait("échec dans la fenêtre", |window| !window.get_watch_busy());
+                    assert_ne!(ui.run(|window| window.get_watch_error()), "");
+                }
+                assert!(!ui.run(|window| window.get_watch_form().background));
+                ui.settle();
+                ui.key(Key::Escape);
+                assert!(!ui.run(|window| window.get_watch_open()));
+            }
+        },
     );
 }
 
