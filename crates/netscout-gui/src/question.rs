@@ -73,7 +73,9 @@ pub fn discard(window: &AppWindow, state: &mut UiState) {
 }
 
 pub fn dismiss_settings(window: &AppWindow, state: &UiState) {
-    if window.get_settings_form() == library::settings_form(&state.settings) {
+    let mut opened = library::settings_form(&state.settings);
+    opened.update_check = state.updates.shown.get();
+    if window.get_settings_form() == opened {
         window.set_settings_open(false);
     } else {
         ask(window, Question::SaveSettings, "");

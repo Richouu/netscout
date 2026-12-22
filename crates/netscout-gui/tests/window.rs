@@ -473,6 +473,42 @@ fn a_modified_form_is_never_closed_silently() {
     );
 }
 
+/// Une autre fenêtre a changé la vérification des versions : la case montre son choix.
+#[test]
+fn the_update_box_is_compared_to_what_it_showed() {
+    play(
+        "the_update_box_is_compared_to_what_it_showed",
+        |_| {},
+        |ui, paths| {
+            let mut stored = Settings::load(&paths.settings_file()).unwrap();
+            assert!(!stored.update_check);
+            stored.update_check = true;
+            stored.save(&paths.settings_file()).unwrap();
+
+            ui.run(|window| window.invoke_show_settings());
+            ui.settle();
+            assert!(ui.run(|window| window.get_settings_form().update_check));
+            ui.key(Key::Escape);
+            assert_eq!(ui.question(), Question::None, "rien n'a été touché");
+            assert!(!settings_open(&ui));
+
+            ui.run(|window| window.invoke_show_settings());
+            ui.settle();
+            ui.run(|window| {
+                let mut form = window.get_settings_form();
+                form.update_check = false;
+                window.set_settings_form(form);
+            });
+            ui.key(Key::Escape);
+            assert_eq!(ui.question(), Question::SaveSettings);
+            ui.key(Key::Return);
+            assert!(!settings_open(&ui));
+            let stored = Settings::load(&paths.settings_file()).unwrap();
+            assert!(!stored.update_check, "le choix est enregistré");
+        },
+    );
+}
+
 #[test]
 fn the_watch_and_network_forms_ask_too() {
     play(
