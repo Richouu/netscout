@@ -333,9 +333,7 @@ mod tests {
     async fn finds_listening_ports() {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let open = listener.local_addr().unwrap().port();
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let closed_port = closed.local_addr().unwrap().port();
-        drop(closed);
+        let (_reserved, closed_port) = crate::test_support::closed_port();
         let (tx, mut rx) = mpsc::channel(64);
         let (found, complete) = scan(
             Ipv4Addr::LOCALHOST,
