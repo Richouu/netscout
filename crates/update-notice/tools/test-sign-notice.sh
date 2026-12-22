@@ -31,6 +31,13 @@ elif args[:1] == ["api"] and args[-1].startswith(api + "/assets/"):
     sys.stdout.buffer.write(open(fake + "/assets/" + args[-1].split("/")[-1], "rb").read())
 elif args == ["api", api + "/latest"]:
     print(json.dumps(next(r for r in releases if r.get("latest"))))
+elif args[:1] == ["api"] and args[-1].startswith("repos/exemple/essai/git/matching-refs/tags/"):
+    tag = args[-1].split("/")[-1]
+    print(json.dumps([{"ref": "refs/tags/" + t} for t in (tag, tag + "0")
+        if t != tag or any(r.get("tagged") and r["tag_name"] == t for r in releases)]))
+elif args[:1] == ["api"] and args[-1].startswith("repos/exemple/essai/git/ref/tags/"):
+    release = next(r for r in releases if r["tag_name"] == args[-1].split("/")[-1])
+    print(json.dumps({"object": {"sha": release["target_commitish"]}}))
 elif args[:3] == ["api", "-X", "PATCH"] and args[4:] == ["-F", "draft=false", "-f", "make_latest=true"]:
     for release in releases:
         release["latest"] = args[3] == f"{api}/{release['id']}"
@@ -69,28 +76,40 @@ line beta "$(sed -n 2p "$work/real.pub")" > "$work/beta.conf"
 line stable "$(sed -n 2p "$here/../testdata/test-key.pub")" > "$work/test.conf"
 line stable "" > "$work/empty.conf"
 
-# draft VERSION [LIGNE INTÉGRÉE] : un brouillon avec une archive, un installateur et leurs sommes.
+sha=0123456789abcdef0123456789abcdef01234567
+# draft VERSION [LIGNE INTÉGRÉE [FORME]] : un brouillon et son lot local, avec un paquet, un
+# installateur, les sources et leurs sommes. Le paquet et les sources ont toujours la bonne ligne à
+# côté du programme. FORME : sources (aucun paquet) ou text (le programme n'en est pas un).
 draft() {
-    change ". + [{id: (length + 100), tag_name: \"v$1\", draft: true, prerelease: false, assets: []}]"
-    rm -rf "$work/pack"
-    mkdir "$work/pack"
-    { printf 'binaire\0'; cat "$work/${2:-real}.conf"; } > "$work/pack/essai"
+    change ". + [{id: (length + 100), tag_name: \"v$1\", draft: true, prerelease: false, target_commitish: \"$sha\", assets: []}]"
+    lot=$work/lot-$1
+    mkdir -p "$lot" "$work/pack/usr/bin" "$work/pack/usr/lib/essai" "$work/pack/packaging"
+    magic='\177ELF'
+    [ "${3:-}" != text ] || magic='#!/bin/sh'
+    { printf "$magic\0\0"; cat "$work/${2:-real}.conf"; } > "$work/pack/usr/bin/essai"
+    cp "$work/real.conf" "$work/pack/packaging/update-notice.conf"
+    tar -C "$work/pack" -czf "$lot/essai-$1.tar.gz" packaging
+    tar -C "$work/pack" -czf "$lot/essai-$1-vendor.tar.gz" usr/lib
+    if [ "${3:-}" != sources ]; then
+        tar -C "$work/pack" -czf "$lot/essai-$1-1-x86_64.pkg.tar.gz" usr packaging
+        echo compressé > "$lot/essai-$1-windows-x64-setup.exe"
+    fi
+    rm -r "$work/pack"
     (
-        cd "$work/pack"
-        tar -czf "essai-$1-1-x86_64.pkg.tar.gz" essai
-        echo compressé > "essai-$1-windows-x64-setup.exe"
-        rm essai
+        cd "$lot"
         sha256sum essai-* > SHA256SUMS
         "$GH" release upload "v$1" --repo exemple/essai essai-* SHA256SUMS
     )
 }
 
 count=0
+wanted=$sha
 config=real
 run() {
     command=$1
     version=$2
     shift 2
+    [ "$command" != publish ] || set -- --packages "$work/${lot_name:-lot-$version}" --commit "$wanted" "$@"
     "$here/sign-notice.sh" "$command" --config "$work/$config.conf" --version "$version" "$@" \
         > "$work/out" 2>&1
 }
@@ -205,9 +224,29 @@ cp "$FAKE/assets/1" "$work/keep"
 echo trop >> "$FAKE/assets/1"
 refuses "paquet modifié" "ne correspond pas à SHA256SUMS" publish 0.9.0 --yes
 cp "$work/keep" "$FAKE/assets/1"
+wanted=main
+refuses "commit abrégé ou branche" "--commit" publish 0.9.0 --yes
+wanted=1123456789abcdef0123456789abcdef01234567
+refuses "autre commit" "ne vise pas le commit" publish 0.9.0 --yes
+wanted=$sha
+change '(.[] | select(.draft) | .tagged) = true'
+refuses "tag déjà créé" "existe déjà" publish 0.9.0 --yes
+cp "$work/good.json" "$FAKE/releases.json"
+lot_name=absent
+refuses "sans lot local" "--packages" publish 0.9.0 --yes
+cp -R "$work/lot-0.9.0" "$work/autre"
+lot_name=autre
+echo trop >> "$work/autre/essai-0.9.0-windows-x64-setup.exe"
+refuses "installateur local différent" "ne correspond pas à SHA256SUMS" publish 0.9.0 --yes
+(cd "$work/autre" && sha256sum essai-* > SHA256SUMS)
+refuses "autre lot local" "n'est pas celui de" publish 0.9.0 --yes
+lot_name=''
 
 meanwhile "signature retirée après le contrôle" "a changé" \
     '(.[] | select(.draft) | .assets) |= map(select(.name | endswith("minisig") | not))'
+meanwhile "commit changé après le contrôle" "a changé" \
+    '(.[] | select(.draft) | .target_commitish) = "main"'
+meanwhile "tag créé après le contrôle" "existe déjà" '(.[] | select(.draft) | .tagged) = true'
 meanwhile "plus récente publiée après le contrôle" "pas plus récente que 0.10.0" \
     '. + [{id: 50, tag_name: "v0.10.0", draft: false, prerelease: false, assets: []}]'
 meanwhile "publiée ailleurs après le contrôle" "déjà publiée" \
@@ -222,11 +261,18 @@ passes "publication" publish 0.9.0 --yes
 published 0.9.0 || broken "publication"
 refuses "avis après la publication" "déjà publiée" attach 0.9.0 --dir "$a"
 
-# Paquets construits avec une autre ligne que celle de --config.
-draft 0.9.1 other
-passes "0.9.1 signée" sign 0.9.1 --key "$key" --dir "$work/0.9.1" --yes
-passes "0.9.1 jointe" attach 0.9.1 --dir "$work/0.9.1"
-refuses "paquet d'une autre clé" "pas construit avec la ligne" publish 0.9.1 --yes
+# Paquets qui ne prouvent pas que le programme lit cet avis.
+n=1
+for shape in "other package|sans la ligne" "real sources|aucun paquet avec un programme" \
+    "real text|n'est pas un exécutable"; do
+    v=0.9.$n
+    # shellcheck disable=SC2086
+    draft $v ${shape%%|*}
+    passes "$v signée" sign $v --key "$key" --dir "$work/$v" --yes
+    passes "$v jointe" attach $v --dir "$work/$v"
+    refuses "forme ${shape%%|*}" "${shape#*|}" publish $v --yes
+    n=$((n + 1))
+done
 draft 0.8.5
 passes "ancienne version signée" sign 0.8.5 --key "$key" --dir "$work/0.8.5" --yes
 passes "ancienne version jointe" attach 0.8.5 --dir "$work/0.8.5"

@@ -6,16 +6,19 @@
 #   sign-notice.sh sign    --config FICHIER --version X.Y.Z --key CLE_SECRETE --dir DOSSIER
 #                          [--date AAAA-MM-JJ] [--yes]
 #   sign-notice.sh attach  --config FICHIER --version X.Y.Z --dir DOSSIER
-#   sign-notice.sh publish --config FICHIER --version X.Y.Z [--yes]
+#   sign-notice.sh publish --config FICHIER --version X.Y.Z --packages DOSSIER
+#                          --commit SHA [--yes]
 #
 # 1. sign crée avis.json et avis.json.minisig dans DOSSIER, et les relit avec la clé publique.
 #    C'est la seule étape qui demande la clé secrète ; minisign demande son mot de passe.
 # 2. attach les joint au brouillon vX.Y.Z, qui doit déjà contenir les paquets et SHA256SUMS.
-# 3. publish télécharge tout le brouillon et contrôle l'avis, les sommes et la ligne d'annonce
-#    intégrée aux paquets, puis publie la version et la marque « Latest ». Elle refuse une version
+# 3. publish télécharge tout le brouillon et contrôle l'avis, puis les paquets : ce sont ceux du
+#    lot local --packages, déjà vérifié, avec son SHA256SUMS, et le programme de chacun contient la
+#    ligne d'annonce de --config. Le brouillon doit viser le commit --commit, en entier, et le tag
+#    créé par GitHub est relu après la publication. Elle publie la version et la marque « Latest ». Elle refuse une version
 #    qui n'est pas au-dessus de toutes celles déjà publiées, et tout état qu'elle ne sait pas lire.
 #    Tout est relu après la confirmation. GitHub ne sait pas publier « si rien n'a changé » : ne
-#    lancer qu'une publication à la fois, et ne pas toucher au brouillon pendant ce temps.
+#    lancer qu'une publication à la fois, et ne toucher ni au brouillon ni aux tags pendant ce temps.
 #
 # --config est le fichier intégré au logiciel (packaging/update-notice.conf) : produit, canal,
 # dépôt et clé publique viennent de lui seul.
@@ -51,7 +54,7 @@ need() {
 command=$1
 shift
 case $command in sign | attach | publish) ;; *) usage ;; esac
-config='' version='' dir='' key='' yes=''
+config='' version='' dir='' key='' packages='' commit='' yes=''
 date=$(date +%F)
 while [ $# -gt 0 ]; do
     case $1 in
@@ -64,6 +67,8 @@ while [ $# -gt 0 ]; do
         --dir) dir=$2 ;;
         --key) key=$2 ;;
         --date) date=$2 ;;
+        --packages) packages=$2 ;;
+        --commit) commit=$2 ;;
         *) usage ;;
     esac
     shift 2
@@ -154,9 +159,9 @@ read_draft() {
     [ -z "$(uniq -d "$work/assets")" ] || fail "deux fichiers du même nom dans le brouillon"
 }
 
-# Ce qui identifie le brouillon contrôlé : son numéro et chacun de ses fichiers.
+# Ce qui identifie le brouillon contrôlé : son numéro, son commit et chacun de ses fichiers.
 fingerprint() {
-    jq -S '{id, tag_name, assets: [.assets[] | {id, name, size, digest, updated_at}] | sort_by(.id)}' "$1"
+    jq -S '{id, tag_name, target_commitish, assets: [.assets[] | {id, name, size, digest, updated_at}] | sort_by(.id)}' "$1"
 }
 
 # Télécharge dans $work/draft les fichiers nommés, ou tous.
@@ -183,35 +188,61 @@ check_newest() {
     fi
 }
 
-# Les sommes couvrent tous les paquets, et chaque paquet lisible contient la ligne de --config.
+# Un tag déjà là l'emporterait sur le commit visé par le brouillon.
+check_no_tag() {
+    "$gh" api "repos/$repository/git/matching-refs/tags/v$version" > "$work/tags.json" &&
+        jq -e --arg ref "refs/tags/v$version" 'type == "array" and all(.[]; .ref != $ref)' \
+            "$work/tags.json" > /dev/null || fail "le tag v$version existe déjà ou est illisible"
+}
+
+# Le fichier $1 est un programme Linux ou Windows qui contient la ligne de --config.
+check_program() {
+    case $(head -c 4 "$1" | od -An -tx1 | tr -d ' \n') in
+        7f454c46 | 4d5a*) ;;
+        *) fail "$2 : le programme $product n'est pas un exécutable" ;;
+    esac
+    grep -aqF -- "$line" "$1" ||
+        fail "$2 : programme construit sans la ligne update-notice de $config"
+}
+
+# Le brouillon contient exactement le lot local. Les sources ne prouvent rien sur les programmes :
+# il faut au moins un paquet dont le programme a été lu.
 check_packages() {
     grep -vxF -e "$notice" -e "$signature" -e "$sums" "$work/assets" > "$work/packages" ||
         fail "le brouillon ne contient aucun paquet"
     [ -f "$work/draft/$sums" ] || fail "$sums absent du brouillon"
+    cmp -s "$packages/$sums" "$work/draft/$sums" || fail "$sums n'est pas celui de $packages"
     sed 's/^[0-9a-f]\{64\} [ *]//' "$work/draft/$sums" | sort | cmp -s - "$work/packages" ||
         fail "$sums ne correspond pas à la liste des paquets"
-    (cd "$work/draft" && sha256sum --strict --quiet -c "$sums") > /dev/null 2>&1 ||
-        fail "un paquet ne correspond pas à $sums"
+    for place in "$packages" "$work/draft"; do
+        (cd "$place" && sha256sum --strict --quiet -c "$sums") > /dev/null 2>&1 ||
+            fail "un paquet de $place ne correspond pas à $sums"
+    done
     checked=0
     while IFS= read -r name; do
         case $name in
-            "$product-$version"[-.]*) ;;
-            *) fail "$name n'est pas un paquet de $product $version" ;;
-        esac
-        case $name in
-            *-setup.exe)
-                echo "Non contrôlé : $name (installateur compressé)"
+            "$product-$version.tar.gz" | "$product-$version-vendor.tar.gz") continue ;;
+            "$product-$version"-*-setup.exe)
+                echo "Somme seule contrôlée : $name (installateur compressé)"
                 continue
                 ;;
-            *.zip | *.rpm | *.tar.*) bsdtar -xOf "$work/draft/$name" > "$work/content" ||
-                fail "$name illisible" ;;
-            *) cp "$work/draft/$name" "$work/content" ;;
+            "$product-$version"-*.exe) cp "$work/draft/$name" "$work/program" ;;
+            "$product-$version"-*.zip | "$product-$version"-*.rpm | "$product-$version"-*.tar.*)
+                rm -rf "$work/open"
+                mkdir "$work/open"
+                bsdtar -xf "$work/draft/$name" -C "$work/open" || fail "$name illisible"
+                # Fichiers seulement : un paquet a aussi des dossiers au nom du produit.
+                find "$work/open" -type f \( -name "$product" -o -name "$product.exe" \) > "$work/found"
+                [ "$(wc -l < "$work/found")" -eq 1 ] ||
+                    fail "$name ne contient pas un et un seul programme $product"
+                cp "$(cat "$work/found")" "$work/program"
+                ;;
+            *) fail "$name n'est pas un paquet connu de $product $version" ;;
         esac
-        grep -aqF -- "$line" "$work/content" ||
-            fail "$name n'est pas construit avec la ligne update-notice de $config"
+        check_program "$work/program" "$name"
         checked=$((checked + 1))
     done < "$work/packages"
-    [ "$checked" -gt 0 ] || fail "aucun paquet n'a pu être contrôlé"
+    [ "$checked" -gt 0 ] || fail "aucun paquet avec un programme $product lisible"
 }
 
 case $command in
@@ -255,16 +286,22 @@ case $command in
         echo "Ensuite : sign-notice.sh publish."
         ;;
     publish)
+        matches "$commit" '^[0-9a-f]{40}$' || fail "--commit : les 40 caractères du commit publié"
+        [ -f "$packages/$sums" ] || fail "--packages : dossier du lot local, avec son $sums"
         need "$gh" jq bsdtar flock
         exec 9> "${XDG_RUNTIME_DIR:-/tmp}/sign-notice-$(printf %s "$repository" | tr / _).lock"
         flock -n 9 || fail "une autre publication de $repository est en cours"
         read_draft
+        [ "$(jq -r .target_commitish "$work/draft.json")" = "$commit" ] ||
+            fail "le brouillon ne vise pas le commit $commit"
+        check_no_tag
         check_newest
         download
         verify "$work/draft"
         check_packages
         fingerprint "$work/draft.json" > "$work/before"
         echo "Version  : $repository v$version, aujourd'hui en brouillon (la plus haute publiée : ${highest:-aucune})"
+        echo "Commit   : $commit"
         echo "Avis     : $(cat "$work/draft/$notice")"
         echo "Fichiers :"
         sed 's/^/  /' "$work/assets"
@@ -273,6 +310,7 @@ case $command in
         check_newest
         fingerprint "$work/draft.json" | cmp -s - "$work/before" ||
             fail "le brouillon a changé depuis le contrôle : rien n'est publié"
+        check_no_tag
         id=$(jq .id "$work/draft.json")
         "$gh" api -X PATCH "repos/$repository/releases/$id" -F draft=false -f make_latest=true \
             > "$work/published.json" || fail "publication refusée ou incertaine : vérifier sur GitHub"
@@ -280,6 +318,9 @@ case $command in
             fail "publiée, mais la dernière version est illisible : vérifier sur GitHub"
         fingerprint "$work/latest.json" | cmp -s - "$work/before" ||
             fail "publiée, mais la dernière version n'est pas celle contrôlée : vérifier sur GitHub"
+        "$gh" api "repos/$repository/git/ref/tags/v$version" > "$work/tag.json" &&
+            [ "$(jq -r .object.sha "$work/tag.json")" = "$commit" ] ||
+            fail "publiée, mais le tag v$version ne désigne pas $commit : vérifier sur GitHub"
         [ "$(jq .immutable "$work/latest.json")" = true ] ||
             echo "ATTENTION : GitHub n'a pas figé cette version (réglage « immutable releases » du dépôt)."
         echo "Version v$version publiée avec son avis."
