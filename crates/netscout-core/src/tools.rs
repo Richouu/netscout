@@ -78,13 +78,15 @@ pub struct Terminal {
 impl Terminal {
     /// Arguments à donner au terminal pour qu'il lance `command`.
     pub fn wrap(&self, command: Vec<String>) -> Vec<String> {
+        let program = self.program.display().to_string();
         let prefix: &[&str] = match self.style {
             TerminalStyle::DashE => &["-e"],
             TerminalStyle::DoubleDash => &["--"],
             TerminalStyle::DashX => &["-x"],
             TerminalStyle::Direct => &[],
             TerminalStyle::WeztermStart => &["start", "--"],
-            TerminalStyle::CmdStart => &["/c", "start", "NetScout SSH", "cmd", "/k"],
+            // Chemin complet : `start` chercherait « cmd » d'abord dans le dossier courant.
+            TerminalStyle::CmdStart => &["/c", "start", "NetScout SSH", &program, "/k"],
         };
         prefix
             .iter()
@@ -189,6 +191,20 @@ mod tests {
         assert_eq!(
             terminal(TerminalStyle::WeztermStart).wrap(ssh()),
             ["start", "--", "ssh", "10.0.0.1"]
+        );
+        let console = Terminal {
+            program: PathBuf::from(r"C:\Windows\System32\cmd.exe"),
+            style: TerminalStyle::CmdStart,
+        };
+        assert_eq!(
+            console.wrap(ssh())[..5],
+            [
+                "/c",
+                "start",
+                "NetScout SSH",
+                r"C:\Windows\System32\cmd.exe",
+                "/k"
+            ]
         );
     }
 
