@@ -105,7 +105,7 @@ pub(crate) enum TcpVerdict {
     Inconclusive,
 }
 
-pub(crate) fn classify_connect<T>(result: &io::Result<T>) -> TcpVerdict {
+fn classify_connect<T>(result: &io::Result<T>) -> TcpVerdict {
     match result {
         Ok(_) => TcpVerdict::Open,
         Err(error) => match error.kind() {
@@ -121,16 +121,86 @@ pub(crate) fn classify_connect<T>(result: &io::Result<T>) -> TcpVerdict {
 /// Connexion d'une sonde. Windows renvoie le SYN après un refus (RST), quatre fois à 500 ms
 /// d'écart : un port fermé n'y était signalé qu'au bout de 2 s, après le délai de la sonde, et
 /// l'hôte qui refuse la connexion passait pour muet. Sans ces nouvelles tentatives, comme le
-/// font libuv et Chromium, le refus arrive aussitôt.
-pub(crate) async fn connect(address: SocketAddr) -> io::Result<TcpStream> {
+/// font libuv et Chromium, le refus arrive aussitôt ; voir [`refusal_delay`] pour les anciens
+/// Windows.
+async fn connect(address: SocketAddr) -> io::Result<TcpStream> {
     let socket = TcpSocket::new_v4()?;
     #[cfg(windows)]
-    no_syn_retransmissions(&socket);
+    limit_syn_retransmissions(&socket);
     socket.connect(address).await
 }
 
+/// Issue d'une connexion et temps de réponse de l'hôte ; `None` sans réponse dans le délai.
+pub(crate) async fn try_port(
+    address: SocketAddr,
+    timeout: Duration,
+) -> Option<(TcpVerdict, Duration)> {
+    let delay = refusal_delay();
+    let limit = answer_limit(timeout, delay);
+    let started = Instant::now();
+    let result = tokio::time::timeout(limit, connect(address)).await.ok()?;
+    let elapsed = started.elapsed();
+    let verdict = classify_connect(&result);
+    let rtt = match verdict {
+        TcpVerdict::Refused => elapsed.saturating_sub(delay),
+        _ => elapsed,
+    };
+    Some((verdict, rtt))
+}
+
+/// Temps que le système garde un refus pour lui avant de le signaler.
+fn refusal_delay() -> Duration {
+    #[cfg(windows)]
+    if syn_retransmissions(windows_build()) == ONE_RETRANSMISSION {
+        return Duration::from_millis(500);
+    }
+    Duration::ZERO
+}
+
+/// Un délai de sonde plus court que [`refusal_delay`] manquerait tous les refus.
+fn answer_limit(timeout: Duration, refusal_delay: Duration) -> Duration {
+    if refusal_delay.is_zero() {
+        timeout
+    } else {
+        timeout.max(refusal_delay + Duration::from_millis(250))
+    }
+}
+
+#[cfg(any(windows, test))]
+const ONE_RETRANSMISSION: u8 = 1;
+
+/// Windows Server 2016 (14393) lit « aucune nouvelle tentative » comme 254 tentatives, donc
+/// deux minutes d'attente. Une seule est le minimum qu'il accepte : le refus arrive en 500 ms.
+/// Windows 10 1809 et Server 2019 (17763) acceptent de n'en faire aucune.
+#[cfg(any(windows, test))]
+fn syn_retransmissions(build: u32) -> u8 {
+    if build < 17_763 {
+        ONE_RETRANSMISSION
+    } else {
+        // TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS, réduite à un octet comme dans libuv.
+        0xFE
+    }
+}
+
 #[cfg(windows)]
-fn no_syn_retransmissions(socket: &TcpSocket) {
+fn windows_build() -> u32 {
+    use windows_sys::Wdk::System::SystemServices::RtlGetVersion;
+    use windows_sys::Win32::System::SystemInformation::OSVERSIONINFOW;
+
+    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *BUILD.get_or_init(|| {
+        let mut version = OSVERSIONINFOW {
+            dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+            ..OSVERSIONINFOW::default()
+        };
+        // SAFETY : `version` annonce sa propre taille et vit pendant tout l'appel.
+        unsafe { RtlGetVersion(&raw mut version) };
+        version.dwBuildNumber
+    })
+}
+
+#[cfg(windows)]
+fn limit_syn_retransmissions(socket: &TcpSocket) {
     use std::os::windows::io::AsRawSocket;
 
     use windows_sys::Win32::Networking::WinSock::{
@@ -140,8 +210,7 @@ fn no_syn_retransmissions(socket: &TcpSocket) {
 
     let parameters = TCP_INITIAL_RTO_PARAMETERS {
         Rtt: TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS,
-        // Même valeur, réduite à un octet comme dans libuv (le champ est un UCHAR).
-        MaxSynRetransmissions: 0xFE,
+        MaxSynRetransmissions: syn_retransmissions(windows_build()),
     };
     let mut returned = 0u32;
     // SAFETY : socket ouverte ; `parameters` et `returned` vivent pendant l'appel synchrone.
@@ -172,10 +241,8 @@ pub(crate) async fn tcp_probe(ip: Ipv4Addr, ctx: &ProbeContext) -> Option<Alive>
         let timeout = ctx.timeout;
         attempts.spawn(async move {
             let _permit = sockets.acquire_owned().await.ok()?;
-            let started = Instant::now();
-            let address = SocketAddr::from((ip, port));
-            let result = tokio::time::timeout(timeout, connect(address)).await.ok()?;
-            Some((classify_connect(&result), port, started.elapsed()))
+            let (verdict, rtt) = try_port((ip, port).into(), timeout).await?;
+            Some((verdict, port, rtt))
         });
     }
     while let Some(attempt) = attempts.join_next().await {
@@ -230,6 +297,16 @@ mod tests {
             verdict(io::ErrorKind::PermissionDenied),
             TcpVerdict::Inconclusive
         );
+    }
+
+    #[test]
+    fn a_late_refusal_still_fits_in_the_probe() {
+        assert_eq!(syn_retransmissions(14_393), ONE_RETRANSMISSION);
+        assert_eq!(syn_retransmissions(17_763), 0xFE);
+        let ms = Duration::from_millis;
+        assert_eq!(answer_limit(ms(300), Duration::ZERO), ms(300));
+        assert_eq!(answer_limit(ms(300), ms(500)), ms(750));
+        assert_eq!(answer_limit(ms(1000), ms(500)), ms(1000));
     }
 
     #[tokio::test]

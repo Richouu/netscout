@@ -326,15 +326,8 @@ impl Pinger for SystemPinger {
     }
 
     async fn tcp(&self, ip: Ipv4Addr, port: u16, timeout: Duration) -> Option<Duration> {
-        let started = std::time::Instant::now();
-        let result = tokio::time::timeout(timeout, probe::connect((ip, port).into()))
-            .await
-            .ok()?;
-        matches!(
-            probe::classify_connect(&result),
-            TcpVerdict::Open | TcpVerdict::Refused
-        )
-        .then(|| started.elapsed())
+        let (verdict, rtt) = probe::try_port((ip, port).into(), timeout).await?;
+        matches!(verdict, TcpVerdict::Open | TcpVerdict::Refused).then_some(rtt)
     }
 }
 
