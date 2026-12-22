@@ -138,6 +138,109 @@ export component DangerButton inherits Rectangle {
     }
 }
 
+component Segment inherits Rectangle {
+    in property <string> text;
+    in property <bool> checked;
+    in property <bool> first;
+    in property <bool> last;
+
+    callback clicked();
+
+    background: root.checked ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    border-top-left-radius: root.first ? 3px : 0px;
+    border-bottom-left-radius: root.first ? 3px : 0px;
+    border-top-right-radius: root.last ? 3px : 0px;
+    border-bottom-right-radius: root.last ? 3px : 0px;
+    accessible-role: radio-button;
+    accessible-label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+
+        Text {
+            vertical-alignment: center;
+            horizontal-alignment: center;
+            color: Palette.foreground;
+            font-weight: root.checked ? 700 : 400;
+            accessible-role: none;
+            text: root.text;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+/// Choix unique entre trois segments accolés ; au clavier, gauche et droite le changent.
+export component SegmentedChoice inherits Rectangle {
+    in property <[string]> choices;
+    in property <int> current;
+
+    callback chosen(int);
+
+    height: 32px;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.card;
+    accessible-role: radio-group;
+
+    HorizontalLayout {
+        padding: 1px;
+
+        for choice[index] in root.choices: Segment {
+            text: choice;
+            checked: index == root.current;
+            first: index == 0;
+            last: index == root.choices.length - 1;
+            clicked => {
+                root.chosen(index);
+            }
+
+            if index > 0: Rectangle {
+                x: 0;
+                width: 1px;
+                background: Theme.border;
+            }
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0;
+        key-pressed(event) => {
+            if event.text == Key.LeftArrow && root.current > 0 {
+                root.chosen(root.current - 1);
+                return accept;
+            }
+            if event.text == Key.RightArrow && root.current < root.choices.length - 1 {
+                root.chosen(root.current + 1);
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 7px;
+        border-width: 2px;
+        border-color: Theme.accent;
+    }
+}
+
 /// Entrée d'un menu contextuel.
 export component MenuEntry inherits Rectangle {
     in property <image> icon;

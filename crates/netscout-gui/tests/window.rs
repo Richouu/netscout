@@ -9,7 +9,7 @@ use std::process::Command;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{History, Snapshot};
 use netscout_core::host::{Detection, HostRecord, HostStatus};
@@ -100,6 +100,17 @@ impl Ui {
             corner.x + size.width / 2.0,
             corner.y + size.height / 2.0,
         ));
+    }
+
+    /// Choisit « Tous », « En ligne » ou « Favoris » ; « En ligne » s'affiche aussi dans le tableau.
+    fn choose_view(&self, label: &'static str) {
+        self.run(move |window| {
+            ElementHandle::find_by_accessible_label(window, label)
+                .find(|element| element.accessible_role() == Some(AccessibleRole::RadioButton))
+                .expect(label)
+                .invoke_accessible_default_action();
+        });
+        self.settle();
     }
 
     fn question(&self) -> Question {
@@ -551,6 +562,75 @@ fn the_table_works_from_the_keyboard() {
             ui.key(Key::Home);
             assert_eq!(current(&ui), "192.0.2.1");
             assert!(ui.shown("192.0.2.1"));
+        },
+    );
+}
+
+/// Un seul choix, avec les règles d'avant : un favori éteint se voit dans les trois vues.
+#[test]
+fn one_choice_replaces_the_two_filters() {
+    play(
+        "one_choice_replaces_the_two_filters",
+        |paths| {
+            save_scan(paths, SCAN, vec![host(5), host(6)]);
+            let mut favorites = Favorites::default();
+            favorites.toggle(&host(9));
+            favorites.save(&paths.favorites_file()).unwrap();
+        },
+        |ui, paths| {
+            open_scan(&ui);
+            let rows = |ui: &Ui| ui.run(|window| window.get_hosts().row_count());
+            let online_only = move || Settings::load(&paths.settings_file()).unwrap().online_only;
+            assert_eq!(rows(&ui), 3);
+            ui.click("Favoris");
+            assert_eq!(rows(&ui), 1);
+            assert!(online_only(), "Favoris ne change pas l'autre choix");
+            ui.choose_view("Tous");
+            assert_eq!(rows(&ui), 3);
+            assert!(!online_only());
+            ui.choose_view("En ligne");
+            assert!(online_only());
+        },
+    );
+}
+
+#[test]
+fn each_empty_table_says_why() {
+    play(
+        "each_empty_table_says_why",
+        |paths| save_scan(paths, SCAN, vec![host(5)]),
+        |ui, _| {
+            ui.run(|window| window.set_range_text("192.0.2.0/24".into()));
+            ui.settle();
+            assert!(ui.shown("Prêt à scanner"));
+            assert!(ui.shown("Vérifiez la plage, puis cliquez sur Scanner (Ctrl+R)."));
+            ui.run(|window| window.set_range_text(SharedString::new()));
+            ui.settle();
+            assert!(ui.shown("Indiquez une plage en haut, puis lancez le scan (Ctrl+R)."));
+            assert!(!ui.shown("0 en ligne"));
+
+            open_scan(&ui);
+            assert!(ui.shown("1 en ligne"));
+            ui.click("Favoris");
+            assert!(ui.shown("Aucun favori"));
+            ui.choose_view("En ligne");
+            ui.run(|window| {
+                window.set_search_text("zzz".into());
+                window.invoke_view_changed();
+            });
+            ui.settle();
+            assert!(ui.shown("Aucun résultat pour « zzz »"));
+            ui.click("Effacer la recherche");
+            assert_eq!(ui.run(|window| window.get_hosts().row_count()), 1);
+
+            ui.run(|window| window.invoke_start_scan("192.0.2.250".into()));
+            ui.wait("scan fini", |window| window.get_scan_ran());
+            ui.run(|window| {
+                window.set_online_only(true);
+                window.invoke_view_changed();
+            });
+            ui.settle();
+            assert!(ui.shown("Aucun appareil n'a répondu"));
         },
     );
 }

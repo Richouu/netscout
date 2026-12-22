@@ -144,14 +144,14 @@ msgstr "Scan anyway"
 msgid "Annuler"
 msgstr "Cancel"
 
-msgid "Rechercher : nom, IP, MAC, fabricant, service (Ctrl+F)"
-msgstr "Search: name, IP, MAC, vendor, service (Ctrl+F)"
+msgid "Rechercher : nom, IP, MAC… (Ctrl+F)"
+msgstr "Search: name, IP, MAC… (Ctrl+F)"
 
-msgid "En ligne seulement"
-msgstr "Online only"
+msgid "Tous"
+msgstr "All"
 
-msgid "Favoris seulement"
-msgstr "Favorites only"
+msgid "Favoris"
+msgstr "Favorites"
 
 msgid "{0} en ligne"
 msgstr "{0} online"
@@ -159,8 +159,26 @@ msgstr "{0} online"
 msgid "Recherche des hôtes…"
 msgstr "Looking for hosts…"
 
-msgid "Aucun hôte à afficher."
-msgstr "No hosts to show."
+msgid "Aucun résultat pour « {0} »"
+msgstr "No results for “{0}”"
+
+msgid "Effacer la recherche"
+msgstr "Clear search"
+
+msgid "Aucun favori"
+msgstr "No favorites"
+
+msgid "Clic droit sur un appareil, puis « Ajouter aux favoris »."
+msgstr "Right-click a device, then choose “Add to favorites”."
+
+msgid "Aucun appareil n'a répondu"
+msgstr "No devices responded"
+
+msgid "Vérifiez la plage et la connexion au réseau."
+msgstr "Check the range and your network connection."
+
+msgid "Vérifiez la plage, puis cliquez sur Scanner (Ctrl+R)."
+msgstr "Check the range, then click Scan (Ctrl+R)."
 
 msgid "Prêt à scanner"
 msgstr "Ready to scan"

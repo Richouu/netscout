@@ -1,8 +1,8 @@
-import { Button, CheckBox, LineEdit, ListView, Palette, ProgressIndicator } from "std-widgets.slint";
+import { Button, LineEdit, ListView, Palette, ProgressIndicator } from "std-widgets.slint";
 import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Icon, Icons, Labels, MonitorKind, NameRow, NameSourceKind, Phase, Question, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, Theme } from "types.slint";
 import { HostRowView, Layout, TableHeader } from "table.slint";
 import { DetailsPanel } from "details.slint";
-import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
+import { IconButton, MenuEntry, MenuSeparatorLine, SegmentedChoice } from "widgets.slint";
 // Police embarquée : sous Windows, le rendu logiciel ne doit dépendre d'aucune police installée.
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
@@ -243,6 +243,9 @@ export component AppWindow inherits Window {
     in property <string> version;
     in property <string> data-location;
     in property <bool> portable;
+
+    /// Le tableau montre un scan, en cours, fini ou de l'historique.
+    property <bool> scan-shown: root.scan-ran || root.phase != Phase.idle || root.history-date != "";
 
     /// Appareil choisi au clavier ou au dernier clic : le tableau y revient avec le focus.
     in-out property <string> current-ip;
@@ -858,7 +861,7 @@ export component AppWindow inherits Window {
 
                 search-input := LineEdit {
                     width: 100%;
-                    placeholder-text: @tr("Rechercher : nom, IP, MAC, fabricant, service (Ctrl+F)");
+                    placeholder-text: @tr("Rechercher : nom, IP, MAC… (Ctrl+F)");
                     text <=> root.search-text;
                     edited => {
                         root.view-changed();
@@ -866,19 +869,16 @@ export component AppWindow inherits Window {
                 }
             }
 
-            CheckBox {
-                text: @tr("En ligne seulement");
-                enabled: !root.favorites-only;
-                checked <=> root.online-only;
-                toggled => {
-                    root.view-changed();
-                }
-            }
-
-            CheckBox {
-                text: @tr("Favoris seulement");
-                checked <=> root.favorites-only;
-                toggled => {
+            // Un favori éteint reste visible dans « Favoris », qui passe avant « En ligne ».
+            SegmentedChoice {
+                y: (parent.height - self.height) / 2;
+                choices: [@tr("Tous"), @tr("En ligne"), @tr("Favoris")];
+                current: root.favorites-only ? 2 : root.online-only ? 1 : 0;
+                chosen(index) => {
+                    root.favorites-only = index == 2;
+                    if index != 2 {
+                        root.online-only = index == 1;
+                    }
                     root.view-changed();
                 }
             }
@@ -895,31 +895,35 @@ export component AppWindow inherits Window {
                 }
             }
 
-            // Compteur d'appareils en ligne.
-            Rectangle {
-                y: (parent.height - self.height) / 2;
-                height: 26px;
-                border-radius: 13px;
-                background: Theme.online-soft;
+            // Compteur d'appareils en ligne, une fois un scan lancé ou ouvert.
+            if root.scan-shown: VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: center;
 
-                HorizontalLayout {
-                    padding-left: 10px;
-                    padding-right: 12px;
-                    spacing: 6px;
+                Rectangle {
+                    height: 26px;
+                    border-radius: 13px;
+                    background: Theme.online-soft;
 
-                    Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
-                        background: Theme.online;
-                    }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 12px;
+                        spacing: 6px;
 
-                    Text {
-                        vertical-alignment: center;
-                        font-weight: 600;
-                        color: Theme.online;
-                        text: @tr("{0} en ligne", root.online);
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Theme.online;
+                        }
+
+                        Text {
+                            vertical-alignment: center;
+                            font-weight: 600;
+                            color: Theme.online;
+                            text: @tr("{0} en ligne", root.online);
+                        }
                     }
                 }
             }
@@ -1070,13 +1074,28 @@ export component AppWindow inherits Window {
                                     font-size: 15px;
                                     font-weight: 600;
                                     horizontal-alignment: center;
-                                    text: root.phase != Phase.idle ? @tr("Recherche des hôtes…") : root.scan-ran ? @tr("Aucun hôte à afficher.") : @tr("Prêt à scanner");
+                                    wrap: word-wrap;
+                                    text: root.search-text != "" ? @tr("Aucun résultat pour « {0} »", root.search-text) : root.favorites-only ? @tr("Aucun favori") : root.phase != Phase.idle ? @tr("Recherche des hôtes…") : root.scan-shown ? @tr("Aucun appareil n'a répondu") : @tr("Prêt à scanner");
                                 }
 
-                                if root.phase == Phase.idle && !root.scan-ran: Text {
+                                if root.search-text != "": HorizontalLayout {
+                                    alignment: center;
+
+                                    Button {
+                                        text: @tr("Effacer la recherche");
+                                        clicked => {
+                                            root.search-text = "";
+                                            root.view-changed();
+                                            search-input.focus();
+                                        }
+                                    }
+                                }
+
+                                if root.search-text == "" && (root.favorites-only || root.phase == Phase.idle): Text {
                                     color: Theme.muted;
                                     horizontal-alignment: center;
-                                    text: @tr("Indiquez une plage en haut, puis lancez le scan (Ctrl+R).");
+                                    wrap: word-wrap;
+                                    text: root.favorites-only ? @tr("Clic droit sur un appareil, puis « Ajouter aux favoris ».") : root.scan-shown ? @tr("Vérifiez la plage et la connexion au réseau.") : root.range-text == "" ? @tr("Indiquez une plage en haut, puis lancez le scan (Ctrl+R).") : @tr("Vérifiez la plage, puis cliquez sur Scanner (Ctrl+R).");
                                 }
                             }
                         }
