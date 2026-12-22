@@ -506,3 +506,51 @@ fn escape_closes_the_dialog_before_stopping_the_scan() {
         },
     );
 }
+
+/// Sans souris : Tab jusqu'au tableau, flèches, Entrée ouvre la fiche, Échap revient à la ligne.
+#[test]
+fn the_table_works_from_the_keyboard() {
+    play(
+        "the_table_works_from_the_keyboard",
+        |paths| save_scan(paths, SCAN, (1..=60).map(host).collect()),
+        |ui, _| {
+            open_scan(&ui);
+            let current = |ui: &Ui| ui.run(|window| window.get_current_ip());
+            let details = |ui: &Ui| ui.run(|window| window.get_details_open());
+            for _ in 0..12 {
+                if !current(&ui).is_empty() {
+                    break;
+                }
+                ui.key(Key::Tab);
+            }
+            assert_eq!(current(&ui), "192.0.2.1", "Tab n'atteint pas le tableau");
+
+            for _ in 0..39 {
+                ui.key(Key::DownArrow);
+            }
+            assert_eq!(current(&ui), "192.0.2.40");
+            let (corner, size) = ui.place("192.0.2.40").expect("ligne hors écran");
+            assert!(
+                corner.y > 150.0 && corner.y + size.height < 700.0,
+                "{corner:?}"
+            );
+
+            ui.key(Key::Return);
+            assert!(details(&ui));
+            assert_eq!(ui.run(|window| window.get_details().row.ip), "192.0.2.40");
+            ui.key(Key::Escape);
+            assert!(!details(&ui));
+            assert_eq!(current(&ui), "192.0.2.40");
+            ui.key(Key::DownArrow);
+            assert_eq!(current(&ui), "192.0.2.41", "le focus est revenu à la ligne");
+
+            ui.key(Key::End);
+            assert_eq!(current(&ui), "192.0.2.60");
+            assert!(ui.shown("192.0.2.60"));
+            ui.key(Key::PageUp);
+            ui.key(Key::Home);
+            assert_eq!(current(&ui), "192.0.2.1");
+            assert!(ui.shown("192.0.2.1"));
+        },
+    );
+}

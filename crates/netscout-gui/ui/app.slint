@@ -244,6 +244,13 @@ export component AppWindow inherits Window {
     in property <string> data-location;
     in property <bool> portable;
 
+    /// Appareil choisi au clavier ou au dernier clic : le tableau y revient avec le focus.
+    in-out property <string> current-ip;
+    /// Déplace ce choix de tant de lignes et renvoie son nouveau rang, -1 sans appareil.
+    callback move-current(int) -> int;
+    /// Nom ou note de favori saisis dans la fiche et pas encore enregistrés.
+    property <bool> favorite-edited: root.details.row.favorite && (root.favorite-label != root.details.label || root.favorite-note != root.details.note);
+
     /// Hôte du menu contextuel ouvert, et position du clic dans la fenêtre.
     property <HostRow> context-row;
     property <length> context-x;
@@ -271,6 +278,17 @@ export component AppWindow inherits Window {
     /// Ouvre la liste des niveaux de zoom (outil de capture).
     public function show-zoom-levels() {
         zoom-popup.show();
+    }
+
+    /// Déplace la ligne choisie et la garde à l'écran, au-dessus de la barre de défilement.
+    function move-row(delta: int) {
+        reveal-row(root.move-current(delta), rows.visible-height - (rows.content-width > rows.visible-width ? 14px : 0px));
+    }
+
+    function reveal-row(row: int, room: length) {
+        if row >= 0 {
+            rows.content-y = min(0px, room - (row + 1) * Layout.row-height, max(rows.content-y, -row * Layout.row-height));
+        }
     }
 
     /// Force un thème, pour l'outil de capture ; par défaut le thème suit le système.
@@ -391,6 +409,13 @@ export component AppWindow inherits Window {
     /// sous Linux pour revenir à la police du système.
     in property <string> font-family: "Noto Sans";
 
+    // La fiche fermée, le clavier retrouve la ligne de son appareil.
+    changed details-open => {
+        if !root.details-open && root.current-ip != "" && root.phase == Phase.idle && !root.covered {
+            table-keys.focus();
+        }
+    }
+
     title: root.watch-status == WatchStatus.stopped ? @tr("NetScout") : @tr("NetScout — surveillance active");
     default-font-family: root.font-family;
     // Sous Wayland, l'icône vient du .desktop via l'identifiant d'application ; celle-ci sert à X11.
@@ -449,7 +474,7 @@ export component AppWindow inherits Window {
             }
             MenuItem {
                 title: @tr("Arrêter");
-                shortcut: root.covered ? @keys() : @keys(Escape);
+                shortcut: root.covered || root.details-open ? @keys() : @keys(Escape);
                 enabled: root.phase == Phase.scanning;
                 activated => {
                     root.stop-scan();
@@ -539,6 +564,7 @@ export component AppWindow inherits Window {
             }
             MenuItem {
                 title: @tr("Fermer le panneau de détails");
+                shortcut: root.details-open && !root.covered && !root.favorite-edited ? @keys(Escape) : @keys();
                 enabled: root.details-open;
                 activated => {
                     root.close-details();
@@ -946,18 +972,78 @@ export component AppWindow inherits Window {
                         Rectangle {
                             vertical-stretch: 1;
 
+                            // Le tableau au clavier : flèches, Page, Début et Fin choisissent une
+                            // ligne, Entrée ouvre sa fiche, gauche et droite font défiler les
+                            // colonnes.
+                            table-keys := FocusScope {
+                                width: 0;
+                                height: 0;
+                                enabled: root.hosts.length > 0;
+                                accessible-role: list;
+                                accessible-label: @tr("Appareils");
+                                focus-gained => {
+                                    root.move-row(0);
+                                }
+                                key-pressed(event) => {
+                                    if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+                                        return reject;
+                                    }
+                                    if event.text == Key.UpArrow {
+                                        root.move-row(-1);
+                                        return accept;
+                                    }
+                                    if event.text == Key.DownArrow {
+                                        root.move-row(1);
+                                        return accept;
+                                    }
+                                    if event.text == Key.PageUp {
+                                        root.move-row(-max(1, floor(rows.visible-height / Layout.row-height) - 1));
+                                        return accept;
+                                    }
+                                    if event.text == Key.PageDown {
+                                        root.move-row(max(1, floor(rows.visible-height / Layout.row-height) - 1));
+                                        return accept;
+                                    }
+                                    if event.text == Key.Home {
+                                        root.move-row(-1000000);
+                                        return accept;
+                                    }
+                                    if event.text == Key.End {
+                                        root.move-row(1000000);
+                                        return accept;
+                                    }
+                                    if event.text == Key.LeftArrow {
+                                        rows.content-x = min(0px, rows.content-x + 60px);
+                                        return accept;
+                                    }
+                                    if event.text == Key.RightArrow {
+                                        rows.content-x = min(0px, max(rows.content-x - 60px, rows.visible-width - rows.content-width));
+                                        return accept;
+                                    }
+                                    if event.text == Key.Return && root.current-ip != "" {
+                                        root.select-host(root.current-ip);
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                            }
+
                             rows := ListView {
                                 for entry[index] in root.hosts: HostRowView {
                                     host: entry;
                                     alternate: mod(index, 2) == 1;
                                     scanning: root.phase != Phase.idle;
                                     selected: root.details-open && entry.ip == root.details.row.ip;
+                                    current: table-keys.has-focus && entry.ip == root.current-ip;
                                     compact: false;
                                     columns: root.shown-columns;
                                     clicked => {
+                                        root.current-ip = entry.ip;
+                                        table-keys.focus();
                                         root.select-host(entry.ip);
                                     }
                                     context-requested(x, y) => {
+                                        root.current-ip = entry.ip;
                                         root.context-row = entry;
                                         // Position dans la fenêtre, moins la barre de menus dessinée par Slint.
                                         root.context-x = x - content.absolute-position.x;

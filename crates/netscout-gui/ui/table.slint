@@ -243,6 +243,8 @@ export component HostRowView inherits Rectangle {
     in property <bool> alternate;
     in property <bool> scanning;
     in property <bool> selected;
+    /// Ligne choisie au clavier, le tableau ayant le focus.
+    in property <bool> current;
     in property <bool> compact;
     in property <ColumnVisibility> columns;
 
@@ -251,7 +253,16 @@ export component HostRowView inherits Rectangle {
     callback context-requested(length, length);
 
     height: Layout.row-height;
-    background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : root.alternate ? Theme.row-alt : transparent;
+    border-width: root.current ? 2px : 0px;
+    border-color: Theme.accent;
+    accessible-role: list-item;
+    accessible-label: root.host.name != "" ? root.host.ip + " " + root.host.name : root.host.ip;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.current;
+    accessible-action-default => {
+        root.clicked();
+    }
+    background: root.selected || root.current ? Theme.selected : touch.has-hover ? Theme.hover : root.alternate ? Theme.row-alt : transparent;
 
     if root.selected: Rectangle {
         x: 0;

@@ -260,6 +260,23 @@ impl HostTable {
         self.hosts.get(self.visible.get(index)?)
     }
 
+    /// Hôte à `delta` lignes de `from`, sans sortir du tableau, avec son rang ; le premier si
+    /// `from` n'est pas affiché.
+    pub fn step(&self, from: Option<Ipv4Addr>, delta: i32) -> Option<(usize, Ipv4Addr)> {
+        let last = self.visible.len().checked_sub(1)?;
+        let index = from
+            .and_then(|ip| self.visible_index(ip))
+            .map_or(0, |index| {
+                let step = usize::try_from(delta.unsigned_abs()).unwrap_or(usize::MAX);
+                if delta < 0 {
+                    index.saturating_sub(step)
+                } else {
+                    index.saturating_add(step).min(last)
+                }
+            });
+        Some((index, self.visible[index]))
+    }
+
     /// Charge de la sonde de suivi d'après le dernier scan.
     pub fn followup_load(&self, interfaces: &[NetInterface], arp: bool) -> FollowupLoad {
         FollowupLoad::from_scan(self.hosts.values(), interfaces, arp)

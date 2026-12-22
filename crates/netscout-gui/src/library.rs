@@ -55,6 +55,16 @@ pub fn sort_by(window: &AppWindow, state: &mut UiState, column: UiSort) {
     rebuild_rows(state);
 }
 
+/// Déplace l'appareil choisi au clavier de `delta` lignes ; renvoie son rang, -1 sans appareil.
+pub fn move_current(window: &AppWindow, state: &UiState, delta: i32) -> i32 {
+    let from = window.get_current_ip().parse().ok();
+    let Some((index, ip)) = state.table.step(from, delta) else {
+        return -1;
+    };
+    window.set_current_ip(ip.to_string().into());
+    i32::try_from(index).unwrap_or(-1)
+}
+
 pub fn toggle_favorite(window: &AppWindow, state: &mut UiState, ip: Ipv4Addr) {
     let Some(record) = state.table.record(ip).cloned() else {
         return;

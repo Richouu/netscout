@@ -326,6 +326,15 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     let call = with_state(window, state);
     window.on_sort_by(move |column| call(&|window, state| library::sort_by(window, state, column)));
 
+    let weak = window.as_weak();
+    let shared = Rc::clone(state);
+    window.on_move_current(move |delta| {
+        let (Some(window), Ok(state)) = (weak.upgrade(), shared.try_borrow()) else {
+            return -1;
+        };
+        library::move_current(&window, &state, delta)
+    });
+
     let call = with_state(window, state);
     window.on_toggle_favorite(move |ip| {
         call(&|window, state| {

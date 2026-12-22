@@ -351,6 +351,9 @@ msgstr "Forget"
 msgid "Retirer"
 msgstr "Remove"
 
+msgid "Appareils"
+msgstr "Devices"
+
 msgid "Enregistrer les changements ?"
 msgstr "Save changes?"
 
