@@ -1,6 +1,8 @@
 //! Vraie fenêtre, sans écran : chaque test lance l'application dans un processus à part, avec ses
-//! propres réglages et données, puis clique et tape au clavier.
+//! propres réglages et données, puis clique et tape au clavier. En construction de développement
+//! seulement : les paquets n'embarquent pas les noms qui servent à retrouver les éléments.
 
+#![cfg(debug_assertions)]
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::net::Ipv4Addr;

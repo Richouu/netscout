@@ -11,8 +11,6 @@ arch=('x86_64' 'aarch64')
 license=('GPL-3.0-or-later' 'OFL-1.1')
 depends=('gcc-libs' 'glibc' 'fontconfig' 'freetype2' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'wayland' 'libglvnd' 'libcap' 'curl')
 makedepends=('cargo')
-# Les tests de la fenêtre l'ouvrent sans écran : il leur faut une police.
-checkdepends=('ttf-dejavu')
 optdepends=(
     'xdg-desktop-portal: dialogues d’export et d’import'
     'xdg-utils: ouvrir le navigateur, les partages et le FTP'
