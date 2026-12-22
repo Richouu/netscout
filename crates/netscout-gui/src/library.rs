@@ -499,7 +499,7 @@ pub fn choose_language(window: &AppWindow, state: &mut UiState, index: i32) {
 
 /// Refait dans la langue courante les textes que le programme compose (les textes de la
 /// fenêtre suivent d'eux-mêmes).
-fn refresh_language(window: &AppWindow, state: &UiState) {
+fn refresh_language(window: &AppWindow, state: &mut UiState) {
     rebuild_rows(state);
     details::refresh(window, state);
     show_network_line(window, state);
@@ -508,6 +508,7 @@ fn refresh_language(window: &AppWindow, state: &UiState) {
     window.set_arp_status(state.arp.describe().into());
     crate::help::fill(window);
     crate::watch::refresh_language(window, state);
+    crate::updates::refresh(window, state);
 }
 
 fn save_networks(window: &AppWindow, state: &UiState) {
@@ -623,10 +624,12 @@ pub fn save_settings(window: &AppWindow, state: &mut UiState) {
                     state.ui_tx.clone(),
                 );
             }
+            let update_check = state.settings.update_check;
             state.settings = settings;
             window.set_columns(column_visibility(&state.settings.hidden_columns));
             window.set_progress_at_bottom(state.settings.progress_at_bottom);
             save_settings_file(window, state);
+            crate::updates::setting_saved(window, state, update_check);
             window.set_settings_open(false);
         }
         Err(error) => window.set_settings_error(capitalize(&error).into()),
@@ -675,6 +678,7 @@ fn settings_form(settings: &Settings) -> SettingsForm {
             .into(),
         columns: column_visibility(&settings.hidden_columns),
         progress_at_bottom: settings.progress_at_bottom,
+        update_check: settings.update_check,
     }
 }
 
@@ -719,6 +723,7 @@ fn read_form(form: &SettingsForm, current: &Settings) -> Result<Settings, String
         wol_broadcast: settings::parse_broadcast(&form.wol_broadcast).map_err(|e| e.to_string())?,
         hidden_columns: hidden,
         progress_at_bottom: form.progress_at_bottom,
+        update_check: form.update_check,
         ..current.clone()
     };
     settings.validate().map_err(|error| error.to_string())?;
@@ -823,6 +828,15 @@ mod tests {
         assert!(!form.progress_at_bottom, "en haut par défaut");
         form.progress_at_bottom = true;
         assert!(read_form(&form, &settings).unwrap().progress_at_bottom);
+    }
+
+    #[test]
+    fn the_update_check_is_on_by_default_and_read_from_the_form() {
+        let settings = Settings::default();
+        let mut form = settings_form(&settings);
+        assert!(form.update_check);
+        form.update_check = false;
+        assert!(!read_form(&form, &settings).unwrap().update_check);
     }
 
     #[test]

@@ -13,6 +13,7 @@ mod netshares;
 mod ports;
 mod speed;
 mod table;
+mod updates;
 mod watch;
 
 /// Code généré par Slint depuis `ui/app.slint`.

@@ -104,6 +104,8 @@ pub struct Settings {
     /// Barre de progression bleue en bas de la fenêtre, au-dessus de la barre d'état, plutôt
     /// que sous l'en-tête.
     pub progress_at_bottom: bool,
+    /// Cherche une fois par jour si une version plus récente est annoncée, sur internet.
+    pub update_check: bool,
     /// Dernière version dont l'utilisateur a vu les nouveautés.
     pub seen_version: Option<String>,
     /// Langue choisie dans Réglages ; absente tant que l'utilisateur n'a rien choisi.
@@ -139,6 +141,7 @@ impl Default for Settings {
             recent_ranges: Vec::new(),
             zoom_percent: 100,
             progress_at_bottom: false,
+            update_check: true,
             seen_version: None,
             language: None,
             watch: WatchSettings::default(),

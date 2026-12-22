@@ -450,7 +450,8 @@ pub fn web_url(record: &HostRecord) -> Option<String> {
     })
 }
 
-fn open_url(tools: &Toolbox, url: String) -> Result<Launch, ActionError> {
+/// Ouvre une page dans le navigateur par défaut.
+pub fn open_url(tools: &Toolbox, url: String) -> Result<Launch, ActionError> {
     let program = tools
         .program(OPENER)
         .ok_or(ActionError::Missing(Missing::XdgOpen))?;

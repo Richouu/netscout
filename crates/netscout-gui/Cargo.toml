@@ -26,6 +26,7 @@ tokio = { version = "1.54", features = ["rt-multi-thread", "sync", "time", "macr
 tokio-util = "0.7"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+update-notice = { version = "0.1.0", path = "../update-notice" }
 
 # Windows : rendu logiciel, qui marche aussi sans OpenGL (machine virtuelle, bureau à distance,
 # pilote d'affichage de base). Le rendu OpenGL n'y est pas compilé : il lierait opengl32.dll, qui

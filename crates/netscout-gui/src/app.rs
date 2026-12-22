@@ -42,6 +42,7 @@ use crate::ports::{self, PortsState};
 use crate::speed::{self, SpeedState};
 use crate::table::{HostTable, RowChange, View};
 use crate::ui::{AppWindow, DetectionKind, HostRow, Phase};
+use crate::updates::{self, UpdateState};
 use crate::watch::{self, WatchState};
 
 const APP_ID: &str = "org.netscout.NetScout";
@@ -52,6 +53,7 @@ pub struct App {
     cancel: Rc<RefCell<Option<CancellationToken>>>,
     state: Rc<RefCell<UiState>>,
     _watch_status: slint::Timer,
+    _updates: Option<slint::Timer>,
 }
 
 /// État du thread UI.
@@ -87,6 +89,7 @@ pub(crate) struct UiState {
     pub(crate) diagnose: DiagnoseState,
     pub(crate) ports: PortsState,
     pub(crate) speed: SpeedState,
+    pub(crate) updates: UpdateState,
 }
 
 /// Ce qu'il faut savoir, en plus de l'hôte, pour construire une ligne.
@@ -170,6 +173,7 @@ impl App {
             handle: runtime.handle().clone(),
             ui_tx: ui_tx.clone(),
             details: DetailsState::new(&window),
+            updates: UpdateState::new(paths.as_ref()),
             paths,
             settings,
             favorites,
@@ -199,6 +203,7 @@ impl App {
         let public_ip = state.borrow().settings.public_ip;
         engine::spawn_startup(runtime.handle(), public_ip, ui_tx);
         let watch_status = watch::watch_status_timer(&window, &state);
+        let updates = updates::start(&window, &state);
 
         Ok(Self {
             window,
@@ -206,6 +211,7 @@ impl App {
             cancel,
             state,
             _watch_status: watch_status,
+            _updates: updates,
         })
     }
 
@@ -548,6 +554,20 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
         });
     });
 
+    let call = with_state(window, state);
+    window.on_check_update(move || call(&updates::check_now));
+
+    let call = with_state(window, state);
+    window.on_open_update(move || call(&|_, state| updates::open(state)));
+
+    let call = with_state(window, state);
+    window.on_ignore_update(move || call(&updates::ignore));
+
+    let call = with_state(window, state);
+    window.on_answer_update_intro(move |keep| {
+        call(&|window, state| updates::answer_intro(window, state, keep));
+    });
+
     window.on_quit(|| {
         if let Err(error) = slint::quit_event_loop() {
             tracing::warn!(%error, "fermeture de la fenêtre");
@@ -814,6 +834,9 @@ async fn receive_messages(
             }
             UiMessage::PortScanEnded { session, complete } => {
                 ports::ended(&window, &mut state, session, complete);
+            }
+            UiMessage::Update { trigger, result } => {
+                updates::checked(&window, &mut state, trigger, result);
             }
             UiMessage::Batch(batch) => apply_batch(&window, &mut state, batch),
             UiMessage::Finished(result) => {
