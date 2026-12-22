@@ -2,7 +2,7 @@
 
 import { Button, CheckBox, ComboBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 import { HistoryEntry, NetShareRow, ReleaseNotes, SettingsForm, Theme } from "types.slint";
-import { DangerButton } from "widgets.slint";
+import { DangerButton, Disclosure } from "widgets.slint";
 
 /// Fond assombri et carte centrée ; Échap ou un clic hors de la carte ferme le dialogue. Tab
 /// reste dans la carte.
@@ -320,15 +320,18 @@ export component SettingsDialog inherits Overlay {
     callback choose-language(int);
     callback check-update();
 
-    title: @tr("Réglages");
-    focuses-field: true;
-    card-width: 640px;
-    card-height: 640px;
+    /// Les réglages techniques sont dépliés ; un champ refusé les déplie aussi.
+    property <bool> advanced-open;
 
-    ScrollView {
+    title: @tr("Réglages");
+    card-width: 640px;
+    card-height: 760px;
+
+    settings-scroll := ScrollView {
         vertical-stretch: 1;
 
         VerticalLayout {
+            alignment: start;
             spacing: 10px;
             padding-right: 12px;
 
@@ -362,35 +365,7 @@ export component SettingsDialog inherits Overlay {
             Text {
                 color: Palette.foreground;
                 font-weight: 600;
-                text: @tr("Scan");
-            }
-
-            Field {
-                label: @tr("Délai par sonde (ms)");
-                value <=> root.form.timeout-ms;
-                first: true;
-            }
-
-            Field {
-                label: @tr("Sondes simultanées");
-                value <=> root.form.concurrency;
-            }
-
-            Field {
-                label: @tr("Pings par hôte (0 : TCP seul)");
-                value <=> root.form.icmp-attempts;
-            }
-
-            Field {
-                label: @tr("Ports du repli TCP");
-                hint: "22, 80, 443";
-                value <=> root.form.tcp-ports;
-            }
-
-            Field {
-                label: @tr("Ports des services");
-                hint: @tr("vide : ne pas chercher");
-                value <=> root.form.service-ports;
+                text: @tr("Pendant un scan");
             }
 
             CheckBox {
@@ -413,54 +388,6 @@ export component SettingsDialog inherits Overlay {
                 checked <=> root.form.public-ip;
             }
 
-            CheckBox {
-                text: @tr("Balayage ARP quand il est disponible");
-                checked <=> root.form.arp;
-            }
-
-            Text {
-                color: Palette.foreground;
-                opacity: 0.7;
-                // Le chemin du helper n'a pas d'espace : on coupe où il faut.
-                wrap: char-wrap;
-                text: root.arp-status;
-            }
-
-            if root.arp-command != "": HorizontalLayout {
-                alignment: start;
-
-                Button {
-                    text: @tr("Copier la commande setcap");
-                    clicked => {
-                        root.copy(root.arp-command);
-                    }
-                }
-            }
-
-            Text {
-                color: Palette.foreground;
-                font-weight: 600;
-                text: @tr("Wake-on-LAN");
-            }
-
-            Field {
-                label: @tr("Port");
-                hint: "9";
-                value <=> root.form.wol-port;
-            }
-
-            Field {
-                label: @tr("Adresse de diffusion");
-                hint: @tr("automatique");
-                value <=> root.form.wol-broadcast;
-            }
-
-            Field {
-                label: @tr("Communauté SNMP (encre des imprimantes, lecture seule)");
-                hint: @tr("public");
-                value <=> root.form.snmp-community;
-            }
-
             Text {
                 color: Palette.foreground;
                 font-weight: 600;
@@ -471,6 +398,10 @@ export component SettingsDialog inherits Overlay {
                 spacing: 16px;
 
                 VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    spacing: 8px;
+
                     CheckBox {
                         text: @tr("Nom");
                         checked <=> root.form.columns.name;
@@ -485,9 +416,18 @@ export component SettingsDialog inherits Overlay {
                         text: @tr("Fabricant");
                         checked <=> root.form.columns.vendor;
                     }
+
+                    CheckBox {
+                        text: @tr("Système");
+                        checked <=> root.form.columns.os;
+                    }
                 }
 
                 VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: start;
+                    spacing: 8px;
+
                     CheckBox {
                         text: @tr("Temps");
                         checked <=> root.form.columns.rtt;
@@ -501,11 +441,6 @@ export component SettingsDialog inherits Overlay {
                     CheckBox {
                         text: @tr("Services");
                         checked <=> root.form.columns.services;
-                    }
-
-                    CheckBox {
-                        text: @tr("Système");
-                        checked <=> root.form.columns.os;
                     }
                 }
             }
@@ -553,6 +488,118 @@ export component SettingsDialog inherits Overlay {
                         wrap: word-wrap;
                         text: root.update-status;
                     }
+                }
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.border;
+            }
+
+            advanced := Disclosure {
+                title: @tr("Avancé");
+                content: @tr("sondes, ports, ARP, Wake-on-LAN, imprimantes");
+                open: root.advanced-open || root.error != "";
+                clicked => {
+                    root.advanced-open = !root.advanced-open;
+                }
+                // Le contenu s'ouvre dessous : on l'amène à l'écran.
+                changed open => {
+                    if self.open {
+                        settings-scroll.content-y = -self.y;
+                    }
+                }
+            }
+
+            if advanced.open: VerticalLayout {
+                spacing: 10px;
+
+                Text {
+                    color: Palette.foreground;
+                    font-weight: 600;
+                    text: @tr("Sondes et ports");
+                }
+
+                Field {
+                    label: @tr("Délai par sonde (ms)");
+                    value <=> root.form.timeout-ms;
+                    first: true;
+                }
+
+                Field {
+                    label: @tr("Sondes simultanées");
+                    value <=> root.form.concurrency;
+                }
+
+                Field {
+                    label: @tr("Pings par hôte (0 : TCP seul)");
+                    value <=> root.form.icmp-attempts;
+                }
+
+                Field {
+                    label: @tr("Ports du repli TCP");
+                    hint: "22, 80, 443";
+                    value <=> root.form.tcp-ports;
+                }
+
+                Field {
+                    label: @tr("Ports des services");
+                    hint: @tr("vide : ne pas chercher");
+                    value <=> root.form.service-ports;
+                }
+
+                CheckBox {
+                    text: @tr("Balayage ARP quand il est disponible");
+                    checked <=> root.form.arp;
+                }
+
+                Text {
+                    color: Palette.foreground;
+                    opacity: 0.7;
+                    // Le chemin du helper n'a pas d'espace : on coupe où il faut.
+                    wrap: char-wrap;
+                    text: root.arp-status;
+                }
+
+                if root.arp-command != "": HorizontalLayout {
+                    alignment: start;
+
+                    Button {
+                        text: @tr("Copier la commande setcap");
+                        clicked => {
+                            root.copy(root.arp-command);
+                        }
+                    }
+                }
+
+                Text {
+                    color: Palette.foreground;
+                    font-weight: 600;
+                    text: @tr("Wake-on-LAN");
+                }
+
+                Field {
+                    label: @tr("Port");
+                    hint: "9";
+                    value <=> root.form.wol-port;
+                }
+
+                Field {
+                    label: @tr("Adresse de diffusion");
+                    hint: @tr("automatique");
+                    value <=> root.form.wol-broadcast;
+                }
+
+                Text {
+                    color: Palette.foreground;
+                    font-weight: 600;
+                    text: @tr("Imprimantes");
+                }
+
+                Field {
+                    label: @tr("Communauté SNMP (encre, lecture seule)");
+                    hint: @tr("public");
+                    value <=> root.form.snmp-community;
                 }
             }
         }

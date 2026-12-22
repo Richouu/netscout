@@ -615,8 +615,23 @@ msgstr "Broadcast address"
 msgid "automatique"
 msgstr "automatic"
 
-msgid "Communauté SNMP (encre des imprimantes, lecture seule)"
-msgstr "SNMP community (printer ink, read only)"
+msgid "Pendant un scan"
+msgstr "During a scan"
+
+msgid "Avancé"
+msgstr "Advanced"
+
+msgid "sondes, ports, ARP, Wake-on-LAN, imprimantes"
+msgstr "probes, ports, ARP, Wake-on-LAN, printers"
+
+msgid "Sondes et ports"
+msgstr "Probes and ports"
+
+msgid "Imprimantes"
+msgstr "Printers"
+
+msgid "Communauté SNMP (encre, lecture seule)"
+msgstr "SNMP community (ink, read only)"
 
 msgid "public"
 msgstr "public"

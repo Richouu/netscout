@@ -345,9 +345,15 @@ fn removing_a_favorite_asks_only_when_a_name_would_be_lost() {
     );
 }
 
+/// Ouvre les réglages dans une fenêtre où tous tiennent, déplie « Avancé », dont le premier champ
+/// prend le focus, puis tape ce texte.
 fn open_settings_and_type(ui: &Ui, text: &str) {
-    ui.run(|window| window.invoke_show_settings());
+    ui.run(|window| {
+        window.window().set_size(LogicalSize::new(1024.0, 900.0));
+        window.invoke_show_settings();
+    });
     ui.settle();
+    ui.click("Avancé");
     for key in text.chars() {
         ui.key(key);
     }
@@ -685,6 +691,36 @@ fn the_other_actions_open_under_the_buttons() {
             }
             ui.key(Key::Return);
             ui.wait("scan de ports ouvert", |window| window.get_ports_open());
+        },
+    );
+}
+
+/// Les réglages techniques sont repliés, sauf si l'un d'eux est refusé à l'enregistrement.
+#[test]
+fn a_rejected_field_unfolds_the_advanced_settings() {
+    play(
+        "a_rejected_field_unfolds_the_advanced_settings",
+        |_| {},
+        |ui, _| {
+            ui.run(|window| {
+                window.window().set_size(LogicalSize::new(1024.0, 900.0));
+                window.invoke_show_settings();
+            });
+            ui.settle();
+            assert!(ui.shown("Pendant un scan"));
+            assert!(!ui.shown("Sondes et ports"));
+            ui.run(|window| {
+                let mut form = window.get_settings_form();
+                form.concurrency = "x".into();
+                window.set_settings_form(form);
+            });
+            ui.click("Enregistrer");
+            assert!(settings_open(&ui));
+            assert!(ui.shown("Sondes et ports"));
+            assert!(
+                ui.shown("Sondes simultanées"),
+                "le champ refusé est visible"
+            );
         },
     );
 }
