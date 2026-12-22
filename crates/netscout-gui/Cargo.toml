@@ -36,6 +36,7 @@ slint = { version = "1.18", default-features = false, features = ["renderer-femt
 
 [target.'cfg(windows)'.dependencies]
 slint = { version = "1.18", default-features = false, features = ["renderer-software"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
 
 [dev-dependencies]
 i-slint-backend-testing = "=1.18.1"

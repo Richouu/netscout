@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use slint::platform::WindowEvent as SlintEvent;
 use slint::winit_030::winit::event::{MouseScrollDelta, WindowEvent};
+use slint::winit_030::winit::monitor::MonitorHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Weak};
 
@@ -89,55 +90,99 @@ pub(crate) fn install(window: &AppWindow, percent: u16) -> Zoom {
     zoom
 }
 
-/// Part de l'écran que la fenêtre peut occuper à l'ouverture : la barre des tâches et les
-/// bordures doivent rester visibles.
-const SCREEN_SHARE: f64 = 0.9;
+/// Part de la zone de travail que la fenêtre peut occuper à l'ouverture. Ailleurs que sous
+/// Windows, cette zone est l'écran entier : la marge laisse la place des barres du bureau.
+const SCREEN_SHARE: f64 = if cfg!(windows) { 0.96 } else { 0.9 };
 
-/// À l'ouverture, une fenêtre plus grande que l'écran (1024 × 768, par exemple) est réduite à
-/// 90 % de celui-ci et centrée. Sous Wayland, l'écran est inconnu : rien ne change.
+/// Rectangle de l'écran : coin, puis largeur et hauteur, en pixels physiques.
+type Area = ((i32, i32), (u32, u32));
+
+/// À l'ouverture, une fenêtre plus grande que l'écran (1024 × 768, par exemple) est réduite,
+/// bordures comprises, et centrée au-dessus de la barre des tâches. Sous Wayland, l'écran est
+/// inconnu : rien ne change.
 fn fit_to_screen(window: &slint::Window) {
-    let screen = window
+    let measured = window
         .with_winit_window(|winit| {
-            winit
+            let monitor = winit
                 .current_monitor()
-                .or_else(|| winit.primary_monitor())
-                .map(|monitor| (monitor.position(), monitor.size()))
+                .or_else(|| winit.primary_monitor())?;
+            let (inner, outer) = (winit.inner_size(), winit.outer_size());
+            let frame = (
+                outer.width.saturating_sub(inner.width),
+                outer.height.saturating_sub(inner.height),
+            );
+            Some((work_area(&monitor), frame))
         })
         .flatten();
-    let Some((origin, screen)) = screen else {
+    let Some((area, frame)) = measured else {
         return;
     };
     let size = window.size();
-    let Some((position, fitted)) = fitted_geometry(
-        (size.width, size.height),
-        (origin.x, origin.y),
-        (screen.width, screen.height),
-    ) else {
+    let Some((position, fitted)) =
+        fitted_geometry((size.width, size.height), frame, area, SCREEN_SHARE)
+    else {
         return;
     };
     window.set_size(slint::PhysicalSize::new(fitted.0, fitted.1));
     window.set_position(slint::PhysicalPosition::new(position.0, position.1));
 }
 
-/// Position et taille, en pixels physiques, d'une fenêtre `size` qui dépasse `SCREEN_SHARE` de
-/// l'écran : réduite à cette part et centrée. `None` si elle tient déjà.
+/// Zone de l'écran que la barre des tâches laisse libre ; l'écran entier si elle est inconnue.
+#[cfg(windows)]
+fn work_area(monitor: &MonitorHandle) -> Area {
+    use slint::winit_030::winit::platform::windows::MonitorHandleExtWindows;
+    use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITORINFO};
+
+    let mut info = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..MONITORINFO::default()
+    };
+    // SAFETY : `info` annonce sa propre taille et vit pendant tout l'appel.
+    let known = unsafe { GetMonitorInfoW(monitor.hmonitor() as _, &raw mut info) } != 0;
+    let work = info.rcWork;
+    match (
+        u32::try_from(work.right - work.left),
+        u32::try_from(work.bottom - work.top),
+    ) {
+        (Ok(width), Ok(height)) if known => ((work.left, work.top), (width, height)),
+        _ => whole_screen(monitor),
+    }
+}
+
+#[cfg(not(windows))]
+fn work_area(monitor: &MonitorHandle) -> Area {
+    whole_screen(monitor)
+}
+
+fn whole_screen(monitor: &MonitorHandle) -> Area {
+    let (origin, size) = (monitor.position(), monitor.size());
+    ((origin.x, origin.y), (size.width, size.height))
+}
+
+/// Position et taille intérieure, en pixels physiques, d'une fenêtre `size` qui dépasse `share`
+/// de la zone avec ses bordures `frame` : réduite à cette part et centrée. `None` si elle tient
+/// déjà.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn fitted_geometry(
     size: (u32, u32),
-    origin: (i32, i32),
-    screen: (u32, u32),
-) -> Option<((i32, i32), (u32, u32))> {
-    let limit = |side: u32| (f64::from(side) * SCREEN_SHARE) as u32;
-    let fitted = (size.0.min(limit(screen.0)), size.1.min(limit(screen.1)));
+    frame: (u32, u32),
+    (origin, room): Area,
+    share: f64,
+) -> Option<Area> {
+    let limit = |side: u32, frame: u32| ((f64::from(side) * share) as u32).saturating_sub(frame);
+    let fitted = (
+        size.0.min(limit(room.0, frame.0)),
+        size.1.min(limit(room.1, frame.1)),
+    );
     if fitted == size || fitted.0 == 0 || fitted.1 == 0 {
         return None;
     }
-    let centre = |origin: i32, screen: u32, side: u32| {
-        origin.saturating_add(i32::try_from((screen - side) / 2).unwrap_or(0))
+    let centre = |origin: i32, room: u32, side: u32| {
+        origin.saturating_add(i32::try_from(room.saturating_sub(side) / 2).unwrap_or(0))
     };
     let position = (
-        centre(origin.0, screen.0, fitted.0),
-        centre(origin.1, screen.1, fitted.1),
+        centre(origin.0, room.0, fitted.0 + frame.0),
+        centre(origin.1, room.1, fitted.1 + frame.1),
     );
     Some((position, fitted))
 }
@@ -195,6 +240,8 @@ mod tests {
     /// Sur un écran de 1024 × 768, la fenêtre de 1560 × 780 dépassait à droite et en bas.
     #[test]
     fn a_window_larger_than_the_screen_is_shrunk_and_centred() {
+        let fitted_geometry =
+            |size, origin, screen| fitted_geometry(size, (0, 0), (origin, screen), 0.9);
         assert_eq!(
             fitted_geometry((1560, 780), (0, 0), (1024, 768)),
             Some(((51, 38), (921, 691)))
@@ -211,5 +258,23 @@ mod tests {
         );
         assert_eq!(fitted_geometry((1560, 780), (0, 0), (1920, 1080)), None);
         assert_eq!(fitted_geometry((1560, 780), (0, 0), (0, 0)), None);
+    }
+
+    /// Windows Server en 1024 × 768 : la barre des tâches prend 40 pixels, la barre de titre et
+    /// le menu 60. Le bas de la fenêtre passait dessous.
+    #[test]
+    fn borders_and_taskbar_are_counted() {
+        let area = ((0, 0), (1024, 728));
+        let frame = (16, 60);
+        let Some((position, size)) = fitted_geometry((1560, 780), frame, area, 0.96) else {
+            panic!("la fenêtre dépasse");
+        };
+        assert_eq!((position, size), ((20, 15), (967, 638)));
+        assert!(position.1 as u32 + size.1 + frame.1 <= 728);
+        // Barre des tâches en haut : la zone de travail commence sous elle.
+        let below = fitted_geometry((1560, 780), frame, ((0, 40), (1024, 728)), 0.96);
+        assert_eq!(below, Some(((20, 55), (967, 638))));
+        // La taille intérieure tient, pas les bordures.
+        assert!(fitted_geometry((900, 690), frame, area, 0.96).is_some());
     }
 }

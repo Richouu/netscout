@@ -346,6 +346,48 @@ fn settings_open(ui: &Ui) -> bool {
     ui.run(|window| window.get_settings_open())
 }
 
+/// En fenêtre étroite, chaque titre reste au-dessus de sa colonne, aux deux bouts du défilement.
+#[test]
+fn headers_follow_the_horizontal_scroll() {
+    play(
+        "headers_follow_the_horizontal_scroll",
+        |paths| {
+            let mut device = host(5);
+            device.mac = Some("02:00:5e:10:00:05".parse().unwrap());
+            save_scan(paths, SCAN, vec![device]);
+        },
+        |ui, _| {
+            open_scan(&ui);
+            ui.run(|window| window.window().set_size(LogicalSize::new(640.0, 500.0)));
+            ui.settle();
+            let left = |ui: &Ui, label: &str| ui.place(label).expect(label).0.x;
+            let aligned = |ui: &Ui| {
+                let gap = left(ui, "Adresse MAC") - left(ui, "02:00:5E:10:00:05");
+                assert!(gap.abs() < 1.0, "décalage de {gap} px");
+            };
+            aligned(&ui);
+            let before = left(&ui, "Adresse MAC");
+            ui.run(|window| {
+                window
+                    .window()
+                    .dispatch_event(WindowEvent::PointerScrolled {
+                        position: LogicalPosition::new(300.0, 350.0),
+                        delta_x: -2000.0,
+                        delta_y: 0.0,
+                    });
+            });
+            ui.settle();
+            assert!(left(&ui, "Adresse MAC") < before - 50.0, "rien n'a défilé");
+            aligned(&ui);
+            let system = ui.place("Système").unwrap();
+            assert!(
+                system.0.x + system.1.width <= 640.0,
+                "dernière colonne hors de vue"
+            );
+        },
+    );
+}
+
 #[test]
 fn a_modified_form_is_never_closed_silently() {
     play(

@@ -925,20 +925,28 @@ export component AppWindow inherits Window {
                         width: parent.width;
                         height: parent.height;
 
-                        TableHeader {
-                            compact: false;
-                            columns: root.shown-columns;
-                            sort-column: root.sort-column;
-                            sort-descending: root.sort-descending;
-                            sort(column) => {
-                                root.sort-by(column);
+                        // Les titres suivent le défilement horizontal des lignes.
+                        Rectangle {
+                            height: Layout.row-height;
+                            clip: true;
+
+                            TableHeader {
+                                x: rows.content-x;
+                                width: max(parent.width, rows.content-width);
+                                compact: false;
+                                columns: root.shown-columns;
+                                sort-column: root.sort-column;
+                                sort-descending: root.sort-descending;
+                                sort(column) => {
+                                    root.sort-by(column);
+                                }
                             }
                         }
 
                         Rectangle {
                             vertical-stretch: 1;
 
-                            ListView {
+                            rows := ListView {
                                 for entry[index] in root.hosts: HostRowView {
                                     host: entry;
                                     alternate: mod(index, 2) == 1;
