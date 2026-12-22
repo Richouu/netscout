@@ -986,6 +986,13 @@ pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow
         None => (DetectionKind::None, 0),
     };
     let nas = nas::link(record);
+    let name = context.table.display_name(record).unwrap_or_default();
+    let hint = match &nas {
+        _ if !name.is_empty() => "",
+        Some(link) => link.brand.label(),
+        None if services::only_prints(&record.services) => tr("Imprimante"),
+        None => "",
+    };
     HostRow {
         ip: record.ip.to_string().into(),
         online: record.status == HostStatus::Online,
@@ -1004,11 +1011,8 @@ pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow
             .into(),
         detection,
         port,
-        name: context
-            .table
-            .display_name(record)
-            .unwrap_or_default()
-            .into(),
+        name: name.into(),
+        hint: hint.into(),
         favorite: context.table.annotation(record.ip).is_some(),
         is_new: context
             .baseline
@@ -1019,6 +1023,12 @@ pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow
             .os
             .as_ref()
             .map(OsGuess::label)
+            .unwrap_or_default()
+            .into(),
+        os_short: record
+            .os
+            .as_ref()
+            .and_then(OsGuess::short_label)
             .unwrap_or_default()
             .into(),
         offers: details::offers(record, context.tools),

@@ -45,6 +45,8 @@ export struct HostRow {
     port: int,
     /// Nom affiché : celui donné au favori, sinon le meilleur nom trouvé ; vide si aucun.
     name: string,
+    /// Repère sans nom connu : système du NAS ou « Imprimante ». Jamais exporté ni enregistré.
+    hint: string,
     favorite: bool,
     /// Appareil absent du scan précédent de la même plage.
     is-new: bool,
@@ -53,6 +55,8 @@ export struct HostRow {
     services: string,
     /// Système deviné ; vide si aucun indice.
     os: string,
+    /// Le même, abrégé pour le tableau quand seule la famille est devinée ; vide sinon.
+    os-short: string,
     offers: [ActionOffer],
     /// NAS reconnu : nom de son système (« Synology DSM ») et lien vers son interface.
     nas: string,
@@ -350,6 +354,7 @@ export global Icons {
     out property <image> stop: @image-url("icons/stop.svg");
     out property <image> copy: @image-url("icons/copy.svg");
     out property <image> star: @image-url("icons/star.svg");
+    out property <image> star-filled: @image-url("icons/star-filled.svg");
     out property <image> info: @image-url("icons/info.svg");
     out property <image> external: @image-url("icons/external.svg");
     out property <image> chevron-down: @image-url("icons/chevron-down.svg");

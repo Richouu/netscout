@@ -656,6 +656,12 @@ msgstr "Linux or Unix"
 msgid "Linux, macOS ou mobile"
 msgstr "Linux, macOS or mobile"
 
+msgid "Imprimante"
+msgstr "Printer"
+
+msgid "Linux, macOS, mobile ?"
+msgstr "Linux, macOS, mobile?"
+
 msgid "MQTT (domotique)"
 msgstr "MQTT (home automation)"
 

@@ -97,6 +97,17 @@ impl OsGuess {
             OsCertainty::Likely => trf("{} (probable)", &[&self.name]),
         }
     }
+
+    /// Texte abrégé pour une colonne étroite, quand seule la famille la plus large est devinée.
+    /// Un scan de l'historique garde la langue dans laquelle il a été fait.
+    pub fn short_label(&self) -> Option<&'static str> {
+        (self.evidence == OsEvidence::Ttl
+            && matches!(
+                self.name.as_str(),
+                "Linux, macOS ou mobile" | "Linux, macOS or mobile"
+            ))
+        .then(|| tr("Linux, macOS, mobile ?"))
+    }
 }
 
 /// Réponses des sondes réseau d'un hôte.
@@ -366,6 +377,8 @@ mod tests {
 
     #[test]
     fn ttl_gives_a_family() {
+        assert_eq!(ttl_guess(64).short_label(), Some("Linux, macOS, mobile ?"));
+        assert_eq!(ttl_guess(128).short_label(), None);
         assert_eq!(ttl_guess(64).name, "Linux, macOS ou mobile");
         assert_eq!(ttl_guess(63).name, "Linux, macOS ou mobile");
         assert_eq!(ttl_guess(128).name, "Windows");

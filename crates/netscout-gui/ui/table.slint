@@ -302,7 +302,7 @@ export component HostRowView inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 14px;
                 height: 14px;
-                source: Icons.star;
+                source: Icons.star-filled;
                 tint: #d4a72c;
             }
         }
@@ -324,8 +324,8 @@ export component HostRowView inherits Rectangle {
             Cell {
                 horizontal-stretch: 1;
                 font-weight: root.host.name != "" ? 600 : 400;
-                text: root.host.name != "" ? root.host.name : root.host.pending && root.scanning ? "…" : "";
-                opacity: root.host.name != "" ? 1 : 0.6;
+                color: root.host.name != "" ? Palette.foreground : Theme.muted;
+                text: root.host.name != "" ? root.host.name : root.host.hint != "" ? root.host.hint : root.host.pending && root.scanning ? "…" : "";
             }
         }
 
@@ -368,7 +368,8 @@ export component HostRowView inherits Rectangle {
             horizontal-stretch: 1;
             min-width: Layout.os-min-width;
             preferred-width: Layout.os-min-width;
-            text: root.host.os;
+            color: root.host.os-short != "" ? Theme.muted : Palette.foreground;
+            text: root.host.os-short != "" ? root.host.os-short : root.host.os;
         }
 
         if !root.columns.name && !root.columns.vendor && !root.columns.services && !root.columns.os: Rectangle {

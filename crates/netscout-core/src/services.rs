@@ -95,6 +95,18 @@ impl Service {
     }
 }
 
+/// Un service d'impression répond, sans accès SSH ni bureau à distance : une imprimante, plutôt
+/// qu'un ordinateur qui partage la sienne.
+pub fn only_prints(services: &[Service]) -> bool {
+    let has = |wanted: fn(ServiceKind) -> bool| {
+        services
+            .iter()
+            .any(|service| service.kind.is_some_and(wanted))
+    };
+    has(ServiceKind::is_printing)
+        && !has(|kind| matches!(kind, ServiceKind::Ssh | ServiceKind::Rdp | ServiceKind::Vnc))
+}
+
 /// Libellé court d'une liste de services : un service connu n'apparaît qu'une fois
 /// (139 et 445 donnent « SMB »), un port inconnu apparaît par son numéro.
 pub fn summary(services: &[Service]) -> String {
@@ -148,6 +160,19 @@ mod tests {
         assert_eq!(ServiceKind::from_port(12345), None);
         assert!(ServiceKind::RawPrint.is_printing());
         assert!(!ServiceKind::Ssh.is_printing());
+    }
+
+    #[test]
+    fn a_computer_that_shares_a_printer_is_not_one() {
+        let only = |ports: &[u16]| {
+            let services: Vec<Service> = ports.iter().copied().map(Service::new).collect();
+            only_prints(&services)
+        };
+        assert!(only(&[80, 9100]));
+        assert!(only(&[631, 445]));
+        assert!(!only(&[22, 631]));
+        assert!(!only(&[80, 443]));
+        assert!(!only(&[]));
     }
 
     #[test]
