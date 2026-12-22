@@ -85,6 +85,8 @@ for line in sys.stdin:
         x86_64-w64-mingw32-strip --strip-debug "$STAGE"/bin/tests/*.exe
     fi
     local release=${CARGO_TARGET_DIR:-target}/$TARGET/release
+    python3 -I "$PROJECT/packaging/windows/check-imports.py" "$release/netscout.exe" \
+        "$release/netscout-cli.exe" || die "DLL absente de certains Windows"
     cp "$release/netscout-cli.exe" "$release/netscout.exe" "$release/examples/snapshot.exe" "$STAGE/bin/"
     # PowerShell 5.1 veut un BOM UTF-8 et des fins de ligne CRLF.
     { printf '\xef\xbb\xbf'; sed 's/\r$//; s/$/\r/' "$SCRIPT_DIR/run-tests.ps1"; } > "$STAGE/run-tests.ps1"

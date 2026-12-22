@@ -28,6 +28,10 @@ export CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFL
 (cd "$root" && CARGO_PROFILE_RELEASE_STRIP=symbols \
     cargo build --release --locked -p netscout-gui -p netscout-cli --target "$target")
 
+# Une DLL absente d'un Windows Server empêcherait NetScout d'y démarrer.
+python3 -I "$root/packaging/windows/check-imports.py" \
+    "$root/target/$target/release/netscout.exe" "$root/target/$target/release/netscout-cli.exe"
+
 rm -rf "$stage"
 mkdir -p "$stage"
 cp "$root/target/$target/release/netscout.exe" "$root/target/$target/release/netscout-cli.exe" "$stage/"
