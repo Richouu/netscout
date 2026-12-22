@@ -3,30 +3,33 @@
 # l'avis doit donc être joint à son brouillon AVANT la publication. Un avis oublié ne se rattrape
 # pas : il faut un nouveau numéro de version.
 #
-#   sign-notice.sh sign    --product NOM --version X.Y.Z --public-key FICHIER --dir DOSSIER
-#                          --key CLE_SECRETE [--date AAAA-MM-JJ] [--channel stable] [--yes]
-#   sign-notice.sh attach  --product NOM --version X.Y.Z --public-key FICHIER --dir DOSSIER
-#                          --repository PROPRIETAIRE/DEPOT
-#   sign-notice.sh publish --product NOM --version X.Y.Z --public-key FICHIER
-#                          --repository PROPRIETAIRE/DEPOT [--yes]
+#   sign-notice.sh sign    --config FICHIER --version X.Y.Z --key CLE_SECRETE --dir DOSSIER
+#                          [--date AAAA-MM-JJ] [--yes]
+#   sign-notice.sh attach  --config FICHIER --version X.Y.Z --dir DOSSIER
+#   sign-notice.sh publish --config FICHIER --version X.Y.Z [--yes]
 #
 # 1. sign crée avis.json et avis.json.minisig dans DOSSIER, et les relit avec la clé publique.
 #    C'est la seule étape qui demande la clé secrète ; minisign demande son mot de passe.
-# 2. attach les joint au brouillon vX.Y.Z, qui doit déjà contenir les paquets.
-# 3. publish relit les deux fichiers dans le brouillon, puis publie la version et la marque
-#    « Latest ». Elle refuse un brouillon sans avis valide, et une version qui n'est pas la plus
-#    récente.
+# 2. attach les joint au brouillon vX.Y.Z, qui doit déjà contenir les paquets et SHA256SUMS.
+# 3. publish télécharge tout le brouillon et contrôle l'avis, les sommes et la ligne d'annonce
+#    intégrée aux paquets, puis publie la version et la marque « Latest ». Elle refuse une version
+#    qui n'est pas au-dessus de toutes celles déjà publiées, et tout état qu'elle ne sait pas lire.
+#    Tout est relu après la confirmation. GitHub ne sait pas publier « si rien n'a changé » : ne
+#    lancer qu'une publication à la fois, et ne pas toucher au brouillon pendant ce temps.
 #
-# --public-key est le fichier intégré au logiciel (packaging/update-key.pub) : un avis signé avec
-# une autre clé est refusé ici, avant de l'être chez les utilisateurs.
+# --config est le fichier intégré au logiciel (packaging/update-notice.conf) : produit, canal,
+# dépôt et clé publique viennent de lui seul.
 # --date vaut aujourd'hui par défaut : c'est le jour affiché dans l'annonce.
 #
-# Clé : minisign -G -E -p update-key.pub -s SECRET (sans -E avant minisign 2). Le logiciel ne lit
-# que les clés Ed25519. La clé secrète ne va jamais dans le dépôt ni sur GitHub.
-# Prérequis : minisign ; gh et jq pour attach et publish.
+# Clé : minisign -G -E -p CLE.pub -s SECRET (sans -E avant minisign 2) ; la deuxième ligne de
+# CLE.pub va dans --config. Le logiciel ne lit que les clés Ed25519. La clé secrète ne va jamais
+# dans le dépôt ni sur GitHub.
+# Prérequis : minisign ; gh et jq pour attach et publish ; bsdtar et flock pour publish.
 set -eu
+export LC_ALL=C.UTF-8
 notice=avis.json
 signature=avis.json.minisig
+sums=SHA256SUMS
 minisign=${MINISIGN:-minisign}
 gh=${GH:-gh}
 
@@ -35,16 +38,20 @@ fail() {
     exit 1
 }
 usage() {
-    sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,/^set -eu/{/^#/s/^# \{0,1\}//p;}' "$0" >&2
     exit 2
+}
+need() {
+    for tool in "$@"; do
+        command -v "$tool" > /dev/null || fail "$tool introuvable"
+    done
 }
 
 [ $# -gt 0 ] || usage
 command=$1
 shift
 case $command in sign | attach | publish) ;; *) usage ;; esac
-product='' version='' public_key='' dir='' key='' repository='' yes=''
-channel=stable
+config='' version='' dir='' key='' yes=''
 date=$(date +%F)
 while [ $# -gt 0 ]; do
     case $1 in
@@ -52,13 +59,10 @@ while [ $# -gt 0 ]; do
     esac
     [ $# -ge 2 ] || usage
     case $1 in
-        --product) product=$2 ;;
+        --config) config=$2 ;;
         --version) version=$2 ;;
-        --public-key) public_key=$2 ;;
         --dir) dir=$2 ;;
         --key) key=$2 ;;
-        --repository) repository=$2 ;;
-        --channel) channel=$2 ;;
         --date) date=$2 ;;
         *) usage ;;
     esac
@@ -68,19 +72,30 @@ done
 matches() {
     [ "$(printf '%s\n' "$1" | wc -l)" -eq 1 ] && printf '%s\n' "$1" | grep -qE "$2"
 }
-matches "$product" '^[a-z][a-z0-9-]*$' || fail "--product : un nom en minuscules"
-matches "$channel" '^[a-z][a-z0-9-]*$' || fail "--channel : un nom en minuscules"
-matches "$version" '^(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}$' ||
-    fail "--version : trois nombres, par exemple 0.9.0"
-[ -f "$public_key" ] || fail "--public-key : fichier introuvable"
-public=$(sed -n 2p "$public_key" | tr -d '\r')
-matches "$public" '^RW[A-Za-z0-9+/]{54}$' ||
-    fail "$public_key ne contient pas de clé publique minisign Ed25519"
+version_pattern='(0|[1-9][0-9]{0,8})(\.(0|[1-9][0-9]{0,8})){2}'
+matches "$version" "^$version_pattern\$" || fail "--version : trois nombres, par exemple 0.9.0"
+valid_date() {
+    matches "$1" '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' && [ "$(date -d "$1" +%F 2> /dev/null)" = "$1" ]
+}
+
+# Ligne d'annonce intégrée au logiciel, seule source du produit, du canal, du dépôt et de la clé.
+[ -f "$config" ] || fail "--config : fichier introuvable"
+line=$(grep '^update-notice' "$config" | tr -d '\r') || fail "$config n'a pas de ligne update-notice"
+matches "$line" '^update-notice product=[a-z][a-z0-9-]* channel=[a-z][a-z0-9-]* repository=[A-Za-z0-9-]+/[A-Za-z0-9._-]+ key=[A-Za-z0-9+/=]*$' ||
+    fail "ligne update-notice illisible dans $config"
+field() {
+    printf '%s\n' "$line" | sed "s/.* $1=\([^ ]*\).*/\1/"
+}
+product=$(field product)
+channel=$(field channel)
+repository=$(field repository)
+public=$(field key)
+matches "$public" '^RW[A-Za-z0-9+/]{54}$' || fail "$config n'a pas de clé publique minisign Ed25519"
 test_key=$(dirname "$0")/../testdata/test-key.pub
 if [ -f "$test_key" ] && [ "$(sed -n 2p "$test_key")" = "$public" ]; then
-    fail "$public_key contient la clé d'essai"
+    fail "$config contient la clé d'essai"
 fi
-command -v "$minisign" > /dev/null || fail "minisign introuvable"
+need "$minisign"
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -93,7 +108,8 @@ confirm() {
     [ "$reply" = oui ] || fail "abandon"
 }
 
-# Une seule écriture possible de l'avis : le contenu attendu se compare octet par octet.
+# Une seule écriture possible de l'avis : le contenu attendu se compare octet par octet. Tout avis
+# accepté ici l'est donc aussi par le logiciel, qui tolère davantage.
 content() {
     printf '{"produit":"%s","canal":"%s","version":"%s","date":"%s"}\n' \
         "$product" "$channel" "$version" "$1"
@@ -106,39 +122,103 @@ verify() {
         [ "$(wc -c < "$1/$file")" -le 4096 ] || fail "$file dépasse 4096 octets"
     done
     "$minisign" -V -H -q -P "$public" -m "$1/$notice" -x "$1/$signature" ||
-        fail "signature refusée avec $public_key"
-    signed=$(sed -n 's/.*"date":"\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)"}$/\1/p' "$1/$notice")
+        fail "signature refusée avec la clé de $config"
+    signed=$(sed -n 's/.*"date":"\([^"]*\)"}$/\1/p' "$1/$notice")
+    valid_date "$signed" || fail "date impossible dans $notice"
     content "$signed" | cmp -s - "$1/$notice" ||
         fail "$notice n'annonce pas $product $version ($channel)"
 }
 
-# État de la version vX.Y.Z sur GitHub ; elle doit être un brouillon.
-draft() {
-    [ -n "$repository" ] || usage
-    command -v "$gh" > /dev/null || fail "gh introuvable"
-    command -v jq > /dev/null || fail "jq introuvable"
-    "$gh" release view "v$version" --repo "$repository" --json tagName,isDraft,isPrerelease,assets \
-        > "$work/release.json" || fail "version v$version introuvable dans $repository"
-    [ "$(jq -r .tagName "$work/release.json")" = "v$version" ] || fail "mauvaise version reçue"
-    [ "$(jq -r .isDraft "$work/release.json")" = true ] ||
+# Lit toutes les versions du dépôt, puis le brouillon vX.Y.Z dans $work/draft.json.
+read_draft() {
+    "$gh" api --paginate "repos/$repository/releases?per_page=100" > "$work/pages.json" ||
+        fail "versions de $repository illisibles"
+    jq -es 'if length > 0 and all(type == "array") then add else error("pages") end
+        | if all(.[]; (.id | type) == "number" and (.tag_name | type) == "string"
+            and (.draft | type) == "boolean" and (.prerelease | type) == "boolean"
+            and (.assets | type) == "array") then . else error("champs") end' \
+        "$work/pages.json" > "$work/releases.json" 2> /dev/null ||
+        fail "versions de $repository illisibles"
+    jq --arg tag "v$version" '[.[] | select(.tag_name == $tag)]' "$work/releases.json" > "$work/same.json"
+    [ "$(jq length "$work/same.json")" -eq 1 ] ||
+        fail "il faut un seul brouillon v$version dans $repository"
+    jq '.[0]' "$work/same.json" > "$work/draft.json"
+    [ "$(jq .draft "$work/draft.json")" = true ] ||
         fail "v$version est déjà publiée : rien ne peut y être ajouté, il faut un nouveau numéro"
-    jq -r '.assets[].name' "$work/release.json" > "$work/assets"
+    [ "$(jq .prerelease "$work/draft.json")" = false ] ||
+        fail "v$version est une préversion : elle ne peut pas être la plus récente"
+    jq -e 'all(.assets[]; (.id | type) == "number" and .state == "uploaded")' \
+        "$work/draft.json" > /dev/null || fail "un fichier du brouillon n'est pas complet"
+    jq -r '.assets[].name' "$work/draft.json" | sort > "$work/assets"
+    ! grep -qvE '^[A-Za-z0-9][A-Za-z0-9._+~-]*$' "$work/assets" || fail "nom de fichier inattendu"
+    [ -z "$(uniq -d "$work/assets")" ] || fail "deux fichiers du même nom dans le brouillon"
 }
 
-# Relit l'avis tel que GitHub l'a gardé dans le brouillon.
-read_back() {
-    mkdir -p "$work/draft"
-    "$gh" release download "v$version" --repo "$repository" --dir "$work/draft" --clobber \
-        --pattern "$notice" --pattern "$signature" || fail "avis illisible dans le brouillon"
-    verify "$work/draft"
+# Ce qui identifie le brouillon contrôlé : son numéro et chacun de ses fichiers.
+fingerprint() {
+    jq -S '{id, tag_name, assets: [.assets[] | {id, name, size, digest, updated_at}] | sort_by(.id)}' "$1"
+}
+
+# Télécharge dans $work/draft les fichiers nommés, ou tous.
+download() {
+    rm -rf "$work/draft"
+    mkdir "$work/draft"
+    for name in ${*:-$(cat "$work/assets")}; do
+        id=$(jq -e --arg name "$name" '.assets[] | select(.name == $name) | .id' "$work/draft.json") ||
+            fail "$name absent du brouillon"
+        "$gh" api -H "Accept: application/octet-stream" "repos/$repository/releases/assets/$id" \
+            > "$work/draft/$name" || fail "$name : téléchargement impossible"
+    done
+}
+
+# Au-dessus de toutes les versions publiées, quelle que soit celle marquée « Latest ».
+check_newest() {
+    jq -r '.[] | select((.draft or .prerelease) | not) | .tag_name' "$work/releases.json" > "$work/published"
+    ! grep -qvE "^v$version_pattern\$" "$work/published" ||
+        fail "version publiée illisible : $(grep -vE "^v$version_pattern\$" "$work/published" | head -n 1)"
+    highest=$(sed 's/^v//' "$work/published" | sort -V | tail -n 1)
+    if [ "$highest" = "$version" ] ||
+        [ "$(printf '%s\n%s\n' "$highest" "$version" | sort -V | tail -n 1)" != "$version" ]; then
+        fail "$version n'est pas plus récente que $highest"
+    fi
+}
+
+# Les sommes couvrent tous les paquets, et chaque paquet lisible contient la ligne de --config.
+check_packages() {
+    grep -vxF -e "$notice" -e "$signature" -e "$sums" "$work/assets" > "$work/packages" ||
+        fail "le brouillon ne contient aucun paquet"
+    [ -f "$work/draft/$sums" ] || fail "$sums absent du brouillon"
+    sed 's/^[0-9a-f]\{64\} [ *]//' "$work/draft/$sums" | sort | cmp -s - "$work/packages" ||
+        fail "$sums ne correspond pas à la liste des paquets"
+    (cd "$work/draft" && sha256sum --strict --quiet -c "$sums") > /dev/null 2>&1 ||
+        fail "un paquet ne correspond pas à $sums"
+    checked=0
+    while IFS= read -r name; do
+        case $name in
+            "$product-$version"[-.]*) ;;
+            *) fail "$name n'est pas un paquet de $product $version" ;;
+        esac
+        case $name in
+            *-setup.exe)
+                echo "Non contrôlé : $name (installateur compressé)"
+                continue
+                ;;
+            *.zip | *.rpm | *.tar.*) bsdtar -xOf "$work/draft/$name" > "$work/content" ||
+                fail "$name illisible" ;;
+            *) cp "$work/draft/$name" "$work/content" ;;
+        esac
+        grep -aqF -- "$line" "$work/content" ||
+            fail "$name n'est pas construit avec la ligne update-notice de $config"
+        checked=$((checked + 1))
+    done < "$work/packages"
+    [ "$checked" -gt 0 ] || fail "aucun paquet n'a pu être contrôlé"
 }
 
 case $command in
     sign)
         [ -n "$dir" ] && [ -n "$key" ] || usage
         [ -f "$key" ] || fail "--key : fichier introuvable"
-        matches "$date" '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' && date -d "$date" > /dev/null 2>&1 ||
-            fail "--date : un jour, par exemple 2027-01-12"
+        valid_date "$date" || fail "--date : un jour, par exemple 2027-01-12"
         for file in "$notice" "$signature"; do
             [ ! -e "$dir/$file" ] || fail "$dir/$file existe déjà : un avis ne se refait pas"
         done
@@ -159,39 +239,49 @@ case $command in
         ;;
     attach)
         [ -n "$dir" ] || usage
+        need "$gh" jq
         verify "$dir"
-        draft
+        read_draft
         ! grep -qxF -e "$notice" -e "$signature" "$work/assets" ||
             fail "le brouillon contient déjà un avis"
-        [ -s "$work/assets" ] || fail "le brouillon ne contient encore aucun paquet"
+        grep -qxF "$sums" "$work/assets" || fail "le brouillon ne contient pas encore $sums"
         "$gh" release upload "v$version" --repo "$repository" "$dir/$notice" "$dir/$signature" ||
             fail "avis non joint"
-        read_back
+        read_draft
+        download "$notice" "$signature"
+        verify "$work/draft"
         cmp -s "$dir/$notice" "$work/draft/$notice" || fail "avis différent dans le brouillon"
         echo "Avis joint au brouillon v$version et relu."
         echo "Ensuite : sign-notice.sh publish."
         ;;
     publish)
-        draft
-        read_back
-        [ "$(jq -r .isPrerelease "$work/release.json")" = false ] ||
-            fail "v$version est une préversion : elle ne peut pas être la plus récente"
-        [ "$(jq '[.assets[] | select(.state != "uploaded")] | length' "$work/release.json")" -eq 0 ] ||
-            fail "un fichier du brouillon n'est pas complet"
-        "$gh" release list --repo "$repository" --exclude-drafts --limit 1000 --json tagName,isLatest \
-            > "$work/list.json" || fail "liste des versions illisible"
-        latest=$(jq -r '.[] | select(.isLatest) | .tagName' "$work/list.json" | sed 's/^v//')
-        newest=$(printf '%s\n%s\n' "$latest" "$version" | sort -V | tail -n 1)
-        if [ "$latest" = "$version" ] || [ "$newest" != "$version" ]; then
-            fail "$version n'est pas plus récente que $latest"
-        fi
-        echo "Version : $repository v$version, aujourd'hui en brouillon (dernière publiée : ${latest:-aucune})"
-        echo "Avis    : $(cat "$work/draft/$notice")"
+        need "$gh" jq bsdtar flock
+        exec 9> "${XDG_RUNTIME_DIR:-/tmp}/sign-notice-$(printf %s "$repository" | tr / _).lock"
+        flock -n 9 || fail "une autre publication de $repository est en cours"
+        read_draft
+        check_newest
+        download
+        verify "$work/draft"
+        check_packages
+        fingerprint "$work/draft.json" > "$work/before"
+        echo "Version  : $repository v$version, aujourd'hui en brouillon (la plus haute publiée : ${highest:-aucune})"
+        echo "Avis     : $(cat "$work/draft/$notice")"
         echo "Fichiers :"
         sed 's/^/  /' "$work/assets"
         confirm "Publier ? Plus aucun fichier ne pourra être ajouté ni remplacé."
-        "$gh" release edit "v$version" --repo "$repository" --draft=false --latest ||
-            fail "version non publiée"
+        read_draft
+        check_newest
+        fingerprint "$work/draft.json" | cmp -s - "$work/before" ||
+            fail "le brouillon a changé depuis le contrôle : rien n'est publié"
+        id=$(jq .id "$work/draft.json")
+        "$gh" api -X PATCH "repos/$repository/releases/$id" -F draft=false -f make_latest=true \
+            > "$work/published.json" || fail "publication refusée ou incertaine : vérifier sur GitHub"
+        "$gh" api "repos/$repository/releases/latest" > "$work/latest.json" ||
+            fail "publiée, mais la dernière version est illisible : vérifier sur GitHub"
+        fingerprint "$work/latest.json" | cmp -s - "$work/before" ||
+            fail "publiée, mais la dernière version n'est pas celle contrôlée : vérifier sur GitHub"
+        [ "$(jq .immutable "$work/latest.json")" = true ] ||
+            echo "ATTENTION : GitHub n'a pas figé cette version (réglage « immutable releases » du dépôt)."
         echo "Version v$version publiée avec son avis."
         ;;
 esac
