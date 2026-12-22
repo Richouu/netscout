@@ -92,7 +92,8 @@ impl Session {
 
 fn remaining(deadline: Instant) -> Result<Duration, Error> {
     let left = deadline.saturating_duration_since(Instant::now());
-    if left.is_zero() {
+    // Une milliseconde au moins : arrondi à zéro, un délai voudrait dire sans limite.
+    if left < Duration::from_millis(1) {
         Err(Error::Fetch("délai dépassé".to_owned()))
     } else {
         Ok(left)

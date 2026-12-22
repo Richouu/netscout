@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{self, Write};
 use std::path::Path;
 
@@ -13,10 +14,35 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct Memory {
     /// L'utilisateur a lu ce que fait la vérification.
     pub explained: bool,
-    /// Dernière tentative qui a obtenu une réponse, réussie ou non.
-    pub last_attempt: Option<u64>,
+    /// Tentatives du jour : en cours, ou finies après une réponse, réussie ou non. Celle qui n'a
+    /// obtenu aucune réponse est retirée.
+    pub attempts: Vec<Attempt>,
     /// Par produit, canal et clé publique.
     slots: BTreeMap<String, Slot>,
+}
+
+/// Réservation de la vérification du jour. Son numéro la distingue d'une autre de la même seconde.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Attempt {
+    pub at: u64,
+    /// Numéro du `Checker` qui l'a faite.
+    pub by: u64,
+    id: u64,
+}
+
+impl Attempt {
+    pub fn new(at: u64, by: u64) -> Self {
+        Self {
+            at,
+            by,
+            id: random(),
+        }
+    }
+}
+
+/// La bibliothèque standard tire au hasard les clés de chaque RandomState.
+pub(crate) fn random() -> u64 {
+    RandomState::new().build_hasher().finish()
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

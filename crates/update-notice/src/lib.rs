@@ -28,7 +28,7 @@ use minisign_verify::{PublicKey, Signature};
 
 use config::Config;
 use fetch::{Policy, Session};
-use memory::Memory;
+use memory::{Attempt, Memory};
 pub use notice::{Date, Notice, Version};
 
 /// Taille maximale de l'avis, et de sa signature.
@@ -114,6 +114,8 @@ impl std::error::Error for Error {}
 /// du thread de l'interface.
 #[derive(Debug)]
 pub struct Checker {
+    /// Tiré au hasard : distingue ses tentatives de celles des autres lancements.
+    id: u64,
     config: Config,
     installed: Version,
     key: PublicKey,
@@ -147,6 +149,7 @@ impl Checker {
         base: String,
     ) -> Option<Self> {
         Some(Self {
+            id: memory::random(),
             config,
             installed: Version::parse(installed)?,
             key: PublicKey::from_base64(config.key).ok()?,
@@ -207,33 +210,44 @@ impl Checker {
     /// plus haute version vue. Une tentative qui n'a obtenu aucune réponse ne compte pas pour la
     /// limite d'une fois par jour.
     pub fn check(&self, now: u64, trigger: Trigger) -> Result<Status, Error> {
-        let mut previous = None;
-        let mut reserved = false;
-        let status = self.update(|memory| {
-            reserved = trigger == Trigger::Manual || is_due(memory, now);
-            if reserved {
-                previous = memory.last_attempt.replace(now);
-            }
-            Ok(())
-        })?;
-        if !reserved {
+        let (reservation, status) = self.reserve(now, trigger)?;
+        let Some(reservation) = reservation else {
             return Ok(status);
-        }
+        };
         if trigger == Trigger::Daily && !status.saved {
+            self.release(reservation)?;
             return Err(Error::Memory);
         }
         let mut session = Session::new(self.time_limit);
         let received = self.receive(&mut session);
         if !session.contacted {
-            // Seulement sa propre réservation : un autre processus a pu en faire une depuis.
-            self.update(|memory| {
-                if memory.last_attempt == Some(now) {
-                    memory.last_attempt = previous;
-                }
-                Ok(())
-            })?;
+            self.release(reservation)?;
         }
         self.accept(received?, now)
+    }
+
+    /// Note la tentative avant toute requête ; `None` si celle du jour est déjà faite.
+    fn reserve(&self, now: u64, trigger: Trigger) -> Result<(Option<Attempt>, Status), Error> {
+        let mut reservation = None;
+        let status = self.update(|memory| {
+            if trigger == Trigger::Manual || is_due(memory, now) {
+                let attempt = Attempt::new(now, self.id);
+                memory.attempts.retain(|other| is_recent(other, now));
+                memory.attempts.push(attempt);
+                reservation = Some(attempt);
+            }
+            Ok(())
+        })?;
+        Ok((reservation, status))
+    }
+
+    /// Rend cette réservation, sans toucher à celles des autres.
+    fn release(&self, reservation: Attempt) -> Result<(), Error> {
+        self.update(|memory| {
+            memory.attempts.retain(|other| *other != reservation);
+            Ok(())
+        })
+        .map(|_| ())
     }
 
     /// Avis et signature, relus une seule fois s'ils ne vont pas ensemble : une publication a pu
@@ -314,18 +328,34 @@ impl Checker {
         }
     }
 
-    /// Mémoire du disque, ou celle de ce lancement si elle n'a pas pu être écrite. Un avis plus
-    /// récent, écrit entre-temps par un autre processus, est repris.
+    /// Mémoire du disque, avec ce que ce lancement n'a pas pu y écrire. Rien de ce qu'un autre
+    /// processus a écrit entre-temps ne recule : ni la limite du jour, ni la plus haute version.
     fn current(&self, unsaved: &Option<Memory>) -> Memory {
-        let disk = Memory::load(&self.file);
-        let Some(mut memory) = unsaved.clone() else {
-            return disk;
+        let mut memory = Memory::load(&self.file);
+        let Some(mine) = unsaved else {
+            return memory;
         };
-        let version = |memory: &Memory| self.seen(memory).map(|notice| notice.version);
-        if version(&disk) > version(&memory)
-            && let Some(slot) = disk.slot(&self.slot)
-        {
-            *memory.slot_mut(&self.slot) = slot.clone();
+        memory.explained |= mine.explained;
+        // Ses propres tentatives, faites ou rendues, sont ici ; celles des autres, sur le disque.
+        let own = |attempt: &Attempt| attempt.by == self.id;
+        memory.attempts.retain(|attempt| !own(attempt));
+        memory
+            .attempts
+            .extend(mine.attempts.iter().copied().filter(own));
+        // Seul ce compartiment a pu changer ici : les autres ne sont que des copies.
+        if let Some(my_slot) = mine.slot(&self.slot) {
+            let seen = |memory: &Memory| self.seen(memory).map(|notice| notice.version);
+            let newer = seen(mine) > seen(&memory);
+            let slot = memory.slot_mut(&self.slot);
+            if newer {
+                slot.notice.clone_from(&my_slot.notice);
+                slot.signature.clone_from(&my_slot.signature);
+            }
+            slot.checked_at = slot.checked_at.max(my_slot.checked_at);
+            let ignored = |text: &Option<String>| text.as_deref().and_then(Version::parse);
+            if ignored(&my_slot.ignored) > ignored(&slot.ignored) {
+                slot.ignored.clone_from(&my_slot.ignored);
+            }
         }
         memory
     }
@@ -359,9 +389,15 @@ struct Signed {
 
 fn is_due(memory: &Memory, now: u64) -> bool {
     memory.explained
-        && memory
-            .last_attempt
-            .is_none_or(|last| last > now || now - last >= DAY_SECONDS)
+        && !memory
+            .attempts
+            .iter()
+            .any(|attempt| is_recent(attempt, now))
+}
+
+fn is_recent(attempt: &Attempt, now: u64) -> bool {
+    now.checked_sub(attempt.at)
+        .is_some_and(|age| age < DAY_SECONDS)
 }
 
 /// Clé Ed25519 lisible, et autre que la clé d'essai.

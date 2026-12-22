@@ -542,6 +542,72 @@ fn several_processes_keep_the_highest_version() {
     }
 }
 
+/// Une tentative rendue ne rend pas celle d'un autre processus, même faite à la même seconde.
+#[test]
+fn releasing_a_try_leaves_the_other_ones() {
+    let (server, dir) = setup();
+    let (first, second) = (server.checker(dir.path()), server.checker(dir.path()));
+    first.set_explained().unwrap();
+    let reserve = |checker: &Checker, trigger| checker.reserve(NOW, trigger).unwrap().0.unwrap();
+    let daily = reserve(&first, Trigger::Daily);
+    let manual = reserve(&second, Trigger::Manual);
+    first.release(daily).unwrap();
+    assert!(!first.due(NOW + 1));
+    second.release(manual).unwrap();
+    // Aucune des deux n'a eu de réponse : la vérification du jour reste à faire.
+    assert!(first.due(NOW + 1));
+}
+
+/// Ce qui n'a pas pu être écrit rejoint le disque sans effacer le travail d'un autre processus.
+#[test]
+fn unsaved_results_never_erase_what_others_wrote() {
+    let (server, dir) = setup();
+    let first = server.checker(dir.path());
+    let open =
+        |checker: &Checker, (notice, signature): Signed| checker.open(notice, signature).unwrap();
+    first.set_explained().unwrap();
+    first.accept(open(&first, signed!("0.9.0")), NOW).unwrap();
+    // La suite de ce lancement n'a pas pu être écrite.
+    let mut kept = Memory::load(&first.file);
+    kept.attempts = vec![Attempt::new(NOW - DAY_SECONDS, first.id)];
+    *first.lock() = Some(kept);
+
+    let second = server.checker(dir.path());
+    second.reserve(NOW, Trigger::Daily).unwrap().0.unwrap();
+    second.ignore(version("0.9.0")).unwrap();
+    let other = server.checker_with(dir.path(), "0.8.0", key_line(OTHER_KEY));
+    other
+        .accept(open(&other, signed!("other-key")), NOW)
+        .unwrap();
+
+    // Le disque accepte de nouveau l'écriture.
+    first.set_explained().unwrap();
+    assert!(first.lock().is_none());
+    assert!(!second.due(NOW + 1));
+    assert_eq!(second.status().announced, None);
+    assert_eq!(second.status().latest.unwrap().version, version("0.9.0"));
+    assert_eq!(other.status().latest.unwrap().version, version("0.10.0"));
+
+    // Et dans l'autre sens : une version plus haute, connue de ce seul lancement, est gardée.
+    let mut kept = Memory::load(&first.file);
+    let slot = kept.slot_mut(&first.slot);
+    let (notice, signature) = signed!("0.10.0");
+    slot.notice = Some(String::from_utf8(notice.to_vec()).unwrap());
+    slot.signature = Some(String::from_utf8(signature.to_vec()).unwrap());
+    *first.lock() = Some(kept);
+    first.set_explained().unwrap();
+    assert_eq!(second.status().latest.unwrap().version, version("0.10.0"));
+}
+
+#[test]
+fn a_time_limit_never_rounds_down_to_none() {
+    let mut session = Session::new(Duration::from_micros(900));
+    let url = "https://github.com/a";
+    let result = fetch::get(url, &Policy::github(), "essai", MAX_BYTES, &mut session);
+    assert_eq!(result, Err(Error::Fetch("délai dépassé".to_owned())));
+    assert!(!session.contacted);
+}
+
 /// Sans trace possible de la vérification, la limite d'une fois par jour ne tiendrait pas.
 #[test]
 fn an_unwritable_memory_stops_the_daily_check_only() {
@@ -557,6 +623,7 @@ fn an_unwritable_memory_stops_the_daily_check_only() {
     assert_eq!(checker.set_explained(), Err(Error::Memory));
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Memory));
     assert_eq!(server.count(), 0);
+    assert!(checker.due(NOW));
     let status = checker.check(NOW, Trigger::Manual).unwrap();
     assert!(status.announced.is_some());
     assert!(!status.saved);
