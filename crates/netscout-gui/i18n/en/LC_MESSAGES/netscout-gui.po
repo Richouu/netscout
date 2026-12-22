@@ -888,8 +888,8 @@ msgstr "Checking…"
 msgid "Vérifier maintenant"
 msgstr "Check now"
 
-msgid "NetScout consulte un fichier d'annonce sur GitHub au maximum une fois par jour pour vous signaler les nouvelles versions. GitHub voit votre adresse IP, l'heure de la requête et le nom du logiciel. NetScout n'envoie aucun résultat de scan et ne télécharge ni n'installe de mise à jour. Vous pouvez changer ce choix dans les Réglages."
-msgstr "NetScout checks an announcement file on GitHub at most once a day to let you know about new versions. GitHub sees your IP address, the time of the request, and the app name. NetScout doesn't send scan results or download or install updates. You can change your choice in Settings."
+msgid "La vérification automatique est activée par défaut. Si vous ne répondez pas, elle commencera au prochain lancement de NetScout. NetScout consulte un fichier d'annonce sur GitHub au maximum une fois par jour pour vous signaler les nouvelles versions. GitHub voit votre adresse IP, l'heure de la requête et le nom du logiciel. NetScout n'envoie aucun résultat de scan et ne télécharge ni n'installe de mise à jour. Vous pouvez changer ce choix dans les Réglages."
+msgstr "Automatic checks are on by default. If you don't respond, they will start the next time you launch NetScout. NetScout checks an announcement file on GitHub at most once a day to let you know about new versions. GitHub sees your IP address, the time of the request, and the app name. NetScout doesn't send scan results or download or install updates. You can change your choice in Settings."
 
 msgid "Compris"
 msgstr "Got it"
