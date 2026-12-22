@@ -3,7 +3,7 @@
 //! La lecture, les contrôles et la mémoire sont dans la crate `update-notice`. Sans vraie clé
 //! publique dans `packaging/update-notice.conf`, rien n'est affiché et aucune requête ne part.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,6 +11,7 @@ use std::time::Duration;
 use netscout_core::actions;
 use netscout_core::history;
 use netscout_core::i18n::{tr, trf};
+use netscout_core::settings::Settings;
 use netscout_core::store::Paths;
 use slint::{ComponentHandle, Timer, TimerMode};
 use update_notice::{Checker, Error, Program, Status, Trigger, Version};
@@ -38,6 +39,8 @@ pub(crate) struct UpdateState {
     announced: Option<Version>,
     /// Réponse à « Vérifier maintenant », montrée jusqu'à la prochaine réussite.
     failure: Option<Error>,
+    /// La case a changé dans cette fenêtre et n'est pas encore enregistrée.
+    pub(crate) choice: Cell<bool>,
 }
 
 impl UpdateState {
@@ -79,9 +82,19 @@ pub(crate) fn daily(window: &AppWindow, state: &mut UiState) {
         .checker
         .as_ref()
         .is_some_and(|checker| checker.due(now()));
-    if state.settings.update_check && due {
-        check(window, state, Trigger::Daily);
+    if !state.settings.update_check || !due {
+        return;
     }
+    // Relu juste avant la requête : une autre fenêtre a pu couper la vérification.
+    let stored = state
+        .paths
+        .as_ref()
+        .and_then(|paths| Settings::stored_update_check(&paths.settings_file()));
+    if stored == Some(false) && !state.updates.choice.get() {
+        state.settings.update_check = false;
+        return;
+    }
+    check(window, state, Trigger::Daily);
 }
 
 /// Réglages › « Vérifier maintenant ».

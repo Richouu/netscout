@@ -13,6 +13,7 @@ use netscout_core::networks::Networks;
 use netscout_core::range::{FREE_LIST_MAX, TargetSet, free_caveat};
 use netscout_core::scanner::ScanSummary;
 use netscout_core::settings::{self, Column, LanguageChoice, Settings};
+use netscout_core::store::StoreError;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::app::{UiState, capitalize, rebuild_rows};
@@ -624,6 +625,9 @@ pub fn save_settings(window: &AppWindow, state: &mut UiState) {
                     state.ui_tx.clone(),
                 );
             }
+            if settings.update_check != state.settings.update_check {
+                state.updates.choice.set(true);
+            }
             state.settings = settings;
             window.set_columns(column_visibility(&state.settings.hidden_columns));
             window.set_progress_at_bottom(state.settings.progress_at_bottom);
@@ -636,11 +640,30 @@ pub fn save_settings(window: &AppWindow, state: &mut UiState) {
 }
 
 pub fn save_settings_file(window: &AppWindow, state: &UiState) {
-    if let Some(paths) = &state.paths
-        && let Err(error) = state.settings.save(&paths.settings_file())
-    {
-        window.set_notice(trf("Réglages non enregistrés : {}", &[&error]).into());
+    let Some(paths) = &state.paths else {
+        return;
+    };
+    let choice = &state.updates.choice;
+    match save_keeping_update_check(&state.settings, &paths.settings_file(), choice.get()) {
+        Ok(()) => choice.set(false),
+        Err(error) => {
+            window.set_notice(trf("Réglages non enregistrés : {}", &[&error]).into());
+        }
     }
+}
+
+/// Sans choix fait dans cette fenêtre (`choice`), la vérification automatique du fichier est
+/// gardée : une autre fenêtre a pu la couper depuis le démarrage de celle-ci.
+fn save_keeping_update_check(
+    settings: &Settings,
+    path: &Path,
+    choice: bool,
+) -> Result<(), StoreError> {
+    let mut settings = settings.clone();
+    if !choice && let Some(stored) = Settings::stored_update_check(path) {
+        settings.update_check = stored;
+    }
+    settings.save(path)
 }
 
 pub fn column_visibility(hidden: &[Column]) -> ColumnVisibility {
@@ -836,6 +859,32 @@ mod tests {
         assert!(form.update_check);
         form.update_check = false;
         assert!(!read_form(&form, &settings).unwrap().update_check);
+    }
+
+    /// Deux fenêtres ouvertes : la case décochée dans l'une n'est pas recochée par l'autre.
+    #[test]
+    fn a_second_window_never_restores_the_update_check() {
+        let dir = std::env::temp_dir().join(format!("netscout-fenetres-{}", std::process::id()));
+        let path = dir.join("settings.toml");
+        assert_eq!(Settings::stored_update_check(&path), None);
+        let second = Settings {
+            timeout_ms: 900,
+            ..Settings::default()
+        };
+        let first = Settings {
+            update_check: false,
+            ..Settings::default()
+        };
+        save_keeping_update_check(&first, &path, true).unwrap();
+        save_keeping_update_check(&second, &path, false).unwrap();
+        let stored = Settings::load(&path).unwrap();
+        assert!(!stored.update_check);
+        assert_eq!(stored.timeout_ms, 900);
+        save_keeping_update_check(&second, &path, true).unwrap();
+        assert_eq!(Settings::stored_update_check(&path), Some(true));
+        std::fs::write(&path, "abîmé").unwrap();
+        assert_eq!(Settings::stored_update_check(&path), Some(false));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

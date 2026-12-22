@@ -237,6 +237,14 @@ impl Settings {
         store::write_atomic(path, text.as_bytes())
     }
 
+    /// Vérification automatique enregistrée ; `None` sans fichier, faux s'il est illisible.
+    pub fn stored_update_check(path: &Path) -> Option<bool> {
+        match store::read_optional(path) {
+            Ok(None) => None,
+            _ => Some(Self::load(path).is_ok_and(|settings| settings.update_check)),
+        }
+    }
+
     pub fn validate(&self) -> Result<(), SettingsError> {
         if !(TIMEOUT_RANGE_MS.0..=TIMEOUT_RANGE_MS.1).contains(&self.timeout_ms) {
             return Err(SettingsError::Timeout);
