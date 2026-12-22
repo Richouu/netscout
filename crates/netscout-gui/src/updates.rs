@@ -1,4 +1,4 @@
-//! Annonce d'une version plus récente : bandeau, réglage et explication du premier lancement.
+//! Annonce d'une version plus récente : bandeau et réglage.
 //!
 //! La lecture, les contrôles et la mémoire sont dans la crate `update-notice`. Sans vraie clé
 //! publique dans `packaging/update-notice.conf`, rien n'est affiché et aucune requête ne part.
@@ -13,12 +13,11 @@ use netscout_core::history;
 use netscout_core::i18n::{tr, trf};
 use netscout_core::store::Paths;
 use slint::{ComponentHandle, Timer, TimerMode};
-use update_notice::{Checker, Date, Error, Program, Status, Trigger, Version};
+use update_notice::{Checker, Error, Program, Status, Trigger, Version};
 
 use crate::app::{UiState, append_notice};
 use crate::engine::{self, UiMessage};
 use crate::help::VERSION;
-use crate::library;
 use crate::ui::AppWindow;
 
 const CONFIG: &str = include_str!("../../../packaging/update-notice.conf");
@@ -35,8 +34,6 @@ pub(crate) struct UpdateState {
     /// `None` sans clé publique ou sans dossier de données : la fonction est inactive.
     checker: Option<Arc<Checker>>,
     checking: bool,
-    /// Explication affichée, sans réponse : rien ne part tout seul pendant cette session.
-    waiting: bool,
     /// Version du bandeau.
     announced: Option<Version>,
     /// Réponse à « Vérifier maintenant », montrée jusqu'à la prochaine réussite.
@@ -55,19 +52,11 @@ impl UpdateState {
     }
 }
 
-/// Montre ce qui est déjà connu, puis fait la vérification du jour ; au premier lancement,
-/// l'explication d'abord. `None` si la fonction est inactive.
+/// Montre ce qui est déjà connu, puis fait la vérification du jour. `None` si la fonction est
+/// inactive.
 pub(crate) fn start(window: &AppWindow, state: &Rc<RefCell<UiState>>) -> Option<Timer> {
-    let checker = state.borrow().updates.checker.clone()?;
+    state.borrow().updates.checker.as_ref()?;
     window.set_update_active(true);
-    let intro = state.borrow().settings.update_check && !checker.explained();
-    state.borrow_mut().updates.waiting = intro;
-    window.set_update_intro(intro);
-    // Affichée une fois : au lancement suivant, la vérification est active. Si cela ne peut pas
-    // être noté, l'explication revient.
-    if intro && let Err(error) = checker.set_explained() {
-        tracing::warn!(%error, "explication non notée");
-    }
     refresh(window, &mut state.borrow_mut());
     daily(window, &mut state.borrow_mut());
     let timer = Timer::default();
@@ -83,13 +72,14 @@ pub(crate) fn start(window: &AppWindow, state: &Rc<RefCell<UiState>>) -> Option<
     Some(timer)
 }
 
-fn daily(window: &AppWindow, state: &mut UiState) {
+/// Fait la vérification du jour, si elle est permise et reste à faire.
+pub(crate) fn daily(window: &AppWindow, state: &mut UiState) {
     let due = state
         .updates
         .checker
         .as_ref()
         .is_some_and(|checker| checker.due(now()));
-    if state.settings.update_check && !state.updates.waiting && due {
+    if state.settings.update_check && due {
         check(window, state, Trigger::Daily);
     }
 }
@@ -143,19 +133,11 @@ pub(crate) fn refresh(window: &AppWindow, state: &mut UiState) {
         status
             .announced
             .as_ref()
-            .map(|notice| announcement(notice.version, notice.date))
+            .map(|notice| announcement(notice.version))
             .unwrap_or_default()
             .into(),
     );
-    window.set_update_status(status_text(&status).into());
-    window.set_update_failure(
-        state
-            .updates
-            .failure
-            .as_ref()
-            .map_or("", failure_text)
-            .into(),
-    );
+    window.set_update_status(status_text(&status, state.updates.failure.as_ref()).into());
 }
 
 /// Bandeau › « Voir la version » : la page exacte de cette version.
@@ -183,96 +165,30 @@ pub(crate) fn ignore(window: &AppWindow, state: &mut UiState) {
     refresh(window, state);
 }
 
-/// Réponse à l'explication du premier lancement : gardée, la vérification du jour part.
-pub(crate) fn answer_intro(window: &AppWindow, state: &mut UiState, keep: bool) {
-    if !keep {
-        state.settings.update_check = false;
-        library::save_settings_file(window, state);
-    }
-    explained(window, state);
-}
-
-/// Réglages enregistrés : cocher la case, à côté de son explication, vaut réponse.
-pub(crate) fn setting_saved(window: &AppWindow, state: &mut UiState, before: bool) {
-    if state.settings.update_check != before {
-        explained(window, state);
-    }
-}
-
-fn explained(window: &AppWindow, state: &mut UiState) {
-    let Some(checker) = &state.updates.checker else {
-        return;
-    };
-    window.set_update_intro(false);
-    state.updates.waiting = false;
-    if checker.set_explained().is_err() {
-        append_notice(window, tr("Choix non enregistré."));
-    }
-    daily(window, state);
-}
-
 fn now() -> u64 {
     history::now_millis() / 1000
 }
 
-fn announcement(version: Version, date: Date) -> String {
-    trf(
-        "NetScout {} a été annoncé le {}.",
-        &[&version, &long_date(date)],
-    )
+fn announcement(version: Version) -> String {
+    trf("Mise à jour disponible : NetScout {}", &[&version])
 }
 
-/// Jamais « vous êtes à jour » : une annonce peut manquer.
-fn status_text(status: &Status) -> String {
-    let latest = match &status.latest {
-        None => tr("Aucune annonce reçue pour l'instant.").to_owned(),
-        Some(notice) if Version::parse(VERSION).is_some_and(|here| notice.version > here) => {
-            announcement(notice.version, notice.date)
+/// Résultat de la recherche, vide avant la première. Jamais « vous êtes à jour » : une annonce
+/// peut manquer.
+fn status_text(status: &Status, failure: Option<&Error>) -> String {
+    match (failure, &status.latest) {
+        (Some(Error::NoClient), _) => {
+            tr("Vérification impossible : NetScout ne trouve pas curl.").to_owned()
         }
-        Some(notice) => trf(
-            "La dernière annonce reçue ne signale pas de version plus récente : {}, le {}.",
-            &[&notice.version, &long_date(notice.date)],
-        ),
-    };
-    let mut lines = vec![latest];
-    if let Some(at) = status.checked_at {
-        let at = history::format_timestamp(at.saturating_mul(1000));
-        lines.push(trf("Dernière vérification réussie : {}.", &[&at]));
-        if !status.saved {
-            lines.push(tr("Ce résultat n'a pas pu être enregistré.").to_owned());
+        (Some(_), _) => tr("Vérification impossible.").to_owned(),
+        (None, None) => String::new(),
+        (None, Some(notice))
+            if Version::parse(VERSION).is_some_and(|here| notice.version > here) =>
+        {
+            announcement(notice.version)
         }
+        (None, Some(_)) => tr("Aucune nouvelle version trouvée.").to_owned(),
     }
-    lines.join("\n")
-}
-
-fn failure_text(error: &Error) -> &'static str {
-    match error {
-        Error::NoClient => tr("Vérification impossible : NetScout ne trouve pas curl."),
-        _ => tr("Vérification impossible."),
-    }
-}
-
-/// « 12 janvier 2027 », « 12 January 2027 ».
-fn long_date(date: Date) -> String {
-    let month = match date.month {
-        1 => tr("janvier"),
-        2 => tr("février"),
-        3 => tr("mars"),
-        4 => tr("avril"),
-        5 => tr("mai"),
-        6 => tr("juin"),
-        7 => tr("juillet"),
-        8 => tr("août"),
-        9 => tr("septembre"),
-        10 => tr("octobre"),
-        11 => tr("novembre"),
-        _ => tr("décembre"),
-    };
-    let day = match date.day {
-        1 => tr("1er").to_owned(),
-        day => day.to_string(),
-    };
-    format!("{day} {month} {}", date.year)
 }
 
 #[cfg(test)]
@@ -280,30 +196,20 @@ mod tests {
     use super::*;
     use netscout_core::i18n::{self, Lang};
 
-    fn date(month: u8, day: u8) -> Date {
-        Date {
-            year: 2027,
-            month,
-            day,
-        }
-    }
-
     #[test]
-    fn the_announcement_gives_the_version_and_its_date() {
+    fn the_announcement_is_short() {
         let version = Version::parse("0.9.0").unwrap();
         let _fr = i18n::scoped(Lang::Fr);
         assert_eq!(
-            announcement(version, date(1, 12)),
-            "NetScout 0.9.0 a été annoncé le 12 janvier 2027."
+            announcement(version),
+            "Mise à jour disponible : NetScout 0.9.0"
         );
-        assert_eq!(long_date(date(8, 1)), "1er août 2027");
         let _en = i18n::scoped(Lang::En);
-        assert_eq!(long_date(date(12, 1)), "1 December 2027");
-        assert!(announcement(version, date(1, 12)).contains("12 January 2027"));
+        assert_eq!(announcement(version), "Update available: NetScout 0.9.0");
     }
 
     #[test]
-    fn the_status_never_claims_to_be_up_to_date() {
+    fn the_status_says_nothing_before_the_first_check() {
         let _fr = i18n::scoped(Lang::Fr);
         let status = Status {
             announced: None,
@@ -311,8 +217,11 @@ mod tests {
             checked_at: None,
             saved: true,
         };
-        assert_eq!(status_text(&status), "Aucune annonce reçue pour l'instant.");
-        assert!(!status_text(&status).contains("à jour"));
+        assert_eq!(status_text(&status, None), "");
+        assert_eq!(
+            status_text(&status, Some(&Error::Unreachable)),
+            "Vérification impossible."
+        );
     }
 
     /// La ligne intégrée n'a pas de clé, ou en a une que le module accepte :

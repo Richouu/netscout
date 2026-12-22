@@ -415,25 +415,9 @@ fn the_request_says_nothing_about_the_user() {
 }
 
 #[test]
-fn nothing_leaves_by_itself_before_the_explanation() {
-    let (server, dir) = setup();
-    server.publish(signed!("0.9.0"));
-    let checker = server.checker(dir.path());
-    assert!(!checker.due(NOW));
-    assert_eq!(
-        checker.check(NOW, Trigger::Daily).unwrap(),
-        checker.status()
-    );
-    assert_eq!(server.count(), 0);
-    checker.set_explained().unwrap();
-    assert!(checker.due(NOW));
-}
-
-#[test]
 fn at_most_one_check_a_day_even_after_a_refusal() {
     let (server, dir) = setup();
     let checker = server.checker(dir.path());
-    checker.set_explained().unwrap();
     assert_eq!(
         checker.check(NOW, Trigger::Daily),
         Err(Error::Fetch("code HTTP 404".to_owned()))
@@ -462,7 +446,6 @@ fn a_try_without_network_does_not_count() {
     let (server, dir) = setup();
     let mut checker = server.checker(dir.path());
     checker.base = format!("http://127.0.0.1:{}", checker.policy.ports[1]);
-    checker.set_explained().unwrap();
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Unreachable));
     assert!(checker.due(NOW + 1));
     assert_eq!(checker.status().checked_at, None);
@@ -473,7 +456,6 @@ fn a_try_without_network_does_not_count() {
 fn an_answer_followed_by_a_dead_end_counts() {
     let (server, dir) = setup();
     let checker = server.checker(dir.path());
-    checker.set_explained().unwrap();
     let dead_end = format!("http://127.0.0.1:{}/fichier", checker.policy.ports[1]);
     server.answer(NOTICE, vec![redirect(&dead_end)]);
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Unreachable));
@@ -500,7 +482,6 @@ fn a_silent_server_ends_with_the_time_limit() {
     checker.policy.ports = vec![port].leak();
     checker.base = format!("http://127.0.0.1:{port}");
     checker.time_limit = Duration::from_millis(800);
-    checker.set_explained().unwrap();
     let started = std::time::Instant::now();
     let result = checker.check(NOW, Trigger::Daily);
     assert!(matches!(result, Err(Error::Fetch(_))), "{result:?}");
@@ -513,7 +494,6 @@ fn a_silent_server_ends_with_the_time_limit() {
 fn several_processes_share_one_daily_check() {
     let (server, dir) = setup();
     server.publish(signed!("0.9.0"));
-    server.checker(dir.path()).set_explained().unwrap();
     std::thread::scope(|scope| {
         for _ in 0..8 {
             let checker = server.checker(dir.path());
@@ -547,7 +527,6 @@ fn several_processes_keep_the_highest_version() {
 fn releasing_a_try_leaves_the_other_ones() {
     let (server, dir) = setup();
     let (first, second) = (server.checker(dir.path()), server.checker(dir.path()));
-    first.set_explained().unwrap();
     let reserve = |checker: &Checker, trigger| checker.reserve(NOW, trigger).unwrap().0.unwrap();
     let daily = reserve(&first, Trigger::Daily);
     let manual = reserve(&second, Trigger::Manual);
@@ -565,7 +544,6 @@ fn unsaved_results_never_erase_what_others_wrote() {
     let first = server.checker(dir.path());
     let open =
         |checker: &Checker, (notice, signature): Signed| checker.open(notice, signature).unwrap();
-    first.set_explained().unwrap();
     first.accept(open(&first, signed!("0.9.0")), NOW).unwrap();
     // La suite de ce lancement n'a pas pu être écrite.
     let mut kept = Memory::load(&first.file);
@@ -581,7 +559,7 @@ fn unsaved_results_never_erase_what_others_wrote() {
         .unwrap();
 
     // Le disque accepte de nouveau l'écriture.
-    first.set_explained().unwrap();
+    first.update(|_| Ok(())).unwrap();
     assert!(first.lock().is_none());
     assert!(!second.due(NOW + 1));
     assert_eq!(second.status().announced, None);
@@ -595,7 +573,7 @@ fn unsaved_results_never_erase_what_others_wrote() {
     slot.notice = Some(String::from_utf8(notice.to_vec()).unwrap());
     slot.signature = Some(String::from_utf8(signature.to_vec()).unwrap());
     *first.lock() = Some(kept);
-    first.set_explained().unwrap();
+    first.update(|_| Ok(())).unwrap();
     assert_eq!(second.status().latest.unwrap().version, version("0.10.0"));
 }
 
@@ -613,14 +591,11 @@ fn a_time_limit_never_rounds_down_to_none() {
 fn an_unwritable_memory_stops_the_daily_check_only() {
     let (server, dir) = setup();
     server.publish(signed!("0.9.0"));
-    let checker = server.checker(dir.path());
-    checker.set_explained().unwrap();
     let mut checker = server.checker(dir.path());
     // Un dossier à la place du fichier : illisible et impossible à remplacer.
     let blocked = dir.path().join("dossier");
     std::fs::create_dir_all(blocked.join("plein")).unwrap();
     checker.file = blocked;
-    assert_eq!(checker.set_explained(), Err(Error::Memory));
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Memory));
     assert_eq!(server.count(), 0);
     assert!(checker.due(NOW));

@@ -193,7 +193,6 @@ export component SettingsDialog inherits Overlay {
     in property <bool> update-active;
     in property <bool> update-checking;
     in property <string> update-status;
-    in property <string> update-failure;
 
     callback save();
     callback copy(string);
@@ -412,34 +411,12 @@ export component SettingsDialog inherits Overlay {
                 }
 
                 CheckBox {
-                    text: @tr("Vérifier automatiquement (au plus une fois par jour)");
+                    text: @tr("Vérifier automatiquement");
                     checked <=> root.form.update-check;
                 }
 
-                Text {
-                    color: Palette.foreground;
-                    opacity: 0.7;
-                    min-height: self.preferred-height;
-                    wrap: word-wrap;
-                    text: @tr("Lors d'une vérification, NetScout consulte un fichier d'annonce sur GitHub. GitHub voit votre adresse IP, l'heure de la requête et le nom du logiciel. Aucun résultat de scan n'est envoyé.");
-                }
-
-                Text {
-                    color: Palette.foreground;
-                    min-height: self.preferred-height;
-                    wrap: word-wrap;
-                    text: root.update-status;
-                }
-
-                if root.update-failure != "": Text {
-                    color: Palette.color-scheme == ColorScheme.dark ? #ff7b72 : #cf222e;
-                    min-height: self.preferred-height;
-                    wrap: word-wrap;
-                    text: root.update-failure;
-                }
-
                 HorizontalLayout {
-                    alignment: start;
+                    spacing: 12px;
 
                     Button {
                         text: root.update-checking ? @tr("Vérification…") : @tr("Vérifier maintenant");
@@ -447,6 +424,14 @@ export component SettingsDialog inherits Overlay {
                         clicked => {
                             root.check-update();
                         }
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        color: Palette.foreground;
+                        wrap: word-wrap;
+                        text: root.update-status;
                     }
                 }
             }

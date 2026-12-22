@@ -1910,62 +1910,14 @@ msgstr "--lang can only be used once"
 msgid "Choix non enregistré."
 msgstr "Your choice could not be saved."
 
-msgid "NetScout {} a été annoncé le {}."
-msgstr "NetScout {} was announced on {}."
+msgid "Mise à jour disponible : NetScout {}"
+msgstr "Update available: NetScout {}"
 
-msgid "Aucune annonce reçue pour l'instant."
-msgstr "No announcement received yet."
-
-msgid "La dernière annonce reçue ne signale pas de version plus récente : {}, le {}."
-msgstr "The latest announcement received doesn't list a newer version: {}, on {}."
-
-msgid "Dernière vérification réussie : {}."
-msgstr "Last successful check: {}."
+msgid "Aucune nouvelle version trouvée."
+msgstr "No new version found."
 
 msgid "Vérification impossible : NetScout ne trouve pas curl."
 msgstr "Could not check: NetScout couldn't find curl."
 
 msgid "Vérification impossible."
 msgstr "Could not check."
-
-msgid "1er"
-msgstr "1"
-
-msgid "janvier"
-msgstr "January"
-
-msgid "février"
-msgstr "February"
-
-msgid "mars"
-msgstr "March"
-
-msgid "avril"
-msgstr "April"
-
-msgid "mai"
-msgstr "May"
-
-msgid "juin"
-msgstr "June"
-
-msgid "juillet"
-msgstr "July"
-
-msgid "août"
-msgstr "August"
-
-msgid "septembre"
-msgstr "September"
-
-msgid "octobre"
-msgstr "October"
-
-msgid "novembre"
-msgstr "November"
-
-msgid "décembre"
-msgstr "December"
-
-msgid "Ce résultat n'a pas pu être enregistré."
-msgstr "This result could not be saved."
