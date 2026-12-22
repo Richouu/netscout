@@ -302,7 +302,21 @@ mod sys {
 
 #[cfg(windows)]
 mod sys {
+    use std::ffi::c_void;
+    use std::mem::transmute;
     use std::net::Ipv4Addr;
+    use std::sync::OnceLock;
+
+    use windows_sys::Win32::Foundation::{HANDLE, HMODULE};
+    use windows_sys::Win32::NetworkManagement::WiFi::{
+        WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO_LIST, WLAN_INTF_OPCODE,
+        WLAN_OPCODE_VALUE_TYPE, wlan_intf_opcode_current_connection,
+    };
+    use windows_sys::Win32::System::LibraryLoader::{
+        GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+    };
+    use windows_sys::core::{GUID, PCSTR, PCWSTR};
+    use windows_sys::{s, w};
 
     use super::{Dhcp, NetworkSheet, WifiLink};
     use crate::iface::InterfaceKind;
@@ -375,26 +389,85 @@ mod sys {
         Dhcp::Unknown
     }
 
+    /// Adresse rendue par GetProcAddress, avant conversion vers la vraie signature.
+    type Symbol = unsafe extern "system" fn() -> isize;
+    type OpenHandle = unsafe extern "system" fn(u32, *const c_void, *mut u32, *mut HANDLE) -> u32;
+    type CloseHandle = unsafe extern "system" fn(HANDLE, *const c_void) -> u32;
+    type EnumInterfaces =
+        unsafe extern "system" fn(HANDLE, *const c_void, *mut *mut WLAN_INTERFACE_INFO_LIST) -> u32;
+    type QueryInterface = unsafe extern "system" fn(
+        HANDLE,
+        *const GUID,
+        WLAN_INTF_OPCODE,
+        *const c_void,
+        *mut u32,
+        *mut *mut c_void,
+        *mut WLAN_OPCODE_VALUE_TYPE,
+    ) -> u32;
+    type FreeMemory = unsafe extern "system" fn(*const c_void);
+
+    /// Fonctions de wlanapi.dll, ouverte à la demande : un Windows Server sans la fonctionnalité
+    /// « Service de réseau local sans fil » n'a pas ce fichier, et NetScout ne démarrerait pas
+    /// s'il y était lié.
+    struct WlanApi {
+        open_handle: OpenHandle,
+        close_handle: CloseHandle,
+        enum_interfaces: EnumInterfaces,
+        query_interface: QueryInterface,
+        free_memory: FreeMemory,
+    }
+
+    impl WlanApi {
+        /// `None` quand Windows n'a pas wlanapi.dll.
+        fn get() -> Option<&'static Self> {
+            static API: OnceLock<Option<WlanApi>> = OnceLock::new();
+            API.get_or_init(|| Self::load(w!("wlanapi.dll"))).as_ref()
+        }
+
+        fn load(name: PCWSTR) -> Option<Self> {
+            let dll = system_library(name)?;
+            // SAFETY: `dll` est valide, et chaque fonction est convertie vers sa signature
+            // documentée.
+            unsafe {
+                let symbol = |name: PCSTR| GetProcAddress(dll, name);
+                Some(Self {
+                    open_handle: transmute::<Symbol, OpenHandle>(symbol(s!("WlanOpenHandle"))?),
+                    close_handle: transmute::<Symbol, CloseHandle>(symbol(s!("WlanCloseHandle"))?),
+                    enum_interfaces: transmute::<Symbol, EnumInterfaces>(symbol(s!(
+                        "WlanEnumInterfaces"
+                    ))?),
+                    query_interface: transmute::<Symbol, QueryInterface>(symbol(s!(
+                        "WlanQueryInterface"
+                    ))?),
+                    free_memory: transmute::<Symbol, FreeMemory>(symbol(s!("WlanFreeMemory"))?),
+                })
+            }
+        }
+    }
+
+    /// Ouvre une DLL de System32, jamais une DLL posée à côté de NetScout ou dans le `PATH`.
+    /// Elle reste ouverte jusqu'à la fin du programme, comme les fonctions prises dedans.
+    fn system_library(name: PCWSTR) -> Option<HMODULE> {
+        // SAFETY: `name` est une chaîne UTF-16 terminée par un zéro.
+        let dll =
+            unsafe { LoadLibraryExW(name, std::ptr::null_mut(), LOAD_LIBRARY_SEARCH_SYSTEM32) };
+        (!dll.is_null()).then_some(dll)
+    }
+
     /// Réseau et signal de la carte Wi-Fi `name` (GUID de l'adaptateur), par wlanapi.
     fn wlan(name: &str) -> Option<WifiLink> {
-        use windows_sys::Win32::Foundation::HANDLE;
-        use windows_sys::Win32::NetworkManagement::WiFi::{
-            WLAN_CONNECTION_ATTRIBUTES, WLAN_INTERFACE_INFO_LIST, WlanCloseHandle,
-            WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanQueryInterface,
-            wlan_intf_opcode_current_connection,
-        };
-
+        let api = WlanApi::get()?;
         let mut version = 0;
         let mut handle: HANDLE = std::ptr::null_mut();
         // SAFETY: appels wlanapi documentés ; chaque mémoire rendue est libérée par
         // WlanFreeMemory et la poignée fermée avant de sortir.
         unsafe {
-            if WlanOpenHandle(2, std::ptr::null(), &mut version, &mut handle) != 0 {
+            if (api.open_handle)(2, std::ptr::null(), &mut version, &mut handle) != 0 {
                 return None;
             }
             let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
             let mut found = None;
-            if WlanEnumInterfaces(handle, std::ptr::null(), &mut list) == 0 && !list.is_null() {
+            if (api.enum_interfaces)(handle, std::ptr::null(), &mut list) == 0 && !list.is_null() {
                 let count = (*list).dwNumberOfItems as usize;
                 let infos = std::slice::from_raw_parts((*list).InterfaceInfo.as_ptr(), count);
                 for info in infos {
@@ -402,8 +475,8 @@ mod sys {
                         continue;
                     }
                     let mut size = 0;
-                    let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
-                    if WlanQueryInterface(
+                    let mut data: *mut c_void = std::ptr::null_mut();
+                    if (api.query_interface)(
                         handle,
                         &info.InterfaceGuid,
                         wlan_intf_opcode_current_connection,
@@ -424,17 +497,17 @@ mod sys {
                             signal_percent: u8::try_from(association.wlanSignalQuality.min(100))
                                 .ok(),
                         });
-                        WlanFreeMemory(data);
+                        (api.free_memory)(data);
                     }
                 }
-                WlanFreeMemory(list.cast());
+                (api.free_memory)(list.cast());
             }
-            WlanCloseHandle(handle, std::ptr::null());
+            (api.close_handle)(handle, std::ptr::null());
             found
         }
     }
 
-    fn format_guid(guid: &windows_sys::core::GUID) -> String {
+    fn format_guid(guid: &GUID) -> String {
         format!(
             "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
             guid.data1,
@@ -449,6 +522,40 @@ mod sys {
             guid.data4[6],
             guid.data4[7]
         )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_missing_wlan_dll_only_removes_the_wifi_details() {
+            assert!(WlanApi::load(w!("netscout-dll-absente.dll")).is_none());
+            // DLL présente mais sans les fonctions Wi-Fi.
+            assert!(WlanApi::load(w!("version.dll")).is_none());
+            assert_eq!(
+                WlanApi::get().is_some(),
+                system32().join("wlanapi.dll").exists()
+            );
+            assert_eq!(wlan("{00000000-0000-0000-0000-000000000000}"), None);
+        }
+
+        /// Une DLL posée à côté de l'exécutable n'est jamais chargée.
+        #[test]
+        fn dlls_come_from_system32_only() {
+            let beside = std::env::current_exe()
+                .unwrap()
+                .with_file_name("netscout-essai.dll");
+            std::fs::copy(system32().join("version.dll"), &beside).unwrap();
+            let loaded = system_library(w!("netscout-essai.dll")).is_some();
+            let _ = std::fs::remove_file(&beside);
+            assert!(!loaded);
+            assert!(system_library(w!("version.dll")).is_some());
+        }
+
+        fn system32() -> std::path::PathBuf {
+            std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32")
+        }
     }
 }
 
