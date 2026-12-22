@@ -1,5 +1,5 @@
 import { Button, CheckBox, LineEdit, ListView, Palette, ProgressIndicator } from "std-widgets.slint";
-import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Icon, Icons, Labels, MonitorKind, NameRow, NameSourceKind, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, Theme } from "types.slint";
+import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Icon, Icons, Labels, MonitorKind, NameRow, NameSourceKind, Phase, Question, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, Theme } from "types.slint";
 import { HostRowView, Layout, TableHeader } from "table.slint";
 import { DetailsPanel } from "details.slint";
 import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
@@ -7,13 +7,13 @@ import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
-import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetSharesDialog, NetworkDialog, SettingsDialog, SpeedDialog } from "dialogs.slint";
+import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetSharesDialog, NetworkDialog, QuestionDialog, SettingsDialog, SpeedDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
 import { DiagnoseDialog } from "diagnose.slint";
 import { PortsDialog } from "ports.slint";
 import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, NetShareRow, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 
-export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, DiagnoseOutage, DiagnosePoint, DiagnoseStats, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, NetShareRow, Phase, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
+export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, DiagnoseOutage, DiagnosePoint, DiagnoseStats, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, NetShareRow, Phase, Question, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
 
 /// Bandeau d'erreur ou de confirmation sous la barre d'en-tête.
 component Banner inherits Rectangle {
@@ -288,8 +288,8 @@ export component AppWindow inherits Window {
     /// Action lancée depuis le menu contextuel d'une ligne.
     callback row-action(string, ActionKind);
     callback details-action(ActionKind);
-    callback confirm-accepted();
-    callback confirm-cancelled();
+    callback question-accepted();
+    callback question-cancelled();
     callback stop-monitor();
     callback open-share(string);
     callback smb-login(string, string);
@@ -356,8 +356,9 @@ export component AppWindow inherits Window {
     in property <bool> details-open: false;
     in property <HostDetails> details;
     in property <string> action-status;
-    in property <bool> confirming;
-    in property <ActionKind> confirm-kind;
+    /// Question posée par-dessus tout, et ce qu'elle vise : une adresse IP ou un nom de réseau.
+    in property <Question> question: Question.none;
+    in property <string> question-target;
     in property <MonitorKind> monitor-kind: MonitorKind.none;
     in property <string> monitor-ip;
     in property <bool> monitor-running;
@@ -984,8 +985,6 @@ export component AppWindow inherits Window {
                 width: 380px;
                 details: root.details;
                 status: root.action-status;
-                confirming: root.confirming;
-                confirm-kind: root.confirm-kind;
                 monitor-kind: root.monitor-kind;
                 monitor-ip: root.monitor-ip;
                 monitor-running: root.monitor-running;
@@ -1000,12 +999,6 @@ export component AppWindow inherits Window {
                 }
                 action(kind) => {
                     root.details-action(kind);
-                }
-                confirm-accepted => {
-                    root.confirm-accepted();
-                }
-                confirm-cancelled => {
-                    root.confirm-cancelled();
                 }
                 stop-monitor => {
                     root.stop-monitor();
@@ -1347,6 +1340,7 @@ export component AppWindow inherits Window {
     }
 
     if root.history-open: HistoryDialog {
+        covered: root.question != Question.none;
         entries: root.history-entries;
         busy: root.phase != Phase.idle;
         loading: root.history-loading;
@@ -1520,6 +1514,7 @@ export component AppWindow inherits Window {
     }
 
     if root.network-open: NetworkDialog {
+        covered: root.question != Question.none;
         name <=> root.network-name;
         note <=> root.network-note;
         gateway: root.network-gateway;
@@ -1574,6 +1569,18 @@ export component AppWindow inherits Window {
         portable: root.portable;
         close => {
             root.about-open = false;
+        }
+    }
+
+    if root.question != Question.none: QuestionDialog {
+        title: root.question == Question.clear-history ? (root.history-entries.length > 1 ? @tr("Effacer les {0} scans de l'historique ?", root.history-entries.length) : @tr("Effacer le scan de l'historique ?")) : root.question == Question.forget-network ? @tr("Oublier le réseau « {0} » ?", root.question-target) : root.question == Question.remove-favorite ? @tr("Retirer {0} des favoris ?", root.question-target) : root.question == Question.reboot ? @tr("Redémarrer {0} ?", root.question-target) : @tr("Éteindre {0} ?", root.question-target);
+        text: root.question == Question.clear-history ? @tr("Cette action est définitive.") : root.question == Question.forget-network ? @tr("Son nom et sa note seront effacés du carnet.") : root.question == Question.remove-favorite ? @tr("Le nom personnalisé et la note de cet appareil seront effacés.") : root.question == Question.reboot ? @tr("NetScout ouvrira un terminal pour lancer le redémarrage via SSH.") : @tr("NetScout ouvrira un terminal pour lancer l'arrêt via SSH.");
+        accept-label: root.question == Question.clear-history ? @tr("Effacer") : root.question == Question.forget-network ? @tr("Oublier") : root.question == Question.remove-favorite ? @tr("Retirer") : root.question == Question.reboot ? @tr("Redémarrer") : @tr("Éteindre");
+        accepted => {
+            root.question-accepted();
+        }
+        close => {
+            root.question-cancelled();
         }
     }
 

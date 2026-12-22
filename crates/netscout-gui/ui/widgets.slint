@@ -83,6 +83,61 @@ export component ActionButton inherits Rectangle {
     }
 }
 
+/// Bouton rouge d'un geste définitif, à la souris ou au clavier (Entrée ou Espace).
+export component DangerButton inherits Rectangle {
+    in property <string> text;
+
+    callback clicked();
+
+    min-width: label.min-width + 24px;
+    min-height: 32px;
+    horizontal-stretch: 0;
+    border-radius: 4px;
+    background: touch.pressed ? Theme.danger.darker(0.2) : touch.has-hover ? Theme.danger.darker(0.1) : Theme.danger;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    if focus.has-focus: Rectangle {
+        x: -3px;
+        y: -3px;
+        width: parent.width + 6px;
+        height: parent.height + 6px;
+        border-radius: 7px;
+        border-width: 2px;
+        border-color: Palette.foreground;
+    }
+
+    label := Text {
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        color: Theme.on-danger;
+        accessible-role: none;
+        text: root.text;
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 /// Entrée d'un menu contextuel.
 export component MenuEntry inherits Rectangle {
     in property <image> icon;

@@ -3220,6 +3220,7 @@ version = "0.8.1"
 dependencies = [
  "anyhow",
  "embed-resource",
+ "i-slint-backend-testing",
  "netscout-core",
  "rfd",
  "slint",

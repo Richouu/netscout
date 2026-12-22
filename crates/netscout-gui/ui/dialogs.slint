@@ -2,63 +2,135 @@
 
 import { Button, CheckBox, ComboBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
 import { HistoryEntry, NetShareRow, ReleaseNotes, SettingsForm, Theme } from "types.slint";
+import { DangerButton } from "widgets.slint";
 
-/// Fond assombri et carte centrée ; un clic hors de la carte ferme le dialogue.
+/// Fond assombri et carte centrée ; Échap ou un clic hors de la carte ferme le dialogue. Tab
+/// reste dans la carte.
 export component Overlay inherits Rectangle {
     in property <length> card-width: 560px;
     in property <length> card-height: 480px;
     in property <string> title;
     /// Le dialogue donne lui-même le focus à son premier champ de saisie.
     in property <bool> focuses-field;
+    /// Une question est posée par-dessus : le dialogue reprend le focus quand elle se ferme.
+    in property <bool> covered;
+    /// Hauteur de la carte qui suffit à son contenu.
+    out property <length> natural-height: body.preferred-height;
 
     callback close();
 
     background: #00000080;
 
+    changed covered => {
+        if !root.covered {
+            scope.focus();
+        }
+    }
+
     // Le dialogue prend le focus clavier à l'ouverture : les touches ne vont plus au champ de
     // plage de la fenêtre principale.
-    FocusScope {
-        width: 0;
-        height: 0;
+    scope := FocusScope {
         init => {
             if !root.focuses-field {
                 self.focus();
             }
         }
-    }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.close();
+                return accept;
+            }
+            // Maj+Tab depuis le début de la carte n'en sort pas.
+            if self.has-focus && (event.text == Key.Backtab || (event.text == Key.Tab && event.modifiers.shift)) {
+                return accept;
+            }
+            return reject;
+        }
 
-    TouchArea {
-        clicked => {
-            root.close();
+        TouchArea {
+            clicked => {
+                root.close();
+            }
+        }
+
+        card := Rectangle {
+            width: min(root.card-width, root.width - 32px);
+            height: min(root.card-height, root.height - 32px);
+            border-radius: 12px;
+            background: Theme.card;
+            border-width: 1px;
+            border-color: Theme.border;
+            drop-shadow-blur: 24px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000050;
+
+            // Absorbe les clics pour qu'ils ne ferment pas le dialogue.
+            TouchArea { }
+
+            body := VerticalLayout {
+                padding: 20px;
+                spacing: 12px;
+
+                Text {
+                    color: Palette.foreground;
+                    font-size: 18px;
+                    font-weight: 600;
+                    wrap: word-wrap;
+                    text: root.title;
+                }
+
+                @children
+            }
+        }
+
+        // Après le dernier champ, Tab revient au début de la carte.
+        FocusScope {
+            width: 0;
+            height: 0;
+            focus-gained => {
+                scope.focus();
+            }
         }
     }
+}
 
-    card := Rectangle {
-        width: min(root.card-width, root.width - 32px);
-        height: min(root.card-height, root.height - 32px);
-        border-radius: 12px;
-        background: Theme.card;
-        border-width: 1px;
-        border-color: Theme.border;
-        drop-shadow-blur: 24px;
-        drop-shadow-offset-y: 4px;
-        drop-shadow-color: #00000050;
+/// Question au centre avant un geste définitif : Annuler a le focus, Échap annule.
+export component QuestionDialog inherits Overlay {
+    in property <string> text;
+    in property <string> accept-label;
 
-        // Absorbe les clics pour qu'ils ne ferment pas le dialogue.
-        TouchArea { }
+    callback accepted();
 
-        VerticalLayout {
-            padding: 20px;
-            spacing: 12px;
+    focuses-field: true;
+    card-width: 420px;
+    card-height: self.natural-height;
 
-            Text {
-                color: Palette.foreground;
-                font-size: 18px;
-                font-weight: 600;
-                text: root.title;
+    Text {
+        color: Palette.foreground;
+        wrap: word-wrap;
+        text: root.text;
+    }
+
+    HorizontalLayout {
+        padding-top: 4px;
+        spacing: 8px;
+        alignment: end;
+
+        Button {
+            text: @tr("Annuler");
+            init => {
+                self.focus();
             }
+            clicked => {
+                root.close();
+            }
+        }
 
-            @children
+        DangerButton {
+            text: root.accept-label;
+            clicked => {
+                root.accepted();
+            }
         }
     }
 }

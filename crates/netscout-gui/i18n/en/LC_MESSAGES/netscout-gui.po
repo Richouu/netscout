@@ -309,11 +309,47 @@ msgstr "ACTIONS"
 msgid "Installez {0}"
 msgstr "Install {0}"
 
-msgid "Redémarrer {0} ? Un terminal s'ouvre pour la connexion SSH et sudo."
-msgstr "Restart {0}? A terminal will open to connect via SSH and run the command with sudo."
+msgid "Redémarrer {0} ?"
+msgstr "Restart {0}?"
 
-msgid "Éteindre {0} ? Un terminal s'ouvre pour la connexion SSH et sudo."
-msgstr "Shut down {0}? A terminal will open to connect via SSH and run the command with sudo."
+msgid "Éteindre {0} ?"
+msgstr "Shut down {0}?"
+
+msgid "NetScout ouvrira un terminal pour lancer le redémarrage via SSH."
+msgstr "NetScout will open a terminal to restart the device via SSH."
+
+msgid "NetScout ouvrira un terminal pour lancer l'arrêt via SSH."
+msgstr "NetScout will open a terminal to shut down the device via SSH."
+
+msgid "Effacer les {0} scans de l'historique ?"
+msgstr "Clear the {0} scans in the history?"
+
+msgid "Effacer le scan de l'historique ?"
+msgstr "Clear the scan in the history?"
+
+msgid "Cette action est définitive."
+msgstr "This cannot be undone."
+
+msgid "Oublier le réseau « {0} » ?"
+msgstr "Forget the network “{0}”?"
+
+msgid "Son nom et sa note seront effacés du carnet."
+msgstr "Its name and note will be deleted from your saved networks."
+
+msgid "Retirer {0} des favoris ?"
+msgstr "Remove {0} from favorites?"
+
+msgid "Le nom personnalisé et la note de cet appareil seront effacés."
+msgstr "This device's custom name and note will be deleted."
+
+msgid "Effacer"
+msgstr "Clear"
+
+msgid "Oublier"
+msgstr "Forget"
+
+msgid "Retirer"
+msgstr "Remove"
 
 msgid "Redémarrer"
 msgstr "Restart"

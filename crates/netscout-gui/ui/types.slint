@@ -186,6 +186,9 @@ export struct SettingsForm {
     update-check: bool,
 }
 
+/// Question posée avant un geste définitif ou une extinction ; `none` : aucune.
+export enum Question { none, clear-history, forget-network, remove-favorite, reboot, shutdown }
+
 export enum MonitorKind { none, ping, traceroute }
 
 export enum SharesState { idle, loading, loaded, need-login, failed }
@@ -328,6 +331,8 @@ export global Theme {
     out property <brush> new-soft: dark ? #1f3a5f : #dbe8fb;
     out property <brush> danger: dark ? #ff7b72 : #cf222e;
     out property <brush> danger-soft: dark ? #3d1f22 : #ffebe9;
+    /// Texte posé sur un fond `danger`.
+    out property <brush> on-danger: dark ? #1c2128 : #ffffff;
     out property <brush> link: dark ? #58a6ff : #0969da;
     out property <length> radius: 8px;
 }

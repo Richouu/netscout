@@ -24,9 +24,10 @@ use tokio_util::sync::CancellationToken;
 
 use crate::app::{UiState, capitalize, format_decimal, host_row};
 use crate::engine::{self, MonitorTool};
+use crate::question;
 use crate::ui::{
     ActionKind, ActionOffer, AppWindow, HostDetails, MonitorKind, NameRow, NameSourceKind,
-    ShareRow, SharesState,
+    Question, ShareRow, SharesState,
 };
 
 /// Lignes gardées dans la sortie d'un outil : un ping de plusieurs heures ne doit pas tout remplir.
@@ -85,7 +86,7 @@ pub fn select(window: &AppWindow, state: &mut UiState, ip: Ipv4Addr) {
         window.set_shares_error(SharedString::new());
         state.details.shares.set_vec(Vec::<ShareRow>::new());
         window.set_action_status(SharedString::new());
-        window.set_confirming(false);
+        question::cancel_power(window);
         window.set_printer_loading(false);
         window.set_printer_lines(SharedString::new());
         state.details.selected = Some(ip);
@@ -143,7 +144,7 @@ pub fn close(window: &AppWindow, state: &mut UiState) {
     state.details.selected = None;
     window.set_details_open(false);
     window.set_monitor_kind(MonitorKind::None);
-    window.set_confirming(false);
+    question::cancel_power(window);
 }
 
 /// Recopie l'hôte sélectionné dans le panneau, après un scan ou une détection d'outils.
@@ -169,10 +170,8 @@ pub fn run(window: &AppWindow, state: &mut UiState, kind: ActionKind) {
     let action = action_from(kind);
     window.set_action_status(SharedString::new());
     match action {
-        Action::Reboot | Action::Shutdown => {
-            window.set_confirm_kind(kind);
-            window.set_confirming(true);
-        }
+        Action::Reboot => question::ask(window, Question::Reboot, &record.ip.to_string()),
+        Action::Shutdown => question::ask(window, Question::Shutdown, &record.ip.to_string()),
         Action::Ping => start_monitor(window, state, record.ip, MonitorTool::Ping),
         Action::Diagnose => crate::diagnose::open_on(window, state, record.ip),
         Action::PortScan => crate::ports::open_on(window, state, record.ip),
@@ -192,20 +191,17 @@ pub fn run(window: &AppWindow, state: &mut UiState, kind: ActionKind) {
     }
 }
 
-pub fn confirm(window: &AppWindow, state: &mut UiState) {
-    window.set_confirming(false);
-    let Some(record) = state
-        .details
-        .selected
-        .and_then(|ip| state.table.record(ip))
-        .cloned()
-    else {
+/// Redémarre ou éteint l'appareil, une fois la question acceptée.
+pub fn power(window: &AppWindow, state: &UiState, ip: Ipv4Addr, reboot: bool) {
+    let Some(record) = state.table.record(ip) else {
         return;
     };
-    let action = action_from(window.get_confirm_kind());
-    if matches!(action, Action::Reboot | Action::Shutdown) {
-        launch(window, state, action, &record);
-    }
+    let action = if reboot {
+        Action::Reboot
+    } else {
+        Action::Shutdown
+    };
+    launch(window, state, action, record);
 }
 
 pub fn stop_monitor(window: &AppWindow, state: &mut UiState) {

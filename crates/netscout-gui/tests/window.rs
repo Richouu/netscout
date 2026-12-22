@@ -1,0 +1,335 @@
+//! Vraie fenêtre, sans écran : chaque test lance l'application dans un processus à part, avec ses
+//! propres réglages et données, puis clique et tape au clavier.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::net::Ipv4Addr;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use i_slint_backend_testing::ElementHandle;
+use netscout_core::favorites::Favorites;
+use netscout_core::history::{History, Snapshot};
+use netscout_core::host::{Detection, HostRecord, HostStatus};
+use netscout_core::scanner::ScanSummary;
+use netscout_core::services::Service;
+use netscout_core::settings::{LanguageChoice, Settings};
+use netscout_core::store::Paths;
+use netscout_gui::app::App;
+use netscout_gui::ui::{ActionKind, AppWindow, Question};
+use slint::platform::{Key, PointerEventButton, WindowEvent};
+use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
+
+/// Dossier de l'application lancée pour le test ; absent dans le processus de départ.
+const CHILD: &str = "NETSCOUT_WINDOW_TEST";
+const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Commandes envoyées à la fenêtre depuis le fil du scénario.
+struct Ui {
+    window: slint::Weak<AppWindow>,
+}
+
+impl Ui {
+    fn run<T: Send + 'static>(&self, action: impl FnOnce(&AppWindow) -> T + Send + 'static) -> T {
+        let (result, wait) = mpsc::channel();
+        self.window
+            .upgrade_in_event_loop(move |window| {
+                let _ = result.send(action(&window));
+            })
+            .unwrap();
+        wait.recv_timeout(PATIENCE)
+            .expect("la fenêtre ne répond plus")
+    }
+
+    fn wait(&self, what: &str, condition: impl Fn(&AppWindow) -> bool + Send + Clone + 'static) {
+        let start = Instant::now();
+        while !self.run(condition.clone()) {
+            assert!(start.elapsed() < PATIENCE, "jamais vu : {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn key(&self, key: impl Into<SharedString>) {
+        let text = key.into();
+        self.run(move |window| {
+            let window = window.window();
+            window.dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+            window.dispatch_event(WindowEvent::KeyReleased { text });
+        });
+        self.settle();
+    }
+
+    fn click_at(&self, position: LogicalPosition) {
+        self.run(move |window| {
+            let window = window.window();
+            let button = PointerEventButton::Left;
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerPressed { position, button });
+            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        });
+        self.settle();
+    }
+
+    /// Laisse passer un tour de boucle : les fenêtres internes s'ouvrent et se ferment.
+    fn settle(&self) {
+        std::thread::sleep(Duration::from_millis(60));
+        self.run(|_| ());
+    }
+
+    fn shown(&self, label: &str) -> bool {
+        self.place(label).is_some()
+    }
+
+    /// Coin et taille du dernier élément affiché qui porte ce nom accessible.
+    fn place(&self, label: &str) -> Option<(LogicalPosition, LogicalSize)> {
+        let label = label.to_owned();
+        self.run(move |window| {
+            ElementHandle::find_by_accessible_label(window, &label)
+                .last()
+                .map(|element| (element.absolute_position(), element.size()))
+        })
+    }
+
+    fn click(&self, label: &str) {
+        let (corner, size) = self
+            .place(label)
+            .unwrap_or_else(|| panic!("introuvable : {label}"));
+        self.click_at(LogicalPosition::new(
+            corner.x + size.width / 2.0,
+            corner.y + size.height / 2.0,
+        ));
+    }
+
+    fn question(&self) -> Question {
+        self.run(|window| window.get_question())
+    }
+}
+
+/// Relance ce test seul, dans un dossier portable neuf, puis y joue le scénario.
+fn play(test: &str, prepare: impl Fn(&Paths), scenario: impl FnOnce(Ui, Paths) + Send + 'static) {
+    if let Some(dir) = std::env::var_os(CHILD) {
+        return play_here(&Paths::portable_in(Path::new(&dir)).unwrap(), scenario);
+    }
+    let exe = std::env::current_exe().unwrap();
+    let dir = Folder::beside(&exe, test);
+    std::fs::write(dir.0.join("portable.txt"), "").unwrap();
+    let copy = dir.0.join(exe.file_name().unwrap());
+    std::fs::hard_link(&exe, &copy)
+        .or_else(|_| std::fs::copy(&exe, &copy).map(drop))
+        .unwrap();
+    let paths = Paths::portable_in(&dir.0).unwrap();
+    Settings {
+        language: Some(LanguageChoice::Fr),
+        update_check: false,
+        seen_version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+        ..Settings::default()
+    }
+    .save(&paths.settings_file())
+    .unwrap();
+    prepare(&paths);
+    let output = Command::new(&copy)
+        .args([test, "--exact", "--nocapture"])
+        .env(CHILD, &dir.0)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn play_here(paths: &Paths, scenario: impl FnOnce(Ui, Paths) + Send + 'static) {
+    i_slint_backend_testing::init_integration_test_with_system_time();
+    let app = App::new().unwrap();
+    app.window()
+        .window()
+        .set_size(LogicalSize::new(1024.0, 700.0));
+    app.window().show().unwrap();
+    let ui = Ui {
+        window: app.window().as_weak(),
+    };
+    let paths = paths.clone();
+    let script = std::thread::spawn(move || {
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ui.settle();
+            scenario(ui, paths);
+        }));
+        slint::quit_event_loop().unwrap();
+        outcome
+    });
+    app.run().unwrap();
+    if let Err(panic) = script.join().unwrap() {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// Dossier supprimé à la fin du test.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn beside(exe: &Path, name: &str) -> Self {
+        let dir = exe
+            .parent()
+            .unwrap()
+            .join(format!("fenetre-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn host(last: u8) -> HostRecord {
+    let mut record = HostRecord::offline(Ipv4Addr::new(192, 0, 2, last));
+    record.status = HostStatus::Online;
+    record.detection = Some(Detection::Icmp);
+    record.services = vec![Service::new(22)];
+    record.inspected = true;
+    record
+}
+
+fn save_scan(paths: &Paths, started_ms: u64, hosts: Vec<HostRecord>) {
+    let summary = ScanSummary {
+        total: 254,
+        probed: 254,
+        online: hosts.len() as u64,
+        cancelled: false,
+        neighbors_available: true,
+        duration_ms: 1000,
+    };
+    History::new(paths.history_dir())
+        .save(&Snapshot::new(started_ms, "192.0.2.0/24", summary, hosts))
+        .unwrap();
+}
+
+/// Ouvre le premier scan de l'historique dans le tableau.
+fn open_scan(ui: &Ui) {
+    ui.run(|window| window.invoke_show_history());
+    ui.wait("historique lu", |window| !window.get_history_loading());
+    ui.click("Afficher");
+    ui.wait("scan affiché", |window| window.get_hosts().row_count() > 0);
+}
+
+const SCAN: u64 = 1_704_164_640_000;
+
+#[test]
+fn clearing_the_history_asks_first() {
+    play(
+        "clearing_the_history_asks_first",
+        |paths| {
+            save_scan(paths, SCAN, vec![host(5)]);
+            save_scan(paths, SCAN + 1000, vec![host(6)]);
+        },
+        |ui, paths| {
+            let count = move || History::new(paths.history_dir()).list().unwrap().len();
+            ui.run(|window| window.invoke_show_history());
+            ui.wait("historique lu", |window| !window.get_history_loading());
+
+            ui.click("Effacer l'historique");
+            assert_eq!(ui.question(), Question::ClearHistory);
+            ui.key(Key::Escape);
+            assert_eq!(ui.question(), Question::None);
+            assert_eq!(count(), 2, "Échap garde l'historique");
+            assert!(!ui.shown("Effacer"));
+
+            // Annuler a le focus : Entrée n'efface rien.
+            ui.click("Effacer l'historique");
+            ui.key(Key::Return);
+            assert_eq!(ui.question(), Question::None);
+            assert_eq!(count(), 2, "Entrée annule");
+
+            // Tab reste dans la question, dans les deux sens.
+            ui.click("Effacer l'historique");
+            for _ in 0..5 {
+                ui.key(Key::Tab);
+            }
+            for _ in 0..5 {
+                ui.key(Key::Backtab);
+            }
+            ui.key(Key::Escape);
+            assert_eq!(ui.question(), Question::None);
+            assert!(ui.run(|window| window.get_history_open()));
+
+            ui.click("Effacer l'historique");
+            ui.click("Effacer");
+            assert_eq!(count(), 0, "seule la confirmation efface");
+
+            // Le dialogue du dessous a repris le focus.
+            ui.key(Key::Escape);
+            assert!(!ui.run(|window| window.get_history_open()));
+        },
+    );
+}
+
+#[test]
+fn shutting_down_asks_in_the_middle_of_the_window() {
+    play(
+        "shutting_down_asks_in_the_middle_of_the_window",
+        |paths| save_scan(paths, SCAN, vec![host(20)]),
+        |ui, _| {
+            open_scan(&ui);
+            ui.run(|window| window.invoke_row_action("192.0.2.20".into(), ActionKind::Shutdown));
+            ui.settle();
+            assert_eq!(ui.question(), Question::Shutdown);
+            assert_eq!(ui.run(|window| window.get_question_target()), "192.0.2.20");
+            for label in ["Éteindre 192.0.2.20 ?", "Annuler", "Éteindre"] {
+                let (corner, size) = ui.place(label).expect(label);
+                assert!(
+                    corner.x >= 0.0 && corner.x + size.width <= 1024.0,
+                    "{label}"
+                );
+                assert!(
+                    corner.y >= 0.0 && corner.y + size.height <= 700.0,
+                    "{label}"
+                );
+            }
+            ui.key(Key::Return);
+            assert_eq!(ui.question(), Question::None, "Annuler a le focus");
+        },
+    );
+}
+
+#[test]
+fn removing_a_favorite_asks_only_when_a_name_would_be_lost() {
+    play(
+        "removing_a_favorite_asks_only_when_a_name_would_be_lost",
+        |paths| {
+            save_scan(paths, SCAN, vec![host(5), host(6)]);
+            let mut favorites = Favorites::default();
+            favorites.toggle(&host(5));
+            favorites.toggle(&host(6));
+            favorites.edit(Ipv4Addr::new(192, 0, 2, 5), "NAS du bureau", "");
+            favorites.save(&paths.favorites_file()).unwrap();
+        },
+        |ui, paths| {
+            let kept = move |last| {
+                Favorites::load(&paths.favorites_file())
+                    .unwrap()
+                    .contains(Ipv4Addr::new(192, 0, 2, last))
+            };
+            ui.run(|window| window.invoke_toggle_favorite("192.0.2.6".into()));
+            assert_eq!(ui.question(), Question::None);
+            assert!(!kept(6), "sans nom ni note : retiré tout de suite");
+
+            ui.run(|window| window.invoke_toggle_favorite("192.0.2.5".into()));
+            ui.settle();
+            assert_eq!(ui.question(), Question::RemoveFavorite);
+            ui.key(Key::Escape);
+            assert!(kept(5), "Échap garde le favori");
+
+            ui.run(|window| window.invoke_toggle_favorite("192.0.2.5".into()));
+            ui.settle();
+            ui.click("Retirer");
+            assert!(!kept(5));
+        },
+    );
+}

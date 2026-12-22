@@ -38,8 +38,6 @@ export component DetailsPanel inherits Rectangle {
     in property <HostDetails> details;
     /// Retour de la dernière action (réveil envoyé, programme introuvable).
     in property <string> status;
-    in property <bool> confirming;
-    in property <ActionKind> confirm-kind;
     in property <MonitorKind> monitor-kind;
     in property <string> monitor-ip;
     in property <bool> monitor-running;
@@ -56,8 +54,6 @@ export component DetailsPanel inherits Rectangle {
 
     callback close();
     callback action(ActionKind);
-    callback confirm-accepted();
-    callback confirm-cancelled();
     callback stop-monitor();
     callback open-share(string);
     callback analyse-share(string);
@@ -310,44 +306,6 @@ export component DetailsPanel inherits Rectangle {
 
                     if root.status != "": Secondary {
                         text: root.status;
-                    }
-
-                    if root.confirming: Rectangle {
-                        border-radius: 6px;
-                        border-width: 1px;
-                        border-color: Theme.danger;
-                        background: Theme.card;
-
-                        VerticalLayout {
-                            padding: 10px;
-                            spacing: 8px;
-
-                            Text {
-                                color: Palette.foreground;
-                                wrap: word-wrap;
-                                text: root.confirm-kind == ActionKind.reboot ? @tr("Redémarrer {0} ? Un terminal s'ouvre pour la connexion SSH et sudo.", root.details.row.ip) : @tr("Éteindre {0} ? Un terminal s'ouvre pour la connexion SSH et sudo.", root.details.row.ip);
-                            }
-
-                            HorizontalLayout {
-                                spacing: 8px;
-                                alignment: end;
-
-                                Button {
-                                    text: @tr("Annuler");
-                                    clicked => {
-                                        root.confirm-cancelled();
-                                    }
-                                }
-
-                                Button {
-                                    primary: true;
-                                    text: root.confirm-kind == ActionKind.reboot ? @tr("Redémarrer") : @tr("Éteindre");
-                                    clicked => {
-                                        root.confirm-accepted();
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 

@@ -40,6 +40,7 @@ use crate::help;
 use crate::library;
 use crate::netshares;
 use crate::ports::{self, PortsState};
+use crate::question;
 use crate::speed::{self, SpeedState};
 use crate::table::{HostTable, RowChange, View};
 use crate::ui::{AppWindow, DetectionKind, HostRow, Phase};
@@ -329,7 +330,7 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     window.on_toggle_favorite(move |ip| {
         call(&|window, state| {
             if let Ok(ip) = ip.parse::<Ipv4Addr>() {
-                library::toggle_favorite(window, state, ip);
+                question::toggle_favorite(window, state, ip);
             }
         });
     });
@@ -360,7 +361,7 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     });
 
     let call = with_state(window, state);
-    window.on_clear_history(move || call(&|window, state| library::clear_history(window, state)));
+    window.on_clear_history(move || call(&|window, _| question::clear_history(window)));
 
     let call = with_state(window, state);
     window.on_show_settings(move || call(&|window, state| library::show_settings(window, state)));
@@ -376,9 +377,7 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
         .on_save_network(move || call(&|window, state| library::save_network(window, state, true)));
 
     let call = with_state(window, state);
-    window.on_forget_network(move || {
-        call(&|window, state| library::save_network(window, state, false))
-    });
+    window.on_forget_network(move || call(&question::forget_network));
 
     let call = with_state(window, state);
     window.on_show_speed(move || call(&|window, _| speed::show(window)));
@@ -667,10 +666,10 @@ fn connect_details(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     window.on_details_action(move |kind| call(&|window, state| details::run(window, state, kind)));
 
     let call = with_state(window, state);
-    window.on_confirm_accepted(move || call(&details::confirm));
+    window.on_question_accepted(move || call(&question::accept));
 
     let call = with_state(window, state);
-    window.on_confirm_cancelled(move || call(&|window, _| window.set_confirming(false)));
+    window.on_question_cancelled(move || call(&|window, _| question::cancel(window)));
 
     let call = with_state(window, state);
     window.on_stop_monitor(move || call(&details::stop_monitor));
