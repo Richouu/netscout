@@ -186,8 +186,9 @@ export struct SettingsForm {
     update-check: bool,
 }
 
-/// Question posée avant un geste définitif ou une extinction ; `none` : aucune.
-export enum Question { none, clear-history, forget-network, remove-favorite, reboot, shutdown }
+/// Question posée avant un geste définitif, une extinction ou la perte d'une saisie ; `none` :
+/// aucune.
+export enum Question { none, clear-history, forget-network, remove-favorite, reboot, shutdown, save-settings, save-watch, save-network }
 
 export enum MonitorKind { none, ping, traceroute }
 

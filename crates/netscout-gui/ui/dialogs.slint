@@ -18,6 +18,12 @@ export component Overlay inherits Rectangle {
     out property <length> natural-height: body.preferred-height;
 
     callback close();
+    /// Échap ou clic hors de la carte ; un formulaire modifié demande d'abord quoi en faire.
+    callback dismiss();
+
+    dismiss => {
+        root.close();
+    }
 
     background: #00000080;
 
@@ -37,7 +43,7 @@ export component Overlay inherits Rectangle {
         }
         key-pressed(event) => {
             if event.text == Key.Escape {
-                root.close();
+                root.dismiss();
                 return accept;
             }
             // Maj+Tab depuis le début de la carte n'en sort pas.
@@ -49,7 +55,7 @@ export component Overlay inherits Rectangle {
 
         TouchArea {
             clicked => {
-                root.close();
+                root.dismiss();
             }
         }
 
@@ -130,6 +136,48 @@ export component QuestionDialog inherits Overlay {
             text: root.accept-label;
             clicked => {
                 root.accepted();
+            }
+        }
+    }
+}
+
+/// Formulaire modifié, fermé sans l'enregistrer : Échap (`close`) revient à la saisie.
+export component SaveQuestionDialog inherits Overlay {
+    callback save();
+    callback discard();
+
+    title: @tr("Enregistrer les changements ?");
+    focuses-field: true;
+    card-width: 460px;
+    card-height: self.natural-height;
+
+    HorizontalLayout {
+        padding-top: 4px;
+        spacing: 8px;
+        alignment: end;
+
+        Button {
+            text: @tr("Ne pas enregistrer");
+            clicked => {
+                root.discard();
+            }
+        }
+
+        Button {
+            text: @tr("Continuer");
+            clicked => {
+                root.close();
+            }
+        }
+
+        Button {
+            primary: true;
+            text: @tr("Enregistrer");
+            init => {
+                self.focus();
+            }
+            clicked => {
+                root.save();
             }
         }
     }
@@ -926,7 +974,7 @@ export component NetworkDialog inherits Overlay {
         Button {
             text: @tr("Fermer");
             clicked => {
-                root.close();
+                root.dismiss();
             }
         }
 

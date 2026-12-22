@@ -7,7 +7,7 @@ import { IconButton, MenuEntry, MenuSeparatorLine } from "widgets.slint";
 import "fonts/NotoSans-Regular.ttf";
 import "fonts/NotoSans-Bold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
-import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetSharesDialog, NetworkDialog, QuestionDialog, SettingsDialog, SpeedDialog } from "dialogs.slint";
+import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetSharesDialog, NetworkDialog, QuestionDialog, SaveQuestionDialog, SettingsDialog, SpeedDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
 import { DiagnoseDialog } from "diagnose.slint";
 import { PortsDialog } from "ports.slint";
@@ -289,6 +289,8 @@ export component AppWindow inherits Window {
     callback row-action(string, ActionKind);
     callback details-action(ActionKind);
     callback question-accepted();
+    /// « Ne pas enregistrer ».
+    callback question-discarded();
     callback question-cancelled();
     callback stop-monitor();
     callback open-share(string);
@@ -321,6 +323,10 @@ export component AppWindow inherits Window {
     callback clear-history();
     callback show-settings();
     callback close-settings();
+    /// Échap ou clic à côté d'un formulaire : fermé, ou question si la saisie a changé.
+    callback dismiss-settings();
+    callback dismiss-watch();
+    callback dismiss-network();
     callback save-settings();
     callback choose-language(int);
     callback show-watch();
@@ -359,6 +365,9 @@ export component AppWindow inherits Window {
     /// Question posée par-dessus tout, et ce qu'elle vise : une adresse IP ou un nom de réseau.
     in property <Question> question: Question.none;
     in property <string> question-target;
+    property <bool> save-question: root.question == Question.save-settings || root.question == Question.save-watch || root.question == Question.save-network;
+    /// Un dialogue ou un menu est ouvert par-dessus la fenêtre : Échap ne ferme que lui.
+    property <bool> covered: root.question != Question.none || root.history-open || root.settings-open || root.watch-open || root.diagnose-open || root.changelog-open || root.ports-open || root.free-open || root.speed-open || root.network-open || root.net-shares-open || root.dhcp-open || root.about-open || context-popup.is-open || recent-popup.is-open || zoom-popup.is-open;
     in property <MonitorKind> monitor-kind: MonitorKind.none;
     in property <string> monitor-ip;
     in property <bool> monitor-running;
@@ -440,7 +449,7 @@ export component AppWindow inherits Window {
             }
             MenuItem {
                 title: @tr("Arrêter");
-                shortcut: @keys(Escape);
+                shortcut: root.covered ? @keys() : @keys(Escape);
                 enabled: root.phase == Phase.scanning;
                 activated => {
                     root.stop-scan();
@@ -503,7 +512,7 @@ export component AppWindow inherits Window {
             }
             MenuItem {
                 title: @tr("Historique des scans…");
-                shortcut: @keys(Control + H);
+                shortcut: root.covered ? @keys() : @keys(Control + H);
                 activated => {
                     root.show-history();
                 }
@@ -522,7 +531,7 @@ export component AppWindow inherits Window {
             }
             MenuItem {
                 title: root.details.row.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
-                shortcut: @keys(Control + D);
+                shortcut: root.covered ? @keys() : @keys(Control + D);
                 enabled: root.details-open;
                 activated => {
                     root.toggle-favorite(root.details.row.ip);
@@ -1359,6 +1368,10 @@ export component AppWindow inherits Window {
     }
 
     if root.settings-open: SettingsDialog {
+        covered: root.question != Question.none;
+        dismiss => {
+            root.dismiss-settings();
+        }
         form <=> root.settings-form;
         error: root.settings-error;
         arp-status: root.arp-status;
@@ -1385,6 +1398,10 @@ export component AppWindow inherits Window {
     }
 
     if root.watch-open: WatchDialog {
+        covered: root.question != Question.none;
+        dismiss => {
+            root.dismiss-watch();
+        }
         form <=> root.watch-form;
         status: root.watch-status;
         present: root.watch-present;
@@ -1515,6 +1532,9 @@ export component AppWindow inherits Window {
 
     if root.network-open: NetworkDialog {
         covered: root.question != Question.none;
+        dismiss => {
+            root.dismiss-network();
+        }
         name <=> root.network-name;
         note <=> root.network-note;
         gateway: root.network-gateway;
@@ -1572,7 +1592,19 @@ export component AppWindow inherits Window {
         }
     }
 
-    if root.question != Question.none: QuestionDialog {
+    if root.save-question: SaveQuestionDialog {
+        save => {
+            root.question-accepted();
+        }
+        discard => {
+            root.question-discarded();
+        }
+        close => {
+            root.question-cancelled();
+        }
+    }
+
+    if root.question != Question.none && !root.save-question: QuestionDialog {
         title: root.question == Question.clear-history ? (root.history-entries.length > 1 ? @tr("Effacer les {0} scans de l'historique ?", root.history-entries.length) : @tr("Effacer le scan de l'historique ?")) : root.question == Question.forget-network ? @tr("Oublier le réseau « {0} » ?", root.question-target) : root.question == Question.remove-favorite ? @tr("Retirer {0} des favoris ?", root.question-target) : root.question == Question.reboot ? @tr("Redémarrer {0} ?", root.question-target) : @tr("Éteindre {0} ?", root.question-target);
         text: root.question == Question.clear-history ? @tr("Cette action est définitive.") : root.question == Question.forget-network ? @tr("Son nom et sa note seront effacés du carnet.") : root.question == Question.remove-favorite ? @tr("Le nom personnalisé et la note de cet appareil seront effacés.") : root.question == Question.reboot ? @tr("NetScout ouvrira un terminal pour lancer le redémarrage via SSH.") : @tr("NetScout ouvrira un terminal pour lancer l'arrêt via SSH.");
         accept-label: root.question == Question.clear-history ? @tr("Effacer") : root.question == Question.forget-network ? @tr("Oublier") : root.question == Question.remove-favorite ? @tr("Retirer") : root.question == Question.reboot ? @tr("Redémarrer") : @tr("Éteindre");

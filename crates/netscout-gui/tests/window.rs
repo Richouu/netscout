@@ -18,7 +18,7 @@ use netscout_core::services::Service;
 use netscout_core::settings::{LanguageChoice, Settings};
 use netscout_core::store::Paths;
 use netscout_gui::app::App;
-use netscout_gui::ui::{ActionKind, AppWindow, Question};
+use netscout_gui::ui::{ActionKind, AppWindow, Phase, Question};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
 
@@ -330,6 +330,137 @@ fn removing_a_favorite_asks_only_when_a_name_would_be_lost() {
             ui.settle();
             ui.click("Retirer");
             assert!(!kept(5));
+        },
+    );
+}
+
+fn open_settings_and_type(ui: &Ui, text: &str) {
+    ui.run(|window| window.invoke_show_settings());
+    ui.settle();
+    for key in text.chars() {
+        ui.key(key);
+    }
+}
+
+fn settings_open(ui: &Ui) -> bool {
+    ui.run(|window| window.get_settings_open())
+}
+
+#[test]
+fn a_modified_form_is_never_closed_silently() {
+    play(
+        "a_modified_form_is_never_closed_silently",
+        |_| {},
+        |ui, paths| {
+            let saved = move || Settings::load(&paths.settings_file()).unwrap().timeout_ms;
+            let typed = |ui: &Ui| ui.run(|window| window.get_settings_form().timeout_ms);
+            let before = saved();
+
+            open_settings_and_type(&ui, "");
+            ui.key(Key::Escape);
+            assert!(!settings_open(&ui), "rien de changé : Échap ferme");
+
+            open_settings_and_type(&ui, "777");
+            assert_eq!(typed(&ui), "777");
+            ui.key(Key::Escape);
+            assert_eq!(ui.question(), Question::SaveSettings);
+            ui.key(Key::Escape);
+            assert_eq!(ui.question(), Question::None);
+            assert!(settings_open(&ui));
+            assert_eq!(typed(&ui), "777", "Continuer garde la saisie");
+
+            // Clic à côté de la carte : même question.
+            ui.click_at(LogicalPosition::new(20.0, 350.0));
+            assert_eq!(ui.question(), Question::SaveSettings);
+            ui.click("Continuer");
+            assert_eq!(typed(&ui), "777");
+            ui.click_at(LogicalPosition::new(20.0, 350.0));
+            ui.click("Ne pas enregistrer");
+            assert!(!settings_open(&ui));
+            assert_eq!(saved(), before);
+
+            open_settings_and_type(&ui, "778");
+            ui.click("Annuler");
+            assert!(!settings_open(&ui), "Annuler ferme sans question");
+            assert_eq!(saved(), before);
+
+            // Enregistrer a le focus ; une saisie refusée laisse le formulaire ouvert.
+            open_settings_and_type(&ui, "x");
+            ui.key(Key::Escape);
+            ui.key(Key::Return);
+            assert!(settings_open(&ui));
+            assert_ne!(ui.run(|window| window.get_settings_error()), "");
+            ui.click("Annuler");
+
+            open_settings_and_type(&ui, "779");
+            ui.key(Key::Escape);
+            ui.key(Key::Return);
+            assert!(!settings_open(&ui));
+            assert_eq!(saved(), 779);
+        },
+    );
+}
+
+#[test]
+fn the_watch_and_network_forms_ask_too() {
+    play(
+        "the_watch_and_network_forms_ask_too",
+        |_| {},
+        |ui, _| {
+            ui.run(|window| window.invoke_show_watch());
+            ui.settle();
+            ui.key(Key::Escape);
+            assert!(!ui.run(|window| window.get_watch_open()));
+
+            ui.run(|window| {
+                window.invoke_show_watch();
+                let mut form = window.get_watch_form();
+                form.mode = 2;
+                window.set_watch_form(form);
+            });
+            ui.settle();
+            ui.click("Fermer");
+            assert_eq!(ui.question(), Question::SaveWatch);
+            ui.click("Ne pas enregistrer");
+            assert!(!ui.run(|window| window.get_watch_open()));
+
+            ui.run(|window| {
+                window.set_network_can_name(true);
+                window.set_network_open(true);
+            });
+            ui.settle();
+            ui.key("a");
+            ui.key(Key::Escape);
+            assert_eq!(ui.question(), Question::SaveNetwork);
+            ui.key(Key::Escape);
+            assert_eq!(ui.run(|window| window.get_network_name()), "a");
+            ui.key(Key::Escape);
+            ui.click("Ne pas enregistrer");
+            assert!(!ui.run(|window| window.get_network_open()));
+        },
+    );
+}
+
+#[test]
+fn escape_closes_the_dialog_before_stopping_the_scan() {
+    play(
+        "escape_closes_the_dialog_before_stopping_the_scan",
+        |paths| save_scan(paths, SCAN, vec![host(5)]),
+        |ui, _| {
+            ui.run(|window| {
+                window.set_phase(Phase::Scanning);
+                window.invoke_show_history();
+            });
+            ui.wait("historique lu", |window| !window.get_history_loading());
+            ui.click("Effacer l'historique");
+            ui.key(Key::Escape);
+            assert!(ui.run(|window| window.get_history_open()));
+            assert_eq!(ui.question(), Question::None);
+            ui.key(Key::Escape);
+            assert!(!ui.run(|window| window.get_history_open()));
+            assert_eq!(ui.run(|window| window.get_phase()), Phase::Scanning);
+            ui.key(Key::Escape);
+            assert_eq!(ui.run(|window| window.get_phase()), Phase::Stopping);
         },
     );
 }

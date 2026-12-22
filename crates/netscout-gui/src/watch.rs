@@ -47,6 +47,10 @@ impl WatchState {
         self.cancel.is_some()
     }
 
+    pub(crate) fn background(&self) -> bool {
+        self.background
+    }
+
     /// Arrête la surveillance de la fenêtre ; renvoie la tâche, pour attendre que l'arrêt soit
     /// noté dans le journal avant de quitter.
     pub(crate) fn stop_for_exit(&mut self) -> Option<JoinHandle<()>> {

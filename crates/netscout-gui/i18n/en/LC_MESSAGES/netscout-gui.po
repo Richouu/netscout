@@ -351,6 +351,15 @@ msgstr "Forget"
 msgid "Retirer"
 msgstr "Remove"
 
+msgid "Enregistrer les changements ?"
+msgstr "Save changes?"
+
+msgid "Ne pas enregistrer"
+msgstr "Don't save"
+
+msgid "Continuer"
+msgstr "Keep editing"
+
 msgid "Redémarrer"
 msgstr "Restart"
 

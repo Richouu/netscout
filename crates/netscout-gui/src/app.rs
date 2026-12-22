@@ -669,6 +669,22 @@ fn connect_details(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     window.on_question_accepted(move || call(&question::accept));
 
     let call = with_state(window, state);
+    window.on_question_discarded(move || call(&question::discard));
+
+    let call = with_state(window, state);
+    window.on_dismiss_settings(move || {
+        call(&|window, state| question::dismiss_settings(window, state));
+    });
+
+    let call = with_state(window, state);
+    window.on_dismiss_watch(move || call(&question::dismiss_watch));
+
+    let call = with_state(window, state);
+    window.on_dismiss_network(move || {
+        call(&|window, state| question::dismiss_network(window, state));
+    });
+
+    let call = with_state(window, state);
     window.on_question_cancelled(move || call(&|window, _| question::cancel(window)));
 
     let call = with_state(window, state);

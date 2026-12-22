@@ -1,5 +1,6 @@
-//! Questions posées au centre de la fenêtre avant un geste définitif : effacer l'historique,
-//! oublier un réseau, retirer un favori nommé, redémarrer ou éteindre un appareil.
+//! Questions posées au centre de la fenêtre avant un geste définitif (effacer l'historique,
+//! oublier un réseau, retirer un favori nommé, redémarrer ou éteindre un appareil) ou avant de
+//! fermer un formulaire modifié.
 
 use std::net::Ipv4Addr;
 
@@ -9,6 +10,7 @@ use crate::app::UiState;
 use crate::details;
 use crate::library;
 use crate::ui::{AppWindow, Question};
+use crate::watch;
 
 /// Pose la question ; `target` est l'adresse IP ou le réseau visé.
 pub fn ask(window: &AppWindow, question: Question, target: &str) {
@@ -45,6 +47,60 @@ pub fn accept(window: &AppWindow, state: &mut UiState) {
                 details::power(window, state, ip, question == Question::Reboot);
             }
         }
+        // Une saisie refusée laisse le formulaire ouvert, avec son erreur.
+        Question::SaveSettings => library::save_settings(window, state),
+        Question::SaveWatch => {
+            if watch::save(window, state) {
+                watch::close(window, state);
+            }
+        }
+        Question::SaveNetwork => library::save_network(window, state, true),
+    }
+}
+
+/// « Ne pas enregistrer » : ferme le formulaire et oublie la saisie.
+pub fn discard(window: &AppWindow, state: &mut UiState) {
+    let question = window.get_question();
+    cancel(window);
+    match question {
+        Question::SaveSettings => window.set_settings_open(false),
+        Question::SaveWatch => watch::close(window, state),
+        Question::SaveNetwork => window.set_network_open(false),
+        _ => {}
+    }
+}
+
+pub fn dismiss_settings(window: &AppWindow, state: &UiState) {
+    if window.get_settings_form() == library::settings_form(&state.settings) {
+        window.set_settings_open(false);
+    } else {
+        ask(window, Question::SaveSettings, "");
+    }
+}
+
+pub fn dismiss_watch(window: &AppWindow, state: &mut UiState) {
+    let form = window.get_watch_form();
+    let mut saved = watch::form(&state.settings.watch, state.watch.background());
+    if window.get_watch_busy() {
+        // Tâche de fond en cours d'activation ou de retrait : déjà enregistrée.
+        saved.background = form.background;
+    }
+    if form == saved {
+        watch::close(window, state);
+    } else {
+        ask(window, Question::SaveWatch, "");
+    }
+}
+
+pub fn dismiss_network(window: &AppWindow, state: &UiState) {
+    let network = library::current_network(state);
+    let (name, note) = network.map_or(("", ""), |network| (&network.name, &network.note));
+    if !window.get_network_can_name()
+        || (window.get_network_name() == name && window.get_network_note() == note)
+    {
+        window.set_network_open(false);
+    } else {
+        ask(window, Question::SaveNetwork, "");
     }
 }
 
@@ -57,13 +113,7 @@ pub fn clear_history(window: &AppWindow) {
 
 /// « Oublier ce réseau » : sans nom enregistré, rien n'est perdu et rien n'est demandé.
 pub fn forget_network(window: &AppWindow, state: &mut UiState) {
-    let name = state
-        .networks
-        .as_ref()
-        .zip(state.sheet.as_ref().and_then(|sheet| sheet.gateway_mac))
-        .and_then(|(networks, mac)| networks.get(mac))
-        .map(|network| network.name.clone());
-    match name {
+    match library::current_network(state).map(|network| network.name.clone()) {
         Some(name) => ask(window, Question::ForgetNetwork, &name),
         None => library::save_network(window, state, false),
     }

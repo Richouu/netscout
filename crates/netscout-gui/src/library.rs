@@ -9,7 +9,7 @@ use netscout_core::history::{self, Baseline, History, Snapshot};
 use netscout_core::host::{HostRecord, HostStatus};
 use netscout_core::i18n::{plural, tr, trf};
 use netscout_core::iface;
-use netscout_core::networks::Networks;
+use netscout_core::networks::{Network, Networks};
 use netscout_core::range::{FREE_LIST_MAX, TargetSet, free_caveat};
 use netscout_core::scanner::ScanSummary;
 use netscout_core::settings::{self, Column, LanguageChoice, Settings};
@@ -511,6 +511,12 @@ fn refresh_language(window: &AppWindow, state: &mut UiState) {
     crate::updates::refresh(window, state);
 }
 
+/// Réseau du carnet où l'on se trouve, reconnu par la MAC de sa passerelle.
+pub fn current_network(state: &UiState) -> Option<&Network> {
+    let mac = state.sheet.as_ref()?.gateway_mac?;
+    state.networks.as_ref()?.get(mac)
+}
+
 fn save_networks(window: &AppWindow, state: &UiState) {
     if let (Some(paths), Some(networks)) = (&state.paths, &state.networks)
         && let Err(error) = networks.save(&paths.networks_file())
@@ -656,7 +662,7 @@ pub fn column_visibility(hidden: &[Column]) -> ColumnVisibility {
     }
 }
 
-fn settings_form(settings: &Settings) -> SettingsForm {
+pub fn settings_form(settings: &Settings) -> SettingsForm {
     SettingsForm {
         timeout_ms: settings.timeout_ms.to_string().into(),
         concurrency: settings.concurrency.to_string().into(),
