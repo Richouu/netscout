@@ -167,23 +167,6 @@ impl Checker {
         self.status_of(&self.current(&unsaved), unsaved.is_none())
     }
 
-    /// L'utilisateur a lu ce que fait la vérification. Avant cela, rien ne part tout seul.
-    pub fn explained(&self) -> bool {
-        self.current(&self.lock()).explained
-    }
-
-    pub fn set_explained(&self) -> Result<(), Error> {
-        let status = self.update(|memory| {
-            memory.explained = true;
-            Ok(())
-        })?;
-        if status.saved {
-            Ok(())
-        } else {
-            Err(Error::Memory)
-        }
-    }
-
     /// N'annonce plus cette version ; la suivante sera annoncée.
     pub fn ignore(&self, version: Version) -> Result<Status, Error> {
         self.update(|memory| {
@@ -335,7 +318,6 @@ impl Checker {
         let Some(mine) = unsaved else {
             return memory;
         };
-        memory.explained |= mine.explained;
         // Ses propres tentatives, faites ou rendues, sont ici ; celles des autres, sur le disque.
         let own = |attempt: &Attempt| attempt.by == self.id;
         memory.attempts.retain(|attempt| !own(attempt));
@@ -388,11 +370,10 @@ struct Signed {
 }
 
 fn is_due(memory: &Memory, now: u64) -> bool {
-    memory.explained
-        && !memory
-            .attempts
-            .iter()
-            .any(|attempt| is_recent(attempt, now))
+    !memory
+        .attempts
+        .iter()
+        .any(|attempt| is_recent(attempt, now))
 }
 
 fn is_recent(attempt: &Attempt, now: u64) -> bool {

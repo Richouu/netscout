@@ -12,8 +12,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Memory {
-    /// L'utilisateur a lu ce que fait la vérification.
-    pub explained: bool,
     /// Tentatives du jour : en cours, ou finies après une réponse, réussie ou non. Celle qui n'a
     /// obtenu aucune réponse est retirée.
     pub attempts: Vec<Attempt>,

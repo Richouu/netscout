@@ -624,12 +624,11 @@ pub fn save_settings(window: &AppWindow, state: &mut UiState) {
                     state.ui_tx.clone(),
                 );
             }
-            let update_check = state.settings.update_check;
             state.settings = settings;
             window.set_columns(column_visibility(&state.settings.hidden_columns));
             window.set_progress_at_bottom(state.settings.progress_at_bottom);
             save_settings_file(window, state);
-            crate::updates::setting_saved(window, state, update_check);
+            crate::updates::daily(window, state);
             window.set_settings_open(false);
         }
         Err(error) => window.set_settings_error(capitalize(&error).into()),

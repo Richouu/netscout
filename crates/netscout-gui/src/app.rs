@@ -5,6 +5,7 @@
 
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::rc::Rc;
 
 use anyhow::{Context, Result};
@@ -563,11 +564,6 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     let call = with_state(window, state);
     window.on_ignore_update(move || call(&updates::ignore));
 
-    let call = with_state(window, state);
-    window.on_answer_update_intro(move |keep| {
-        call(&|window, state| updates::answer_intro(window, state, keep));
-    });
-
     window.on_quit(|| {
         if let Err(error) = slint::quit_event_loop() {
             tracing::warn!(%error, "fermeture de la fenêtre");
@@ -593,15 +589,24 @@ fn load_library() -> (Option<Paths>, Settings, Favorites, Vec<String>) {
         );
         return (None, Settings::default(), Favorites::default(), problems);
     };
-    let settings = Settings::load(&paths.settings_file()).unwrap_or_else(|error| {
-        problems.push(trf("Réglages ignorés : {}.", &[&error]));
-        Settings::default()
-    });
+    let settings = load_settings(&paths.settings_file(), &mut problems);
     let favorites = Favorites::load(&paths.favorites_file()).unwrap_or_else(|error| {
         problems.push(trf("Favoris illisibles : {}.", &[&error]));
         Favorites::default()
     });
     (Some(paths), settings, favorites, problems)
+}
+
+/// Réglages illisibles : ceux par défaut, mais sans vérification automatique, car le choix de
+/// l'utilisateur n'est plus connu.
+fn load_settings(path: &Path, problems: &mut Vec<String>) -> Settings {
+    Settings::load(path).unwrap_or_else(|error| {
+        problems.push(trf("Réglages ignorés : {}.", &[&error]));
+        Settings {
+            update_check: false,
+            ..Settings::default()
+        }
+    })
 }
 
 /// Carnet des réseaux ; `None` s'il est illisible, pour ne pas l'écraser.
@@ -1065,6 +1070,19 @@ mod tests {
     use netscout_core::mac::MacAddr;
     use netscout_core::names::{HostName, NameLookup, NameSource};
     use std::time::Duration;
+
+    #[test]
+    fn unreadable_settings_never_turn_the_update_check_back_on() {
+        let name = format!("netscout-reglages-{}.toml", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let mut problems = Vec::new();
+        assert!(load_settings(&path, &mut problems).update_check);
+        assert!(problems.is_empty());
+        std::fs::write(&path, "update_check = false\ntimeout_ms = \"abîmé\"\n").unwrap();
+        assert!(!load_settings(&path, &mut problems).update_check);
+        assert_eq!(problems.len(), 1);
+        std::fs::remove_file(&path).unwrap();
+    }
 
     /// Fermeture pendant une surveillance : l'attente de son arrêt ne panique plus hors du
     /// runtime, et ne dure pas plus de 2 s.
