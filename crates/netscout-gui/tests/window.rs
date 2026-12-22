@@ -18,7 +18,7 @@ use netscout_core::services::Service;
 use netscout_core::settings::{LanguageChoice, Settings};
 use netscout_core::store::Paths;
 use netscout_gui::app::App;
-use netscout_gui::ui::{ActionKind, AppWindow, Phase, Question};
+use netscout_gui::ui::{ActionKind, AppWindow, Phase, Question, WatchStatus};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
 
@@ -140,9 +140,12 @@ fn play(test: &str, prepare: impl Fn(&Paths), scenario: impl FnOnce(Ui, Paths) +
     .save(&paths.settings_file())
     .unwrap();
     prepare(&paths);
+    let programs = program_folder(&dir.0);
     let output = Command::new(&copy)
         .args([test, "--exact", "--nocapture"])
         .env(CHILD, &dir.0)
+        .env("XDG_CONFIG_HOME", dir.0.join("xdg"))
+        .env("PATH", programs)
         .output()
         .unwrap();
     assert!(
@@ -151,6 +154,16 @@ fn play(test: &str, prepare: impl Fn(&Paths), scenario: impl FnOnce(Ui, Paths) +
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+/// Seul programme trouvé par l'application, un `systemctl` qui échoue toujours : la tâche de fond
+/// de la session n'est jamais touchée, et rien d'autre ne se lance.
+fn program_folder(dir: &Path) -> PathBuf {
+    let bin = dir.join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/bin/false", bin.join("systemctl")).unwrap();
+    bin
 }
 
 fn play_here(paths: &Paths, scenario: impl FnOnce(Ui, Paths) + Send + 'static) {
@@ -431,7 +444,7 @@ fn a_modified_form_is_never_closed_silently() {
             // Clic à côté de la carte : même question.
             ui.click_at(LogicalPosition::new(20.0, 350.0));
             assert_eq!(ui.question(), Question::SaveSettings);
-            ui.click("Continuer");
+            ui.click("Revenir aux modifications");
             assert_eq!(typed(&ui), "777");
             ui.click_at(LogicalPosition::new(20.0, 350.0));
             ui.click("Ne pas enregistrer");
@@ -497,6 +510,53 @@ fn the_watch_and_network_forms_ask_too() {
             ui.click("Ne pas enregistrer");
             assert!(!ui.run(|window| window.get_network_open()));
         },
+    );
+}
+
+/// Change la case de la tâche de fond, ferme et répond « Enregistrer ».
+fn save_background_on_close(ui: &Ui, enable: bool) {
+    ui.run(|window| window.invoke_show_watch());
+    ui.settle();
+    ui.run(move |window| {
+        let mut form = window.get_watch_form();
+        assert_eq!(form.background, !enable);
+        form.background = enable;
+        window.set_watch_form(form);
+    });
+    ui.click("Fermer");
+    assert_eq!(ui.question(), Question::SaveWatch);
+    ui.key(Key::Return);
+    assert!(!ui.run(|window| window.get_watch_open()));
+    let failure = if enable {
+        "Impossible d'activer la tâche de fond : "
+    } else {
+        "Impossible de désactiver la tâche de fond : "
+    };
+    ui.wait("échec de la tâche de fond affiché", move |window| {
+        window.get_notice().starts_with(failure)
+    });
+}
+
+#[test]
+fn a_background_task_refused_after_closing_is_reported() {
+    play(
+        "a_background_task_refused_after_closing_is_reported",
+        |_| {},
+        |ui, _| save_background_on_close(&ui, true),
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_background_task_that_will_not_stop_is_reported() {
+    play(
+        "a_background_task_that_will_not_stop_is_reported",
+        |paths| {
+            let units = paths.data.parent().unwrap().join("xdg/systemd/user");
+            std::fs::create_dir_all(&units).unwrap();
+            std::fs::write(units.join("netscout-watch.service"), "").unwrap();
+        },
+        |ui, _| save_background_on_close(&ui, false),
     );
 }
 
@@ -572,6 +632,89 @@ fn the_table_works_from_the_keyboard() {
     );
 }
 
+/// La question du favori fermée, les flèches reviennent au tableau.
+#[test]
+fn a_closed_question_gives_the_keyboard_back_to_the_table() {
+    play(
+        "a_closed_question_gives_the_keyboard_back_to_the_table",
+        |paths| {
+            save_scan(paths, SCAN, (5..=9).map(host).collect());
+            let mut favorites = Favorites::default();
+            favorites.toggle(&host(5));
+            favorites.edit(Ipv4Addr::new(192, 0, 2, 5), "NAS du bureau", "");
+            favorites.save(&paths.favorites_file()).unwrap();
+        },
+        |ui, _| {
+            open_scan(&ui);
+            ui.click("192.0.2.5 NAS du bureau");
+            ui.run(|window| window.invoke_toggle_favorite("192.0.2.5".into()));
+            ui.settle();
+            assert_eq!(ui.question(), Question::RemoveFavorite);
+            ui.key(Key::Escape);
+            assert_eq!(ui.question(), Question::None);
+            ui.key(Key::DownArrow);
+            assert_eq!(ui.run(|window| window.get_current_ip()), "192.0.2.6");
+        },
+    );
+}
+
+/// 1024 × 768 à 150 % : la fiche prend la place du tableau, et rien ne sort de la fenêtre.
+#[test]
+fn nothing_leaves_a_narrow_window() {
+    play(
+        "nothing_leaves_a_narrow_window",
+        |paths| save_scan(paths, SCAN, (1..=60).map(host).collect()),
+        |ui, _| {
+            const SIZE: LogicalSize = LogicalSize::new(645.0, 425.0);
+            open_scan(&ui);
+            let inside = |label: &str| {
+                let (corner, size) = ui.place(label).expect(label);
+                assert!(
+                    corner.x >= 0.0 && corner.x + size.width <= SIZE.width,
+                    "{label} : {corner:?} {size:?}"
+                );
+                corner.y
+            };
+            ui.run(|window| {
+                window.window().set_size(SIZE);
+                window.set_online(254);
+                window.set_watch_status(WatchStatus::Elsewhere);
+            });
+            ui.settle();
+            assert!(inside("254 en ligne") > inside("Favoris"), "deux lignes");
+            inside("Surveillance active (tâche de fond)");
+            let row = ui.run(|window| {
+                ElementHandle::find_by_accessible_label(window, "192.0.2.1")
+                    .find(|element| element.accessible_role() == Some(AccessibleRole::ListItem))
+                    .map(|element| element.size().width)
+            });
+            assert!(
+                row.is_some_and(|width| width > SIZE.width),
+                "la ligne va au bout des colonnes : {row:?}"
+            );
+
+            ui.click("192.0.2.1");
+            for label in ["Autres actions", "Fermer"] {
+                inside(label);
+            }
+            ui.key(Key::Escape);
+            assert!(!ui.run(|window| window.get_details_open()));
+            ui.key(Key::DownArrow);
+            assert_eq!(ui.run(|window| window.get_current_ip()), "192.0.2.2");
+
+            ui.run(|window| {
+                window.window().set_size(LogicalSize::new(1300.0, 700.0));
+            });
+            ui.settle();
+            let place = |label| ui.place(label).unwrap().0.y;
+            assert!(
+                (place("254 en ligne") - place("Favoris")).abs() < 20.0,
+                "une seule ligne"
+            );
+        },
+    );
+}
+
 /// Un seul choix, avec les règles d'avant : un favori éteint se voit dans les trois vues.
 #[test]
 fn one_choice_replaces_the_two_filters() {
@@ -609,7 +752,7 @@ fn each_empty_table_says_why() {
             ui.run(|window| window.set_range_text("192.0.2.0/24".into()));
             ui.settle();
             assert!(ui.shown("Prêt à scanner"));
-            assert!(ui.shown("Vérifiez la plage, puis cliquez sur Scanner (Ctrl+R)."));
+            assert!(ui.shown("Vérifiez la plage d'adresses, puis cliquez sur Scanner (Ctrl+R)."));
             ui.run(|window| window.set_range_text(SharedString::new()));
             ui.settle();
             assert!(ui.shown("Indiquez une plage en haut, puis lancez le scan (Ctrl+R)."));
@@ -691,6 +834,60 @@ fn the_other_actions_open_under_the_buttons() {
             }
             ui.key(Key::Return);
             ui.wait("scan de ports ouvert", |window| window.get_ports_open());
+        },
+    );
+}
+
+/// Sur une petite fenêtre, la liste « Autres » défile : la dernière action reste accessible.
+#[test]
+fn every_other_action_can_be_reached_in_a_small_window() {
+    const HEIGHT: f32 = 460.0;
+    // Aucun programme installé : chaque ligne dit ce qui manque et la liste s'allonge.
+    play(
+        "every_other_action_can_be_reached_in_a_small_window",
+        |paths| {
+            let mut server = host(5);
+            server.services = [21, 22, 80, 443, 445, 3389, 5900].map(Service::new).into();
+            save_scan(paths, SCAN, vec![server]);
+        },
+        |ui, _| {
+            open_scan(&ui);
+            ui.run(|window| {
+                window.window().set_size(LogicalSize::new(900.0, HEIGHT));
+                window.invoke_select_host("192.0.2.5".into());
+            });
+            ui.settle();
+            let count = ui.run(|window| window.get_details().others.row_count());
+            let last = "Éteindre via SSH…";
+            let visible = || {
+                ui.place(last).is_some_and(|(corner, size)| {
+                    corner.y >= 0.0 && corner.y + size.height <= HEIGHT
+                })
+            };
+
+            ui.click("Autres actions");
+            assert!(!visible());
+            for _ in 0..count {
+                ui.key(Key::DownArrow);
+            }
+            assert!(visible(), "au clavier");
+            for _ in 0..count {
+                ui.key(Key::UpArrow);
+            }
+            assert!(!visible());
+
+            let (corner, _) = ui.place("Diagnostic de l'appareil…").unwrap();
+            ui.run(move |window| {
+                window
+                    .window()
+                    .dispatch_event(WindowEvent::PointerScrolled {
+                        position: LogicalPosition::new(corner.x + 20.0, HEIGHT / 2.0),
+                        delta_x: 0.0,
+                        delta_y: -2000.0,
+                    });
+            });
+            ui.settle();
+            assert!(visible(), "à la molette");
         },
     );
 }

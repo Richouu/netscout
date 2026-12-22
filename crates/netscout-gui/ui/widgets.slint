@@ -40,7 +40,7 @@ export component ActionButton inherits Rectangle {
 
     callback clicked();
 
-    min-height: 34px;
+    min-height: max(34px, line.min-height);
     border-radius: 6px;
     border-width: root.current ? 2px : 0px;
     border-color: Theme.accent;
@@ -55,7 +55,7 @@ export component ActionButton inherits Rectangle {
         }
     }
 
-    HorizontalLayout {
+    line := HorizontalLayout {
         padding-left: 8px;
         padding-right: 8px;
         padding-top: 6px;

@@ -62,6 +62,15 @@ msgstr "Could not read the saved networks: {}."
 msgid "Carnet des réseaux non enregistré : {}"
 msgstr "Could not save the networks: {}"
 
+msgid "Impossible d'activer la tâche de fond : {}"
+msgstr "Couldn't enable the background task: {}"
+
+msgid "Impossible de désactiver la tâche de fond : {}"
+msgstr "Couldn't disable the background task: {}"
+
+msgid "Donnez un nom à ce réseau pour garder la note."
+msgstr "Name this network to keep the note."
+
 msgid "Ce qui a changé :"
 msgstr "What has changed:"
 

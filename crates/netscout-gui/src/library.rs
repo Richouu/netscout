@@ -555,6 +555,7 @@ pub fn show_network(window: &AppWindow, state: &UiState) {
         _ => tr("Passerelle ou sa MAC inconnue : ce réseau ne peut pas être reconnu.").to_owned(),
     };
     window.set_network_gateway(gateway.into());
+    window.set_network_error(SharedString::new());
     window.set_network_can_name(state.networks.is_some() && gateway_mac.is_some());
     window.set_network_name(current.map(|n| n.name.clone()).unwrap_or_default().into());
     window.set_network_note(current.map(|n| n.note.clone()).unwrap_or_default().into());

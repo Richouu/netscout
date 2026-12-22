@@ -382,8 +382,7 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
     window.on_show_network(move || call(&|window, state| library::show_network(window, state)));
 
     let call = with_state(window, state);
-    window
-        .on_save_network(move || call(&|window, state| library::save_network(window, state, true)));
+    window.on_save_network(move || call(&question::save_network));
 
     let call = with_state(window, state);
     window.on_forget_network(move || call(&question::forget_network));

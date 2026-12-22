@@ -147,6 +147,9 @@ msgstr "Scan anyway"
 msgid "Annuler"
 msgstr "Cancel"
 
+msgid "Rechercher (Ctrl+F)"
+msgstr "Search (Ctrl+F)"
+
 msgid "Rechercher : nom, IP, MAC… (Ctrl+F)"
 msgstr "Search: name, IP, MAC… (Ctrl+F)"
 
@@ -177,11 +180,11 @@ msgstr "Right-click a device, then choose “Add to favorites”."
 msgid "Aucun appareil n'a répondu"
 msgstr "No devices responded"
 
-msgid "Vérifiez la plage et la connexion au réseau."
-msgstr "Check the range and your network connection."
+msgid "Vérifiez la plage d'adresses et la connexion au réseau."
+msgstr "Check the address range and your network connection."
 
-msgid "Vérifiez la plage, puis cliquez sur Scanner (Ctrl+R)."
-msgstr "Check the range, then click Scan (Ctrl+R)."
+msgid "Vérifiez la plage d'adresses, puis cliquez sur Scanner (Ctrl+R)."
+msgstr "Check the address range, then click Scan (Ctrl+R)."
 
 msgid "Prêt à scanner"
 msgstr "Ready to scan"
@@ -376,10 +379,10 @@ msgid "NetScout ouvrira un terminal pour lancer l'arrêt via SSH."
 msgstr "NetScout will open a terminal to shut down the device via SSH."
 
 msgid "Effacer les {0} scans de l'historique ?"
-msgstr "Clear the {0} scans in the history?"
+msgstr "Remove all {0} scans from history?"
 
 msgid "Effacer le scan de l'historique ?"
-msgstr "Clear the scan in the history?"
+msgstr "Remove this scan from history?"
 
 msgid "Cette action est définitive."
 msgstr "This cannot be undone."
@@ -414,7 +417,7 @@ msgstr "Save changes?"
 msgid "Ne pas enregistrer"
 msgstr "Don't save"
 
-msgid "Continuer"
+msgid "Revenir aux modifications"
 msgstr "Keep editing"
 
 msgid "Redémarrer"

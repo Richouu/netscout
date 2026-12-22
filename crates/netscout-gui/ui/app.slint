@@ -1,4 +1,4 @@
-import { Button, LineEdit, ListView, Palette, ProgressIndicator } from "std-widgets.slint";
+import { Button, LineEdit, ListView, Palette, ProgressIndicator, ScrollView } from "std-widgets.slint";
 import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Icon, Icons, Labels, MonitorKind, NameRow, NameSourceKind, Phase, Question, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, Theme } from "types.slint";
 import { HostRowView, Layout, TableHeader } from "table.slint";
 import { DetailsPanel } from "details.slint";
@@ -231,6 +231,7 @@ export component AppWindow inherits Window {
     in property <string> network-gateway;
     in property <string> network-known;
     in property <bool> network-can-name;
+    in property <string> network-error;
     in-out property <bool> dhcp-open: false;
     in property <string> dhcp-explanation;
     in property <string> dhcp-result;
@@ -302,6 +303,8 @@ export component AppWindow inherits Window {
     /// Colonnes affichées : celles des réglages, moins ce qui ne tient pas. Avec le panneau de
     /// détails ouvert, il montre déjà le reste ; fenêtre étroite : sans Détection ni Temps.
     property <bool> narrow: root.width < 1250px;
+    /// Le tableau et la fiche ne tiennent pas côte à côte : la fiche prend sa place.
+    property <bool> details-cover: root.details-open && root.width < 720px;
     property <ColumnVisibility> shown-columns: {
         name: root.columns.name,
         mac: root.columns.mac && !root.details-open,
@@ -467,6 +470,13 @@ export component AppWindow inherits Window {
     // La fiche fermée, le clavier retrouve la ligne de son appareil.
     changed details-open => {
         if !root.details-open && root.current-ip != "" && root.phase == Phase.idle && !root.covered {
+            table-keys.focus();
+        }
+    }
+
+    // Une question posée sans dialogue dessous rend le clavier au tableau.
+    changed question => {
+        if root.question == Question.none && root.current-ip != "" && !root.covered {
             table-keys.focus();
         }
     }
@@ -744,16 +754,25 @@ export component AppWindow inherits Window {
                     width: 8px;
                 }
 
-                range-input := LineEdit {
+                // L'exemple dépend de la largeur du champ, qui ne doit pas dépendre de lui.
+                Rectangle {
                     horizontal-stretch: 1;
-                    placeholder-text: @tr("Plage à scanner, par exemple 192.168.1.0/24, 10.0.0.1-50");
-                    text <=> root.range-text;
-                    enabled: root.phase == Phase.idle;
-                    edited => {
-                        root.range-edited();
-                    }
-                    accepted => {
-                        root.start-scan(self.text);
+                    min-width: 160px;
+                    min-height: range-input.preferred-height;
+
+                    range-input := LineEdit {
+                        x: 0;
+                        y: (parent.height - self.height) / 2;
+                        width: parent.width;
+                        placeholder-text: self.width < 430px ? @tr("Ex. : {0}", "192.168.1.0/24") : @tr("Plage à scanner, par exemple 192.168.1.0/24, 10.0.0.1-50");
+                        text <=> root.range-text;
+                        enabled: root.phase == Phase.idle;
+                        edited => {
+                            root.range-edited();
+                        }
+                        accepted => {
+                            root.start-scan(self.text);
+                        }
                     }
                 }
 
@@ -899,31 +918,30 @@ export component AppWindow inherits Window {
             }
         }
 
-        // Filtres et compteur.
-        HorizontalLayout {
-            padding-left: Layout.gutter;
-            padding-right: Layout.gutter;
-            padding-top: 12px;
-            padding-bottom: 12px;
-            spacing: 16px;
+        // Filtres, puis surveillance et compteur : à droite, ou dessous si la place manque.
+        filters := Rectangle {
+            property <length> line: max(32px, search-input.preferred-height);
+            property <length> room: root.width - 2 * Layout.gutter;
+            property <bool> wrapped: 200px + 16px + view-choice.preferred-width + 16px + status-line.preferred-width > self.room;
 
-            Rectangle {
-                max-width: 440px;
-                horizontal-stretch: 1;
+            height: self.wrapped ? 2 * self.line + 34px : self.line + 24px;
 
-                search-input := LineEdit {
-                    width: 100%;
-                    placeholder-text: @tr("Rechercher : nom, IP, MAC… (Ctrl+F)");
-                    text <=> root.search-text;
-                    edited => {
-                        root.view-changed();
-                    }
+            search-input := LineEdit {
+                x: Layout.gutter;
+                y: 12px + (filters.line - self.height) / 2;
+                width: min(440px, filters.room - 16px - view-choice.width - (filters.wrapped ? 0px : 16px + status-line.width));
+                placeholder-text: self.width < 290px ? @tr("Rechercher (Ctrl+F)") : @tr("Rechercher : nom, IP, MAC… (Ctrl+F)");
+                text <=> root.search-text;
+                edited => {
+                    root.view-changed();
                 }
             }
 
             // Un favori éteint reste visible dans « Favoris », qui passe avant « En ligne ».
-            SegmentedChoice {
-                y: (parent.height - self.height) / 2;
+            view-choice := SegmentedChoice {
+                x: search-input.x + search-input.width + 16px;
+                y: 12px + (filters.line - self.height) / 2;
+                width: self.preferred-width;
                 choices: [@tr("Tous"), @tr("En ligne"), @tr("Favoris")];
                 current: root.favorites-only ? 2 : root.online-only ? 1 : 0;
                 chosen(index) => {
@@ -935,59 +953,67 @@ export component AppWindow inherits Window {
                 }
             }
 
-            Rectangle {
-                horizontal-stretch: 1;
-            }
+            status-line := HorizontalLayout {
+                x: filters.wrapped ? Layout.gutter : root.width - Layout.gutter - self.width;
+                y: filters.wrapped ? 12px + filters.line + 10px : 12px;
+                width: min(self.preferred-width, filters.room);
+                height: filters.line;
+                spacing: 16px;
 
-            WatchBadge {
-                horizontal-stretch: 0;
-                y: (parent.height - self.height) / 2;
-                status: root.watch-status;
-                clicked => {
-                    root.show-watch();
+                WatchBadge {
+                    y: (parent.height - self.height) / 2;
+                    status: root.watch-status;
+                    clicked => {
+                        root.show-watch();
+                    }
                 }
-            }
 
-            // Compteur d'appareils en ligne, une fois un scan lancé ou ouvert.
-            if root.scan-shown: VerticalLayout {
-                horizontal-stretch: 0;
-                alignment: center;
+                // Compteur d'appareils en ligne, une fois un scan lancé ou ouvert.
+                if root.scan-shown: VerticalLayout {
+                    horizontal-stretch: 0;
+                    alignment: center;
 
-                Rectangle {
-                    height: 26px;
-                    border-radius: 13px;
-                    background: Theme.online-soft;
+                    Rectangle {
+                        height: 26px;
+                        border-radius: 13px;
+                        background: Theme.online-soft;
 
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 12px;
-                        spacing: 6px;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 12px;
+                            spacing: 6px;
 
-                        Rectangle {
-                            y: (parent.height - self.height) / 2;
-                            width: 8px;
-                            height: 8px;
-                            border-radius: 4px;
-                            background: Theme.online;
-                        }
+                            Rectangle {
+                                y: (parent.height - self.height) / 2;
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: Theme.online;
+                            }
 
-                        Text {
-                            vertical-alignment: center;
-                            font-weight: 600;
-                            color: Theme.online;
-                            text: @tr("{0} en ligne", root.online);
+                            Text {
+                                vertical-alignment: center;
+                                font-weight: 600;
+                                color: Theme.online;
+                                text: @tr("{0} en ligne", root.online);
+                            }
                         }
                     }
                 }
             }
         }
 
-        HorizontalLayout {
+        // Places calculées ici : la largeur de la fenêtre ne doit pas dépendre d'elles.
+        Rectangle {
             vertical-stretch: 1;
 
             // Tableau dans une carte.
             HorizontalLayout {
-                horizontal-stretch: 1;
+                x: 0;
+                y: 0;
+                width: root.details-open && !root.details-cover ? parent.width - Layout.details-width : parent.width;
+                height: parent.height;
+                visible: !root.details-cover;
                 padding-left: Layout.gutter;
                 padding-right: Layout.gutter;
                 padding-bottom: 12px;
@@ -998,10 +1024,6 @@ export component AppWindow inherits Window {
                     border-color: Theme.border;
                     background: Theme.card;
                     clip: true;
-                    // Le contenu suit la carte sans lui imposer sa largeur : les colonnes
-                    // dépendent de la largeur de la fenêtre, qui ne doit pas dépendre d'elles.
-                    min-width: 300px;
-
                     VerticalLayout {
                         x: 0;
                         y: 0;
@@ -1013,7 +1035,7 @@ export component AppWindow inherits Window {
                             height: Layout.row-height;
                             clip: true;
 
-                            TableHeader {
+                            table-header := TableHeader {
                                 x: rows.content-x;
                                 width: max(parent.width, rows.content-width);
                                 compact: false;
@@ -1042,7 +1064,7 @@ export component AppWindow inherits Window {
                                     root.move-row(0);
                                 }
                                 key-pressed(event) => {
-                                    if event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
+                                    if root.details-cover || event.modifiers.control || event.modifiers.alt || event.modifiers.meta {
                                         return reject;
                                     }
                                     if event.text == Key.UpArrow {
@@ -1087,6 +1109,7 @@ export component AppWindow inherits Window {
 
                             rows := ListView {
                                 for entry[index] in root.hosts: HostRowView {
+                                    width: max(rows.visible-width, table-header.needed-width);
                                     host: entry;
                                     alternate: mod(index, 2) == 1;
                                     scanning: root.phase != Phase.idle;
@@ -1148,7 +1171,7 @@ export component AppWindow inherits Window {
                                     color: Theme.muted;
                                     horizontal-alignment: center;
                                     wrap: word-wrap;
-                                    text: root.favorites-only ? @tr("Clic droit sur un appareil, puis « Ajouter aux favoris ».") : root.scan-shown ? @tr("Vérifiez la plage et la connexion au réseau.") : root.range-text == "" ? @tr("Indiquez une plage en haut, puis lancez le scan (Ctrl+R).") : @tr("Vérifiez la plage, puis cliquez sur Scanner (Ctrl+R).");
+                                    text: root.favorites-only ? @tr("Clic droit sur un appareil, puis « Ajouter aux favoris ».") : root.scan-shown ? @tr("Vérifiez la plage d'adresses et la connexion au réseau.") : root.range-text == "" ? @tr("Indiquez une plage en haut, puis lancez le scan (Ctrl+R).") : @tr("Vérifiez la plage d'adresses, puis cliquez sur Scanner (Ctrl+R).");
                                 }
                             }
                         }
@@ -1157,7 +1180,10 @@ export component AppWindow inherits Window {
             }
 
             if root.details-open: DetailsPanel {
-                width: 380px;
+                x: parent.width - self.width;
+                y: 0;
+                width: root.details-cover ? parent.width : Layout.details-width;
+                height: parent.height;
                 details: root.details;
                 status: root.action-status;
                 monitor-kind: root.monitor-kind;
@@ -1441,9 +1467,9 @@ export component AppWindow inherits Window {
         x: root.width - self.width - 16px;
         y: max(8px, min(root.others-y + 6px, root.height - self.height - 8px));
         width: 300px;
-        height: others-box.preferred-height;
+        height: min(others-list.preferred-height, root.height - 16px);
 
-        others-box := Rectangle {
+        Rectangle {
             background: Theme.card;
             border-width: 1px;
             border-color: Theme.border;
@@ -1481,19 +1507,26 @@ export component AppWindow inherits Window {
                 }
             }
 
-            VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
+            others-scroll := ScrollView {
+                others-list := VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
 
-                for offer[index] in root.details.others: ActionButton {
-                    icon: Icons.action(offer.action);
-                    text: Labels.action(offer.action);
-                    danger: offer.action == ActionKind.reboot || offer.action == ActionKind.shutdown;
-                    enabled: root.offer-ready(offer);
-                    current: index == others-keys.current;
-                    hint: offer.missing != "" ? @tr("Installez {0}", offer.missing) : "";
-                    clicked => {
-                        root.choose-other(offer);
+                    for offer[index] in root.details.others: ActionButton {
+                        icon: Icons.action(offer.action);
+                        text: Labels.action(offer.action);
+                        danger: offer.action == ActionKind.reboot || offer.action == ActionKind.shutdown;
+                        enabled: root.offer-ready(offer);
+                        current: index == others-keys.current;
+                        hint: offer.missing != "" ? @tr("Installez {0}", offer.missing) : "";
+                        clicked => {
+                            root.choose-other(offer);
+                        }
+                        changed current => {
+                            if self.current {
+                                others-scroll.content-y = max(6px - self.y, min(others-scroll.content-y, others-scroll.visible-height - self.y - self.height - 6px));
+                            }
+                        }
                     }
                 }
             }
@@ -1774,6 +1807,7 @@ export component AppWindow inherits Window {
         gateway: root.network-gateway;
         known: root.network-known;
         can-name: root.network-can-name;
+        error: root.network-error;
         save => {
             root.save-network();
         }

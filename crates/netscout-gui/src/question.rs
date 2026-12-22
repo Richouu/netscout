@@ -4,6 +4,8 @@
 
 use std::net::Ipv4Addr;
 
+use netscout_core::i18n::tr;
+use netscout_core::networks::Network;
 use slint::Model;
 
 use crate::app::UiState;
@@ -54,7 +56,7 @@ pub fn accept(window: &AppWindow, state: &mut UiState) {
                 watch::close(window, state);
             }
         }
-        Question::SaveNetwork => library::save_network(window, state, true),
+        Question::SaveNetwork => save_network(window, state),
     }
 }
 
@@ -104,6 +106,40 @@ pub fn dismiss_network(window: &AppWindow, state: &UiState) {
     }
 }
 
+/// Ce que devient le réseau quand on enregistre sa fiche.
+#[derive(Debug, PartialEq, Eq)]
+enum NetworkSave {
+    Store,
+    /// Nom effacé : l'enregistrer oublierait le réseau et sa note.
+    Forget,
+    /// Note sans nom : le carnet ne sait pas la garder.
+    NameMissing,
+}
+
+fn network_save(saved: Option<&Network>, name: &str, note: &str) -> NetworkSave {
+    if !name.trim().is_empty() {
+        NetworkSave::Store
+    } else if saved.is_some() {
+        NetworkSave::Forget
+    } else if note.trim().is_empty() {
+        NetworkSave::Store
+    } else {
+        NetworkSave::NameMissing
+    }
+}
+
+/// « Enregistrer » du réseau du client.
+pub fn save_network(window: &AppWindow, state: &mut UiState) {
+    let (name, note) = (window.get_network_name(), window.get_network_note());
+    match network_save(library::current_network(state), &name, &note) {
+        NetworkSave::Store => library::save_network(window, state, true),
+        NetworkSave::Forget => forget_network(window, state),
+        NetworkSave::NameMissing => {
+            window.set_network_error(tr("Donnez un nom à ce réseau pour garder la note.").into())
+        }
+    }
+}
+
 /// « Effacer l'historique ».
 pub fn clear_history(window: &AppWindow) {
     if !window.get_history_loading() && window.get_history_entries().row_count() > 0 {
@@ -129,5 +165,28 @@ pub fn toggle_favorite(window: &AppWindow, state: &mut UiState, ip: Ipv4Addr) {
         ask(window, Question::RemoveFavorite, &ip.to_string());
     } else {
         library::toggle_favorite(window, state, ip);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use netscout_core::mac::MacAddr;
+    use netscout_core::networks::Networks;
+
+    #[test]
+    fn an_empty_name_never_loses_a_network_or_a_note_silently() {
+        let mac = MacAddr::new([0x10, 0x20, 0x30, 0x40, 0x50, 0x60]);
+        let mut networks = Networks::default();
+        networks.name(mac, "Cabinet Dupont", "box au 1er", None, 1);
+        let saved = networks.get(mac);
+        for name in ["", "  "] {
+            assert_eq!(network_save(saved, name, "box au 1er"), NetworkSave::Forget);
+            assert_eq!(network_save(saved, name, ""), NetworkSave::Forget);
+            assert_eq!(network_save(None, name, "box"), NetworkSave::NameMissing);
+            assert_eq!(network_save(None, name, " "), NetworkSave::Store);
+        }
+        assert_eq!(network_save(saved, "Durand", ""), NetworkSave::Store);
+        assert_eq!(network_save(None, "Durand", "box"), NetworkSave::Store);
     }
 }

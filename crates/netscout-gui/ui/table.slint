@@ -17,6 +17,8 @@ export global Layout {
     out property <length> os-min-width: 150px;
     out property <length> row-height: 36px;
     out property <length> gutter: 16px;
+    /// Fiche d'un appareil, à droite du tableau.
+    out property <length> details-width: 380px;
 }
 
 /// En-tête cliquable : un clic trie par la colonne, un second inverse le sens.
@@ -107,12 +109,15 @@ export component TableHeader inherits Rectangle {
     in property <SortColumn> sort-column;
     in property <bool> sort-descending;
 
+    /// Largeur sous laquelle les colonnes défilent.
+    out property <length> needed-width: cells.min-width;
+
     callback sort(SortColumn);
 
     height: Layout.row-height;
     background: Theme.surface;
 
-    HorizontalLayout {
+    cells := HorizontalLayout {
         padding-left: Layout.gutter;
         padding-right: Layout.gutter;
         spacing: 8px;

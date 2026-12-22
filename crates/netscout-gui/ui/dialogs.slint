@@ -164,7 +164,7 @@ export component SaveQuestionDialog inherits Overlay {
         }
 
         Button {
-            text: @tr("Continuer");
+            text: @tr("Revenir aux modifications");
             clicked => {
                 root.close();
             }
@@ -961,6 +961,7 @@ export component NetworkDialog inherits Overlay {
     /// Réseaux du carnet, un par ligne.
     in property <string> known;
     in property <bool> can-name;
+    in property <string> error;
 
     callback save();
     callback forget();
@@ -985,6 +986,12 @@ export component NetworkDialog inherits Overlay {
     if root.can-name: Field {
         label: @tr("Note");
         value <=> root.note;
+    }
+
+    if root.error != "": Text {
+        color: Theme.danger;
+        wrap: word-wrap;
+        text: root.error;
     }
 
     Text {

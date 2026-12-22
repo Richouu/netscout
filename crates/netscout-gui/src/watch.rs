@@ -371,7 +371,8 @@ pub fn save(window: &AppWindow, state: &mut UiState) -> bool {
     } else {
         tr("Réglages enregistrés.").into()
     });
-    if form.background != state.watch.background {
+    // Case grisée pendant un changement : il est déjà demandé.
+    if form.background != state.watch.background && !window.get_watch_busy() {
         set_background(window, state, form.background);
     }
     true
@@ -419,7 +420,18 @@ pub fn background_changed(window: &AppWindow, state: &mut UiState, result: Resul
                 .into(),
             );
         }
-        Err(error) => window.set_watch_error(capitalize(&error).into()),
+        Err(error) => {
+            window.set_watch_error(capitalize(&error).into());
+            if !window.get_watch_open() {
+                // Seul un changement est demandé : l'inverse de l'état connu.
+                let notice = if state.watch.background {
+                    trf("Impossible de désactiver la tâche de fond : {}", &[&error])
+                } else {
+                    trf("Impossible d'activer la tâche de fond : {}", &[&error])
+                };
+                window.set_notice(notice.into());
+            }
+        }
     }
     let mut form = window.get_watch_form();
     form.background = state.watch.background;
