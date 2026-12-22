@@ -4,7 +4,8 @@ NetScout for Windows
 Network scanner: finds the devices on your local network, with their name,
 MAC address, vendor and open services. No administrator rights needed.
 
-Requirements: Windows 10, Windows 11, or Windows Server 2016 or later, 64-bit.
+Requirements: 64-bit Windows 10 or 11, or Windows Server 2016, 2019, 2022 or
+2025 with Desktop Experience.
 On Windows Server, NetScout does not require the "Wireless LAN Service" feature
 to start. Without this feature, NetScout does not show the Wi-Fi network name
 or signal strength.

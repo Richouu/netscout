@@ -5,10 +5,11 @@ Scanner réseau : trouve les appareils de votre réseau local, avec leur nom,
 leur adresse MAC, leur fabricant et leurs services ouverts. Sans droits
 administrateur.
 
-Configuration requise : Windows 10, Windows 11, ou Windows Server 2016 ou plus
-récent, 64 bits. Sous Windows Server, le « Service de réseau local sans fil »
-n'est pas nécessaire pour lancer NetScout. Sans cette fonctionnalité, le nom du
-réseau Wi-Fi et la force du signal ne sont pas affichés.
+Configuration requise : Windows 10 ou 11, ou Windows Server 2016, 2019, 2022 ou
+2025 avec expérience de bureau, en 64 bits. Sous Windows Server, le « Service de
+réseau local sans fil » n'est pas nécessaire pour lancer NetScout. Sans cette
+fonctionnalité, le nom du réseau Wi-Fi et la force du signal ne sont pas
+affichés.
 
 
 Lancer NetScout
