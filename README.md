@@ -77,7 +77,7 @@ Also download `SHA256SUMS` into the same folder as the package.
 
 **Language**: `language` in `settings.toml` (`"system"`, `"fr"` or `"en"`), set by Tools › Settings › Language. As long as it is not set, NetScout uses the language chosen in the installer (`language.txt` next to `netscout.exe`), otherwise the system language. `netscout-cli` follows the same choice, and `--lang fr` or `--lang en` overrides it for one command. The device-list and diagnostics CSV headers stay the same in both languages, as do JSON keys and exit codes. Some device-list values are translated, such as the status ("Online" or "En ligne") and the detection ("ARP only" or "ARP seul"), and the network report CSV also has translated headers. For a stable device list in scripts, use `netscout-cli --json`. For a report CSV in a predictable language, set `--lang en` or `--lang fr` when generating it.
 
-**New versions**: NetScout tells you when a newer version is available on GitHub. You can turn this off in Tools › Settings › New versions.
+**New versions**: NetScout checks GitHub at most once a day to tell you about new versions. You can turn this off in Tools › Settings › New versions.
 
 **ARP mode (Linux)**: the ARP sweep is more reliable than ping but needs `CAP_NET_RAW`. The Arch and Fedora packages grant the capability themselves. For a local build, run by hand:
 
