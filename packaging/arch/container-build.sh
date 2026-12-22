@@ -5,8 +5,8 @@
 set -eu
 version=$1
 pacman -Syu --noconfirm --needed base-devel rust qemu-user binutils >/dev/null
-# Bibliothèques liées à la construction : celles du `depends` du PKGBUILD.
-depends=$(bash -c '. /src/packaging/arch/PKGBUILD; echo "${depends[@]}"')
+# Bibliothèques liées à la construction et police des tests, déclarées par le PKGBUILD.
+depends=$(bash -c '. /src/packaging/arch/PKGBUILD; echo "${depends[@]} ${checkdepends[@]}"')
 pacman -S --noconfirm --needed $depends >/dev/null
 grep -q 'native' /etc/makepkg.conf /etc/makepkg.conf.d/*.conf 2>/dev/null && { echo "makepkg.conf du conteneur réglé sur native"; exit 1; }
 useradd -m builder
