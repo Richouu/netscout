@@ -1,5 +1,6 @@
 //! Données gardées entre deux lancements : réglages, favoris, historique ; et exports.
 
+use std::cell::Cell;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 
@@ -610,14 +611,17 @@ pub fn search_dhcp(window: &AppWindow, state: &UiState) {
 }
 
 pub fn show_settings(window: &AppWindow, state: &UiState) {
-    window.set_settings_form(settings_form(&state.settings));
+    let mut form = settings_form(&state.settings);
+    form.update_check = crate::updates::allowed(state);
+    state.updates.shown.set(form.update_check);
+    window.set_settings_form(form);
     window.set_settings_error(SharedString::new());
     window.set_settings_open(true);
 }
 
 pub fn save_settings(window: &AppWindow, state: &mut UiState) {
     match read_form(&window.get_settings_form(), &state.settings) {
-        Ok(settings) => {
+        Ok(mut settings) => {
             if settings.public_ip != state.settings.public_ip {
                 crate::engine::spawn_network(
                     &state.handle,
@@ -625,9 +629,14 @@ pub fn save_settings(window: &AppWindow, state: &mut UiState) {
                     state.ui_tx.clone(),
                 );
             }
-            if settings.update_check != state.settings.update_check {
-                state.updates.choice.set(true);
-            }
+            let file = state.paths.as_ref().map(|paths| paths.settings_file());
+            let updates = &state.updates;
+            settings.update_check = form_update_check(
+                settings.update_check,
+                updates.shown.get(),
+                &updates.choice,
+                file.as_deref(),
+            );
             state.settings = settings;
             window.set_columns(column_visibility(&state.settings.hidden_columns));
             window.set_progress_at_bottom(state.settings.progress_at_bottom);
@@ -650,6 +659,19 @@ pub fn save_settings_file(window: &AppWindow, state: &UiState) {
             window.set_notice(trf("Réglages non enregistrés : {}", &[&error]).into());
         }
     }
+}
+
+/// Case « Vérifier automatiquement » du formulaire, comparée à ce qu'elle montrait à l'ouverture.
+/// Inchangée, elle ne vaut pas un choix : celui du fichier est gardé, même si une autre fenêtre
+/// l'a changé depuis.
+fn form_update_check(form: bool, shown: bool, choice: &Cell<bool>, file: Option<&Path>) -> bool {
+    if form != shown {
+        choice.set(true);
+    }
+    if choice.get() {
+        return form;
+    }
+    file.and_then(Settings::stored_update_check).unwrap_or(form)
 }
 
 /// Sans choix fait dans cette fenêtre (`choice`), la vérification automatique du fichier est
@@ -884,6 +906,38 @@ mod tests {
         assert_eq!(Settings::stored_update_check(&path), Some(true));
         std::fs::write(&path, "abîmé").unwrap();
         assert_eq!(Settings::stored_update_check(&path), Some(false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Réglages ouverts ici, case cochée ; une autre fenêtre la décoche entre-temps.
+    #[test]
+    fn an_untouched_check_box_is_not_a_choice() {
+        let dir = std::env::temp_dir().join(format!("netscout-formulaire-{}", std::process::id()));
+        let path = dir.join("settings.toml");
+        let off = Settings {
+            update_check: false,
+            ..Settings::default()
+        };
+        off.save(&path).unwrap();
+        let choice = Cell::new(false);
+        let mut here = Settings {
+            timeout_ms: 900,
+            ..Settings::default()
+        };
+        here.update_check = form_update_check(true, true, &choice, Some(&path));
+        assert!(!here.update_check && !choice.get());
+        save_keeping_update_check(&here, &path, choice.get()).unwrap();
+        let stored = Settings::load(&path).unwrap();
+        assert!(!stored.update_check);
+        assert_eq!(stored.timeout_ms, 900);
+        // Case vraiment recochée ici.
+        here.update_check = form_update_check(true, false, &choice, Some(&path));
+        assert!(here.update_check && choice.get());
+        save_keeping_update_check(&here, &path, choice.get()).unwrap();
+        assert!(Settings::load(&path).unwrap().update_check);
+        // Choix d'ici pas encore enregistré : gardé, même si la case n'a plus bougé.
+        off.save(&path).unwrap();
+        assert!(form_update_check(true, true, &choice, Some(&path)));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

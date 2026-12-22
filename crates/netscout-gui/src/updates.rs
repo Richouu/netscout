@@ -41,6 +41,8 @@ pub(crate) struct UpdateState {
     failure: Option<Error>,
     /// La case a changé dans cette fenêtre et n'est pas encore enregistrée.
     pub(crate) choice: Cell<bool>,
+    /// Case montrée à l'ouverture des Réglages.
+    pub(crate) shown: Cell<bool>,
 }
 
 impl UpdateState {
@@ -85,16 +87,23 @@ pub(crate) fn daily(window: &AppWindow, state: &mut UiState) {
     if !state.settings.update_check || !due {
         return;
     }
-    // Relu juste avant la requête : une autre fenêtre a pu couper la vérification.
-    let stored = state
+    state.settings.update_check = allowed(state);
+    if state.settings.update_check {
+        check(window, state, Trigger::Daily);
+    }
+}
+
+/// Choix en vigueur, relu dans le fichier : une autre fenêtre a pu le changer. Celui fait ici et
+/// pas encore enregistré passe devant.
+pub(crate) fn allowed(state: &UiState) -> bool {
+    if state.updates.choice.get() {
+        return state.settings.update_check;
+    }
+    state
         .paths
         .as_ref()
-        .and_then(|paths| Settings::stored_update_check(&paths.settings_file()));
-    if stored == Some(false) && !state.updates.choice.get() {
-        state.settings.update_check = false;
-        return;
-    }
-    check(window, state, Trigger::Daily);
+        .and_then(|paths| Settings::stored_update_check(&paths.settings_file()))
+        .unwrap_or(state.settings.update_check)
 }
 
 /// Réglages › « Vérifier maintenant ».
