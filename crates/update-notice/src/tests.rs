@@ -3,7 +3,7 @@
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
-use std::net::{Shutdown, TcpListener};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -55,6 +55,7 @@ struct Server {
     port: u16,
     answers: Arc<Mutex<HashMap<String, Vec<Vec<u8>>>>>,
     requests: Arc<Mutex<Vec<String>>>,
+    closed: ClosedPort,
 }
 
 impl Server {
@@ -88,6 +89,7 @@ impl Server {
             port,
             answers,
             requests,
+            closed: ClosedPort::new(),
         }
     }
 
@@ -114,7 +116,7 @@ impl Server {
     fn policy(&self) -> Policy {
         Policy {
             secure: false,
-            ports: vec![self.port, CLOSED_PORT].leak(),
+            ports: vec![self.port, self.closed.number()].leak(),
             host: |host| host == "127.0.0.1",
         }
     }
@@ -140,9 +142,30 @@ fn key_line(text: &'static str) -> &'static str {
     text.lines().nth(1).unwrap()
 }
 
-/// Port local où rien n'écoute : réservé, et hors de ceux que le système donne aux serveurs des
-/// autres essais. Un port libéré juste avant pourrait être repris par l'un d'eux.
-const CLOSED_PORT: u16 = 1023;
+/// Port local où rien n'écoute, gardé pendant tout l'essai : c'est celui d'une connexion ouverte,
+/// que le système ne peut donner à aucun serveur.
+struct ClosedPort {
+    connection: TcpStream,
+    _peer: TcpListener,
+}
+
+impl ClosedPort {
+    fn new() -> Self {
+        let peer = TcpListener::bind("127.0.0.1:0").unwrap();
+        Self {
+            connection: TcpStream::connect(peer.local_addr().unwrap()).unwrap(),
+            _peer: peer,
+        }
+    }
+
+    fn number(&self) -> u16 {
+        self.connection.local_addr().unwrap().port()
+    }
+
+    fn url(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}{path}", self.number())
+    }
+}
 
 /// Clé qui a signé l'avis « other-key ».
 const OTHER_KEY: &str = include_str!("../testdata/other-key.pub");
@@ -443,7 +466,7 @@ fn at_most_one_check_a_day_even_after_a_refusal() {
 fn a_try_without_network_does_not_count() {
     let (server, dir) = setup();
     let mut checker = server.checker(dir.path());
-    checker.base = format!("http://127.0.0.1:{CLOSED_PORT}");
+    checker.base = server.closed.url("");
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Unreachable));
     assert!(checker.due(NOW + 1));
     assert_eq!(checker.status().checked_at, None);
@@ -454,7 +477,7 @@ fn a_try_without_network_does_not_count() {
 fn an_answer_followed_by_a_dead_end_counts() {
     let (server, dir) = setup();
     let checker = server.checker(dir.path());
-    let dead_end = format!("http://127.0.0.1:{CLOSED_PORT}/fichier");
+    let dead_end = server.closed.url("/fichier");
     server.answer(NOTICE, vec![redirect(&dead_end)]);
     assert_eq!(checker.check(NOW, Trigger::Daily), Err(Error::Unreachable));
     assert!(!checker.due(NOW + 1));
