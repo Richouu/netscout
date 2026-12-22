@@ -5,7 +5,7 @@
 # par packaging/check-release.sh.
 
 Name:           netscout
-Version:        0.8.1
+Version:        0.9.0
 Release:        1%{?dist}
 Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
 Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
@@ -109,9 +109,12 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
-* Tue Dec 22 2026 NetScout <netscout@localhost> - 0.8.1-1
+* Tue Dec 22 2026 NetScout <netscout@localhost> - 0.9.0-1
 - Windows Server : démarrage sans le Service de réseau local sans fil
+- Windows Server 2016 : détection d'un appareil par un refus de connexion
 - Annonce des nouvelles versions, désactivable dans les Réglages
+- Interface : confirmation des actions sensibles, tableau au clavier, petits
+  écrans, actions en haut de la fiche, réglages techniques sous « Avancé »
 
 * Mon Dec 14 2026 NetScout <netscout@localhost> - 0.8.0-1
 - Interface, ligne de commande et rapports en anglais et en français

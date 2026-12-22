@@ -3,10 +3,20 @@
 Ce fichier est affiché tel quel dans Aide › Nouveautés : un titre « ## » par version,
 puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
-## 0.8.1 — 22 décembre 2026
+## 0.9.0 — 22 décembre 2026
 
 - Windows Server : NetScout démarre désormais même sans la fonctionnalité « Service de réseau local sans fil ». Si `wlanapi.dll` était absente, les versions 0.6.0 à 0.8.0 ne démarraient ni dans l'interface graphique ni en ligne de commande. Sans cette fonctionnalité, NetScout n'affiche ni le nom du réseau Wi-Fi ni la force du signal. Windows 10 et 11 n'étaient pas concernés par ce problème de démarrage.
+- Windows Server 2016 : NetScout peut désormais détecter un appareil qui ne répond ni au ping ni à l'ARP, mais qui renvoie un refus de connexion sur un port testé.
 - Nouvelles versions : NetScout signale désormais les nouvelles versions. Vous pouvez désactiver cette vérification dans Outils › Réglages › Nouvelles versions.
+- Confirmation des actions sensibles : NetScout demande confirmation avant d'effacer l'historique, d'oublier un réseau, de retirer un favori qui a un nom ou une note, de redémarrer ou d'éteindre un appareil.
+- Petits écrans : la fenêtre s'ouvre dans la zone disponible de l'écran, et les titres du tableau restent au-dessus de leurs colonnes quand on le fait défiler vers la droite. Quand la fenêtre est étroite, la fiche remplace le tableau. Appuyez sur Échap pour revenir au tableau.
+- Échap ferme la fenêtre interne ouverte sans arrêter le scan. Dans Réglages, Surveillance et Réseau du client, NetScout demande quoi faire des changements non enregistrés. Avant, un clic à côté de la fenêtre les perdait.
+- Tableau au clavier : Tab y mène, les flèches choisissent un appareil, Entrée ouvre sa fiche et Échap la ferme.
+- « Tous », « En ligne » et « Favoris » remplacent les cases « En ligne seulement » et « Favoris seulement ». Quand le tableau est vide, NetScout dit pourquoi et quoi faire.
+- Fiche d'un appareil : les actions les plus utiles sont en haut, et toutes les autres sous « Autres ».
+- Tableau : pour un appareil sans nom, NetScout affiche en gris le nom du système NAS détecté ou « Imprimante », selon le cas. Ce repère n'entre ni dans les exports ni dans les noms enregistrés. « Linux, macOS ou mobile (probable) » s'y abrège en « Linux, macOS, mobile ? » ; la fiche et les exports gardent le texte complet.
+- Réglages : les réglages techniques (sondes, ports, ARP, Wake-on-LAN, imprimantes) sont repliés sous « Avancé », en bas de la fenêtre.
+- L'état de la surveillance est maintenant un vrai bouton, les exemples dans les champs vides commencent par « Ex. : », et le bouton principal de Scan › Serveurs DHCP… est « Chercher ».
 
 ## 0.8.0 — 14 décembre 2026
 
