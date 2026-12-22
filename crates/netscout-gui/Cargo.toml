@@ -21,14 +21,18 @@ workspace = true
 anyhow = "1"
 netscout-core = { version = "0.8.0", path = "../netscout-core" }
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal"] }
-slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-femtovg", "accessibility"] }
+slint = { version = "1.18", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "accessibility"] }
 tokio = { version = "1.54", features = ["rt-multi-thread", "sync", "time", "macros", "fs"] }
 tokio-util = "0.7"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Windows : rendu logiciel, qui marche aussi sans OpenGL (machine virtuelle, bureau à distance,
-# pilote d'affichage de base).
+# pilote d'affichage de base). Le rendu OpenGL n'y est pas compilé : il lierait opengl32.dll, qui
+# manque sur un Windows Server sans bureau.
+[target.'cfg(not(windows))'.dependencies]
+slint = { version = "1.18", default-features = false, features = ["renderer-femtovg"] }
+
 [target.'cfg(windows)'.dependencies]
 slint = { version = "1.18", default-features = false, features = ["renderer-software"] }
 

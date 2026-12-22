@@ -238,8 +238,8 @@ fn wait_for_watch(runtime: &Runtime, watch: tokio::task::JoinHandle<()>) {
         .block_on(async { tokio::time::timeout(std::time::Duration::from_secs(2), watch).await });
 }
 
-/// Sous Windows, le rendu logiciel : OpenGL manque souvent (machine virtuelle, bureau à distance)
-/// et femtovg s'arrêterait net à l'ouverture de la fenêtre. `SLINT_BACKEND` garde la main.
+/// Sous Windows, le rendu logiciel, seul compilé : OpenGL manque souvent (machine virtuelle,
+/// bureau à distance). `SLINT_BACKEND` garde la main.
 #[cfg(windows)]
 fn select_renderer() {
     if std::env::var_os("SLINT_BACKEND").is_some() {
