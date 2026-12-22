@@ -633,8 +633,14 @@ msgstr "Printers"
 msgid "Communauté SNMP (encre, lecture seule)"
 msgstr "SNMP community (ink, read only)"
 
-msgid "public"
-msgstr "public"
+msgid "Ex. : {0}"
+msgstr "e.g. {0}"
+
+msgid "Ex. : 2 min 30"
+msgstr "e.g. 2 min 30"
+
+msgid "vide : public"
+msgstr "Leave blank for public"
 
 msgid "Colonnes affichées"
 msgstr "Visible columns"
@@ -684,14 +690,8 @@ msgstr "Or start a test with a PC that is ready to receive"
 msgid "Adresse IP de l'autre PC"
 msgstr "IP address of the other PC"
 
-msgid "192.0.2.20"
-msgstr "192.0.2.20"
-
 msgid "Code affiché sur l'autre PC"
 msgstr "Code shown on the other PC"
-
-msgid "123 456"
-msgstr "123 456"
 
 msgid "Lancer le test"
 msgstr "Start the test"
@@ -702,8 +702,8 @@ msgstr "Client network"
 msgid "Nom du client ou du lieu"
 msgstr "Client or site name"
 
-msgid "Cabinet Dupont"
-msgstr "Smith Dental Office"
+msgid "Ex. : Cabinet Dupont"
+msgstr "e.g. Smith Dental Office"
 
 msgid "Les favoris épinglés sur un réseau nommé n'apparaissent que sur lui ; les autres restent visibles partout."
 msgstr "Favorites pinned to a named network only appear on that network; the others stay visible everywhere."
@@ -744,8 +744,8 @@ msgstr "Device port scan"
 msgid "Ports"
 msgstr "Ports"
 
-msgid "1-1024 ou 3389, 8080-8090"
-msgstr "1-1024 or 3389, 8080-8090"
+msgid "Ex. : 1-1024 ou 3389, 8080-8090"
+msgstr "e.g. 1-1024 or 3389, 8080-8090"
 
 msgid "Lancer"
 msgstr "Start"
@@ -971,9 +971,6 @@ msgstr "Device activity log"
 
 msgid "Aucun événement pour l'instant. Le premier passage fait l'inventaire des appareils présents, sans notification."
 msgstr "No events yet. The first scan lists devices already on the network without sending notifications."
-
-msgid "2 min 30"
-msgstr "2 min 30"
 
 msgid "Langue"
 msgstr "Language"

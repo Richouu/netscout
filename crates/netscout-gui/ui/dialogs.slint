@@ -538,7 +538,7 @@ export component SettingsDialog inherits Overlay {
 
                 Field {
                     label: @tr("Ports du repli TCP");
-                    hint: "22, 80, 443";
+                    hint: @tr("Ex. : {0}", "22, 80, 443");
                     value <=> root.form.tcp-ports;
                 }
 
@@ -580,7 +580,7 @@ export component SettingsDialog inherits Overlay {
 
                 Field {
                     label: @tr("Port");
-                    hint: "9";
+                    hint: @tr("Ex. : {0}", "9");
                     value <=> root.form.wol-port;
                 }
 
@@ -598,7 +598,7 @@ export component SettingsDialog inherits Overlay {
 
                 Field {
                     label: @tr("Communauté SNMP (encre, lecture seule)");
-                    hint: @tr("public");
+                    hint: @tr("vide : public");
                     value <=> root.form.snmp-community;
                 }
             }
@@ -906,13 +906,13 @@ export component SpeedDialog inherits Overlay {
 
     Field {
         label: @tr("Adresse IP de l'autre PC");
-        hint: @tr("192.0.2.20");
+        hint: @tr("Ex. : {0}", "192.0.2.20");
         value <=> root.target;
     }
 
     Field {
         label: @tr("Code affiché sur l'autre PC");
-        hint: @tr("123 456");
+        hint: @tr("Ex. : {0}", "123 456");
         value <=> root.input-code;
     }
 
@@ -977,7 +977,7 @@ export component NetworkDialog inherits Overlay {
 
     if root.can-name: Field {
         label: @tr("Nom du client ou du lieu");
-        hint: @tr("Cabinet Dupont");
+        hint: @tr("Ex. : Cabinet Dupont");
         value <=> root.name;
         first: true;
     }
@@ -1070,18 +1070,18 @@ export component DhcpDialog inherits Overlay {
         spacing: 8px;
 
         Button {
-            text: @tr("Chercher");
-            enabled: !root.searching;
+            text: @tr("Fermer");
             clicked => {
-                root.search();
+                root.close();
             }
         }
 
         Button {
             primary: true;
-            text: @tr("Fermer");
+            text: @tr("Chercher");
+            enabled: !root.searching;
             clicked => {
-                root.close();
+                root.search();
             }
         }
     }

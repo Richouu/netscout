@@ -45,7 +45,7 @@ export component PortsDialog inherits Overlay {
         LineEdit {
             width: 150px;
             enabled: !root.running;
-            placeholder-text: "192.0.2.20";
+            placeholder-text: @tr("Ex. : {0}", "192.0.2.20");
             text <=> root.ip;
             init => {
                 self.focus();
@@ -65,7 +65,7 @@ export component PortsDialog inherits Overlay {
         LineEdit {
             horizontal-stretch: 1;
             enabled: !root.running;
-            placeholder-text: @tr("1-1024 ou 3389, 8080-8090");
+            placeholder-text: @tr("Ex. : 1-1024 ou 3389, 8080-8090");
             text <=> root.ports;
             accepted => {
                 root.start();

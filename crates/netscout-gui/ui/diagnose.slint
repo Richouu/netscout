@@ -80,7 +80,7 @@ export component DiagnoseDialog inherits Overlay {
         LineEdit {
             width: 160px;
             enabled: !root.running;
-            placeholder-text: "192.0.2.20";
+            placeholder-text: @tr("Ex. : {0}", "192.0.2.20");
             text <=> root.ip;
             init => {
                 self.focus();
