@@ -8,7 +8,8 @@ pkgver=0.9.1
 pkgrel=1
 pkgdesc="Scanner réseau graphique pour Linux, équivalent d'Advanced IP Scanner"
 arch=('x86_64' 'aarch64')
-license=('GPL-3.0-or-later' 'OFL-1.1' 'MIT')
+# Les mêmes que dans le paquet Fedora (netscout.spec) ; détail par crate dans LICENSE.dependencies.
+license=('GPL-3.0-or-later' 'GPL-3.0-only' 'OFL-1.1' 'Apache-2.0' 'MIT' 'Unicode-3.0' 'BSD-3-Clause' 'BSD-2-Clause' 'Zlib' 'ISC' 'BSL-1.0' 'MPL-2.0')
 depends=('gcc-libs' 'glibc' 'fontconfig' 'freetype2' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'wayland' 'libglvnd' 'libcap' 'curl')
 makedepends=('cargo')
 optdepends=(
@@ -43,6 +44,10 @@ build() {
     # messages de panique. rustc applique la dernière règle qui correspond.
     export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/build --remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$srcdir=/usr/src/debug/$pkgname"
     cargo build --frozen --release --workspace
+    # Licences des crates embarquées, que le paquet doit déclarer.
+    cargo tree --frozen --workspace --edges normal,build --prefix none --format '{p}: {l}' \
+        | sed -e '/^$/d' -e '\|(/|d' -e 's/ (\*)$//' -e 's/ (proc-macro)//' -e 's/ v/ /' \
+        | LC_ALL=C sort -u > LICENSE.dependencies
 }
 
 check() {
@@ -73,4 +78,6 @@ package() {
         "$pkgdir/usr/share/licenses/$pkgname/OFL.txt"
     install -Dm644 crates/netscout-gui/ui/icons/Phosphor-LICENSE.txt \
         "$pkgdir/usr/share/licenses/$pkgname/Phosphor-LICENSE.txt"
+    install -Dm644 LICENSE.dependencies \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE.dependencies"
 }
