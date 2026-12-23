@@ -474,13 +474,16 @@ fn show_network_line(window: &AppWindow, state: &UiState) {
         .and_then(|(networks, mac)| networks.get(mac))
         .map(|network| network.name.clone());
     let line = crate::app::network_line(state.sheet.as_ref(), state.public_ip.as_ref());
-    window.set_network_line(
-        match name {
-            Some(name) if !line.is_empty() => trf("Réseau « {} »   ·   {}", &[&name, &line]),
-            _ => line,
-        }
-        .into(),
-    );
+    let line = match name {
+        Some(name) if !line.is_empty() => trf("Réseau « {} »   ·   {}", &[&name, &line]),
+        _ => line,
+    };
+    window.set_network_line(unbroken_speeds(&line).into());
+}
+
+/// Des espaces sans largeur autour de la barre : « Gbit/s » ne se coupe pas en fin de ligne.
+fn unbroken_speeds(line: &str) -> String {
+    line.replace("bit/s", "bit\u{feff}/\u{feff}s")
 }
 
 /// Rang du choix de langue dans Réglages ; sans choix, la langue de l'installation, sinon celle
@@ -822,6 +825,16 @@ fn ui_sort(column: SortColumn) -> UiSort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_speed_is_never_split_at_the_slash() {
+        let line = unbroken_speeds("Link speed: 1 Gbit/s   ·   867 Mbit/s");
+        assert!(!line.contains("t/") && !line.contains("/s"));
+        assert_eq!(
+            line.replace('\u{feff}', ""),
+            "Link speed: 1 Gbit/s   ·   867 Mbit/s"
+        );
+    }
 
     #[test]
     fn html_export_uses_the_displayed_snapshot_instead_of_the_previous_scan() {
