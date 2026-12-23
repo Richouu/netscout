@@ -3,6 +3,16 @@
 Ce fichier est affiché tel quel dans « Nouveautés » : un titre « ## » par version,
 puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
+## 0.9.1 — 23 décembre 2026
+
+- Rapport PDF : dans la liste des appareils, un nom, un fabricant, des services ou un système trop longs passent à la ligne au lieu d'être coupés.
+- Exports CSV du tableau et du rapport de réseau : Excel reconnaît maintenant les accents. L'import d'une liste accepte aussi un fichier texte enregistré en « UTF-8 avec BOM ».
+- Petits écrans : dans une fenêtre interne, Échap et Tab répondent toujours, même quand le champ choisi est sorti de l'écran pendant le défilement. Avant, Échap ne fermait plus la fenêtre et Tab passait à celle de derrière.
+- Écran tactile : dans le journal de la surveillance, la liste des coupures et les résultats d'un scan de ports, le premier glissement au doigt après l'utilisation de la souris fait maintenant défiler la liste.
+- Un débit comme « 1 Gbit/s » n'est plus coupé en fin de ligne.
+- Windows : l'icône de NetScout est plus nette dans le titre de la fenêtre et dans la barre des tâches.
+- Windows : le pare-feu peut afficher une alerte lors d'une recherche de serveurs DHCP, y compris lors de la création d'un rapport de réseau. NetScout vous en prévient. Lors d'une installation avec les droits administrateur, l'installateur ajoute une règle qui permet à NetScout de recevoir les réponses DHCP sur les réseaux classés Privé ou Domaine. Sur un réseau classé Public, ou avec la commande `netscout-cli`, cette règle ne s'applique pas : l'alerte peut encore s'afficher à la première recherche. La règle est retirée à la désinstallation.
+
 ## 0.9.0 — 23 décembre 2026
 
 - Nouvelle interface : une barre à gauche remplace les menus. Elle réunit les outils, l'import, l'export, le rapport de réseau et les réglages. Quand la fenêtre manque de hauteur, l'import d'une liste, l'export du tableau et le rapport de réseau sont regroupés sous « Importer / Exporter ». Quand la fenêtre est étroite, seules les icônes restent, avec leur nom au survol. F10 place le focus sur la barre latérale. Sous Windows, Alt seul n'ouvre plus de menu.

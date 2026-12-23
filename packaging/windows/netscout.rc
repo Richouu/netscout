@@ -5,8 +5,8 @@
 1 24 "netscout.exe.manifest"
 
 1 VERSIONINFO
-FILEVERSION 0,9,0,0
-PRODUCTVERSION 0,9,0,0
+FILEVERSION 0,9,1,0
+PRODUCTVERSION 0,9,1,0
 FILEOS VOS_NT_WINDOWS32
 FILETYPE VFT_APP
 BEGIN
@@ -16,12 +16,12 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "NetScout"
       VALUE "FileDescription", "NetScout - scanner reseau"
-      VALUE "FileVersion", "0.9.0"
+      VALUE "FileVersion", "0.9.1"
       VALUE "InternalName", "netscout"
       VALUE "LegalCopyright", "GPL-3.0-or-later"
       VALUE "OriginalFilename", "netscout.exe"
       VALUE "ProductName", "NetScout"
-      VALUE "ProductVersion", "0.9.0"
+      VALUE "ProductVersion", "0.9.1"
     END
   END
   BLOCK "VarFileInfo"

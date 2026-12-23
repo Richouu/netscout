@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.9.1" date="2026-12-23">
+      <description>
+        <p>Fixes: long names, manufacturers and systems are no longer cut off in the PDF report, Excel recognizes accented letters in CSV exports, Esc and Tab always respond in a dialog on a small screen, and on a touchscreen the first swipe after using the mouse scrolls the list. On Windows, the icon is sharper, and NetScout says beforehand that the search for DHCP servers can trigger the firewall alert.</p>
+        <p xml:lang="fr">Corrections : les noms, fabricants et systèmes longs ne sont plus coupés dans le rapport PDF, Excel reconnaît les accents des exports CSV, Échap et Tab répondent toujours dans une fenêtre interne sur un petit écran, et le premier glissement au doigt après la souris fait défiler la liste. Sous Windows, l'icône est plus nette et NetScout prévient que la recherche des serveurs DHCP peut déclencher l'alerte du pare-feu.</p>
+      </description>
+    </release>
     <release version="0.9.0" date="2026-12-23">
       <description>
         <p>Windows Server: NetScout now starts even if the optional "Wireless LAN Service" feature is not installed. Versions 0.6.0 through 0.8.0 failed to start if wlanapi.dll was missing. On Windows Server 2016, NetScout can now detect a device that doesn't respond to ping or ARP but returns a connection refusal on a scanned port. NetScout now also tells you when a newer version is available; you can turn this off in Settings. Interface: a sidebar on the left instead of the menus, confirmation for sensitive actions, a table you can use from the keyboard, a window that fits small screens, the most useful actions at the top of the device details, and technical settings folded under "Advanced".</p>

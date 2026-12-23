@@ -2,7 +2,7 @@
 ; Compilé par build-windows.sh --installer, qui passe AppVersion et StageDir (dossier des fichiers).
 
 #ifndef AppVersion
-  #define AppVersion "0.9.0"
+  #define AppVersion "0.9.1"
 #endif
 #ifndef StageDir
   #error StageDir doit désigner le dossier préparé par build-windows.sh
