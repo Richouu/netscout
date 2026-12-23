@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::app::{UiState, capitalize};
 use crate::engine;
+use crate::library::unbroken_speeds;
 use crate::ui::AppWindow;
 
 #[derive(Default)]
@@ -167,7 +168,7 @@ pub fn update(window: &AppWindow, state: &mut UiState, session: u64, update: Spe
             window.set_speed_code(SharedString::new());
             window.set_speed_status(
                 match result {
-                    Ok(result) => result.summary(),
+                    Ok(result) => unbroken_speeds(&result.summary()),
                     Err(error) => capitalize(&error),
                 }
                 .into(),
