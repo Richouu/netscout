@@ -6,6 +6,12 @@ A graphical network scanner for Linux and Windows, a free alternative to Advance
 
 Current version: **0.9.0**. License: GPL-3.0-or-later (OFL-1.1 for the fonts, MIT for the icons). History: [`CHANGELOG.md`](CHANGELOG.md), also shown in NetScout under “What's new”.
 
+**Who is on my network?**
+
+![NetScout window: the list of online devices with their IP address, name and manufacturer. On the right, the details of a NAS are open, with a link to its interface.](docs/images/devices-en.png)
+
+[Download](https://github.com/Richouu/netscout/releases) · [Installation](#installation)
+
 ## Features
 
 - Ranges such as `192.168.1.0/24`, `192.168.1.1-254` or single IP addresses, separated by commas; recent scans, and scans run again from the history.
@@ -26,6 +32,20 @@ Current version: **0.9.0**. License: GPL-3.0-or-later (OFL-1.1 for the fonts, MI
 The left sidebar replaces the top menus and gives access to tools and settings. When the window is too short to show separate entries, “Import / Export” groups list import, table export and the network report.
 
 NetScout is in English and French: the window, the command line and the network reports. The installer asks for the language, and Settings › Language changes it at any time, right away (System language, Français or English). With “System language”, NetScout is in French on a French system and in English otherwise.
+
+## Screenshots
+
+**Know when a device joins or leaves**
+
+![Network monitoring in progress. The log shows a camera offline in red and a tablet joining in green.](docs/images/monitoring-en.png)
+
+**Spot connection drops**
+
+![Device diagnostics in dark mode: a latency chart with two clusters of lost probes in red. The list shows when each outage started and how long it lasted.](docs/images/diagnostics-en.png)
+
+**Open a shared folder**
+
+![Network shares: folders shared by a NAS, a PC and a server, with 'Open' and 'Analyze with ScanDisk' buttons next to each share.](docs/images/shares-en.png)
 
 ## Installation
 

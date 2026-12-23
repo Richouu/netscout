@@ -6,6 +6,12 @@ Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP
 
 Version actuelle : **0.9.0**. Licence : GPL-3.0-or-later (OFL-1.1 pour les polices, MIT pour les icônes). Historique : [`CHANGELOG.fr.md`](CHANGELOG.fr.md), également affiché dans NetScout, sous « Nouveautés ».
 
+**Qui est connecté à mon réseau ?**
+
+![Fenêtre de NetScout : la liste des appareils en ligne avec leur adresse IP, leur nom et leur fabricant. À droite, la fiche d'un NAS ouverte, avec le lien vers son interface.](docs/images/appareils-fr.png)
+
+[Télécharger](https://github.com/Richouu/netscout/releases) · [Installation](#installation)
+
 ## Fonctions
 
 - Plages `192.168.1.0/24`, `192.168.1.1-254` ou IP isolées, séparées par des virgules ; scans récents et relance depuis l'historique.
@@ -26,6 +32,20 @@ Version actuelle : **0.9.0**. Licence : GPL-3.0-or-later (OFL-1.1 pour les polic
 La barre de gauche remplace les menus du haut et donne accès aux outils et aux réglages. Quand la fenêtre manque de hauteur, l'import d'une liste, l'export du tableau et le rapport de réseau sont regroupés sous « Importer / Exporter ».
 
 NetScout est en français et en anglais : la fenêtre, la ligne de commande et les rapports de réseau. L'installateur demande la langue, et Réglages › Langue la change à tout moment, tout de suite (Langue du système, Français ou English). Avec « Langue du système », NetScout est en français sur un système en français, en anglais sinon.
+
+## En images
+
+**Être prévenu quand un appareil arrive ou disparaît**
+
+![Surveillance du réseau en cours. Le journal montre une caméra hors-ligne en rouge et l'arrivée d'une tablette en vert.](docs/images/surveillance-fr.png)
+
+**Repérer les coupures de connexion**
+
+![Diagnostic d'un appareil en thème sombre : graphique de latence avec deux groupes de sondes perdues en rouge. La liste indique l'heure de début et la durée de chaque coupure.](docs/images/diagnostic-fr.png)
+
+**Ouvrir un dossier partagé**
+
+![Partages du réseau : les dossiers partagés par un NAS, un PC et un serveur, chacun avec les boutons « Ouvrir » et « Analyser avec ScanDisk ».](docs/images/partages-fr.png)
 
 ## Installation
 
