@@ -1082,6 +1082,12 @@ export component NetworkDialog inherits Overlay {
 
     ScrollBody {
         Text {
+            color: Theme.text;
+            wrap: word-wrap;
+            text: @tr("Donnez un nom au réseau d'un client ou d'un lieu : NetScout le reconnaîtra lors de vos prochaines visites. Le rapport de réseau affiche ce nom et indique ce qui a changé depuis la dernière visite.");
+        }
+
+        Text {
             color: Theme.muted;
             wrap: word-wrap;
             text: root.gateway;

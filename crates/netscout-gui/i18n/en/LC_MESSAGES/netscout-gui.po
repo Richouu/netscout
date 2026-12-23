@@ -690,6 +690,9 @@ msgstr "Start the test"
 msgid "Réseau du client"
 msgstr "Client network"
 
+msgid "Donnez un nom au réseau d'un client ou d'un lieu : NetScout le reconnaîtra lors de vos prochaines visites. Le rapport de réseau affiche ce nom et indique ce qui a changé depuis la dernière visite."
+msgstr "Name a client's or site's network so NetScout can recognize it on later visits. The network report shows that name and lists what has changed since the last visit."
+
 msgid "Nom du client ou du lieu"
 msgstr "Client or site name"
 
