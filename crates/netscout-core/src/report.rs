@@ -444,6 +444,7 @@ impl Layout {
         };
         header(self);
         const LINE_STEP: f32 = 9.0;
+        let page_lines = 1 + ((BOTTOM - TOP - 2.0 * ROW - 5.0) / LINE_STEP) as usize;
         for (index, cells) in rows.iter().enumerate() {
             let wrapped: Vec<Vec<String>> = cells
                 .iter()
@@ -451,37 +452,46 @@ impl Layout {
                 .map(|(cell, width)| wrap(cell, width - 4.0, SMALL))
                 .collect();
             let lines = wrapped.iter().map(Vec::len).max().unwrap_or(1).max(1);
-            let extra = (lines - 1) as f32 * LINE_STEP;
-            if self.ensure(ROW + extra + 2.0) {
-                header(self);
-            }
-            self.y += ROW;
-            if index % 2 == 1 {
-                self.doc.rect(
-                    LEFT - 3.0,
-                    self.y - 8.5,
-                    RIGHT - LEFT + 6.0,
-                    ROW + extra,
-                    STRIPE,
-                );
-            }
-            let mut x = LEFT;
-            for ((cell, width), lines) in cells.iter().zip(widths).zip(&wrapped) {
-                let color = if cell == "Hors-ligne" { ALERT } else { INK };
-                for (n, line) in lines.iter().enumerate() {
-                    let shown = fit(line, width - 4.0, SMALL, Font::Regular);
-                    self.doc.text(
-                        x,
-                        self.y + n as f32 * LINE_STEP,
-                        SMALL,
-                        Font::Regular,
-                        color,
-                        &shown,
+            let mut first = 0;
+            // Une ligne plus haute qu'une page se poursuit sur la suivante.
+            while first < lines {
+                let left = lines - first;
+                let together = if left <= page_lines { left - 1 } else { 0 };
+                if self.ensure(ROW + together as f32 * LINE_STEP + 2.0) {
+                    header(self);
+                }
+                self.y += ROW;
+                let room = 1 + ((BOTTOM - self.y - 2.0) / LINE_STEP) as usize;
+                let count = left.min(room);
+                let extra = (count - 1) as f32 * LINE_STEP;
+                if index % 2 == 1 {
+                    self.doc.rect(
+                        LEFT - 3.0,
+                        self.y - 8.5,
+                        RIGHT - LEFT + 6.0,
+                        ROW + extra,
+                        STRIPE,
                     );
                 }
-                x += width;
+                let mut x = LEFT;
+                for ((cell, width), lines) in cells.iter().zip(widths).zip(&wrapped) {
+                    let color = if cell == "Hors-ligne" { ALERT } else { INK };
+                    for (n, line) in lines.iter().skip(first).take(count).enumerate() {
+                        let shown = fit(line, width - 4.0, SMALL, Font::Regular);
+                        self.doc.text(
+                            x,
+                            self.y + n as f32 * LINE_STEP,
+                            SMALL,
+                            Font::Regular,
+                            color,
+                            &shown,
+                        );
+                    }
+                    x += width;
+                }
+                self.y += extra;
+                first += count;
             }
-            self.y += extra;
         }
     }
 
@@ -1654,6 +1664,48 @@ mod tests {
         for word in ["Packard", "Development", "-fin", "Server", "(probable)"] {
             assert!(contains(&bytes, word), "{word}");
         }
+    }
+
+    /// Une ligne plus haute qu'une page sortait par le bas : le nom d'un favori n'a pas de limite.
+    #[test]
+    fn a_row_taller_than_a_page_goes_on_the_next_one() {
+        let records = [host(5), host(6)];
+        let name = "W".repeat(2000);
+        let hosts = [None, Some(name.as_str())].map(|label| ExportHost {
+            record: &records[usize::from(label.is_some())],
+            label,
+            note: None,
+            known: label.is_some(),
+        });
+        let report = Report {
+            client: None,
+            range: "10.0.0.0/24",
+            scanned_ms: 2_000,
+            sheet: None,
+            hosts: &hosts,
+            previous: None,
+            computer: None,
+            watch: None,
+            criterion: None,
+            dhcp: None,
+            free: None,
+        };
+        let mut bytes = Vec::new();
+        write_pdf(&report, &mut bytes).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        let mut written = 0;
+        // « x y Tm (texte) », y compté depuis le bas de la page.
+        for item in text.split(" rg 1 0 0 1 ").skip(1) {
+            let (place, rest) = item.split_once(" Tm (").unwrap();
+            let shown = rest.split_once(')').unwrap().0;
+            if shown.starts_with('W') && shown.trim_matches('W').is_empty() {
+                written += shown.len();
+                let y: f32 = place.split_once(' ').unwrap().1.parse().unwrap();
+                assert!(y >= PAGE_HEIGHT - BOTTOM, "{y}");
+            }
+        }
+        assert_eq!(written, name.len());
+        assert!(text.matches("(Fabricant)").count() >= 2, "en-tête répété");
     }
 
     #[test]
