@@ -48,6 +48,12 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
+    <release version="0.9.2" date="2026-12-24">
+      <description>
+        <p>Fixes: outage duration in Diagnostics is measured up to the device's first reply, headings and table headers no longer appear on their own at the bottom of a page in PDF reports, the suggested file name of an English report includes the full date, and the Client network dialog explains why you might want to name a network. On Windows, installation and uninstallation remove only NetScout's firewall rules.</p>
+        <p xml:lang="fr">Corrections : la durée d'une coupure du Diagnostic est mesurée jusqu'à la première réponse de l'appareil, les titres et les en-têtes de tableau ne restent plus seuls en bas de page dans le rapport PDF, le nom de fichier proposé pour un rapport en anglais contient la date complète, et la fenêtre Réseau du client explique à quoi sert le nom donné à un réseau. Sous Windows, l'installation et la désinstallation ne retirent que les règles de pare-feu de NetScout.</p>
+      </description>
+    </release>
     <release version="0.9.1" date="2026-12-23">
       <description>
         <p>Fixes: long names, manufacturers and systems are no longer cut off in the PDF report, Excel recognizes accented letters in CSV exports, Esc and Tab always respond in a dialog on a small screen, and on a touchscreen the first swipe after using the mouse scrolls the list. On Windows, the icon is sharper, and NetScout says beforehand that the search for DHCP servers can trigger the firewall alert.</p>

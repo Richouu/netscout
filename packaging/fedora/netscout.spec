@@ -5,7 +5,7 @@
 # par packaging/check-release.sh.
 
 Name:           netscout
-Version:        0.9.1
+Version:        0.9.2
 Release:        1%{?dist}
 Summary:        Graphical network scanner, an Advanced IP Scanner equivalent
 Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
@@ -114,6 +114,11 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
+* Thu Dec 24 2026 NetScout <netscout@localhost> - 0.9.2-1
+- Diagnostic : durée des coupures mesurée jusqu'à la première réponse
+- Rapport PDF : titres et en-têtes gardés avec leur contenu
+- Réseau du client : la fenêtre explique à quoi sert le nom
+
 * Wed Dec 23 2026 NetScout <netscout@localhost> - 0.9.1-1
 - Rapport PDF : les textes longs de la liste passent à la ligne
 - Exports CSV : accents reconnus par Excel

@@ -3,6 +3,16 @@
 This file is shown as is in "What's new": one "##" heading per version, then one "-"
 line per change. French version: CHANGELOG.fr.md.
 
+## 0.9.2 — December 24, 2026
+
+- Diagnostics: outage duration is now measured up to the device's first reply after the outage. Previously, a 5-second outage could appear as "1.0 s".
+- Client network: the dialog explains why you might want to name a network.
+- PDF reports: headings and table headers no longer appear on their own at the bottom of a page.
+- Network reports in English: the suggested file name now includes the full date.
+- Windows: the message about a possible firewall alert when creating a report is no longer clipped in a small window.
+- Windows: installation and uninstallation remove only NetScout's firewall rules, even if another program uses a rule with the same name.
+- Arch Linux: the package includes a list of its components' licenses.
+
 ## 0.9.1 — December 23, 2026
 
 - PDF report: in the device list, a name, manufacturer, services or system that is too long now continues on the next line instead of being cut off.

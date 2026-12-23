@@ -3,6 +3,16 @@
 Ce fichier est affiché tel quel dans « Nouveautés » : un titre « ## » par version,
 puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
+## 0.9.2 — 24 décembre 2026
+
+- Diagnostic : la durée d'une coupure est désormais mesurée jusqu'à la première réponse de l'appareil après la coupure. Avant, une coupure de 5 secondes pouvait s'afficher comme « 1,0 s ».
+- Réseau du client : la fenêtre explique à quoi sert le nom donné à un réseau.
+- Rapport PDF : les titres et les en-têtes de tableau ne restent plus seuls en bas de page.
+- Rapport de réseau en anglais : le nom de fichier proposé contient désormais la date complète.
+- Windows : dans une petite fenêtre, le message qui signale une alerte possible du pare-feu pendant la création d'un rapport s'affiche en entier.
+- Windows : l'installation et la désinstallation ne retirent que les règles de pare-feu de NetScout, même si un autre programme utilise une règle du même nom.
+- Arch Linux : le paquet inclut la liste des licences de ses composants.
+
 ## 0.9.1 — 23 décembre 2026
 
 - Rapport PDF : dans la liste des appareils, un nom, un fabricant, des services ou un système trop longs passent à la ligne au lieu d'être coupés.
