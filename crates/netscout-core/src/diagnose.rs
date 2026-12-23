@@ -47,7 +47,7 @@ impl fmt::Display for Method {
 /// Une sonde et sa réponse, `None` si elle est perdue.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sample {
-    /// Instant de l'envoi, en millisecondes Unix.
+    /// Instant de l'envoi, en millisecondes Unix : celui de l'essai qui a reçu la réponse.
     pub at_ms: u64,
     pub sequence: u64,
     pub method: Method,
@@ -370,8 +370,10 @@ pub async fn run<P: Pinger>(
             () = cancel.cancelled() => return,
             _ = ticks.tick() => {}
         }
-        let at_ms =
-            start_ms + u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX - start_ms);
+        let now_ms = || {
+            start_ms + u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX - start_ms)
+        };
+        let sent_ms = now_ms();
         let ping = async {
             if !icmp_usable {
                 return Err(());
@@ -385,7 +387,7 @@ pub async fn run<P: Pinger>(
             match method {
                 Method::Tcp(port) => {
                     let (ping, tcp) = tokio::join!(ping, pinger.tcp(config.ip, port, timeout));
-                    (ping, tcp.map(|rtt| (method, rtt)))
+                    (ping, tcp.map(|rtt| (method, rtt, sent_ms)))
                 }
                 Method::Icmp => {
                     let ping = ping.await;
@@ -395,8 +397,11 @@ pub async fn run<P: Pinger>(
                         return (ping, None);
                     }
                     for &port in &config.tcp_ports {
+                        // Chaque port muet prend un délai entier : sans l'heure de l'essai qui
+                        // aboutit, la coupure finirait plusieurs secondes trop tôt.
+                        let tried_ms = now_ms();
                         if let Some(rtt) = pinger.tcp(config.ip, port, timeout).await {
-                            return (ping, Some((Method::Tcp(port), rtt)));
+                            return (ping, Some((Method::Tcp(port), rtt, tried_ms)));
                         }
                     }
                     (ping, None)
@@ -418,10 +423,10 @@ pub async fn run<P: Pinger>(
         } else {
             icmp_misses = icmp_misses.saturating_add(1);
         }
-        let (used, rtt) = match (ping, tcp) {
-            (Some(rtt), _) => (Method::Icmp, Some(rtt)),
-            (None, Some((used, rtt))) => (used, Some(rtt)),
-            (None, None) => (method, None),
+        let (used, rtt, at_ms) = match (ping, tcp) {
+            (Some(rtt), _) => (Method::Icmp, Some(rtt), sent_ms),
+            (None, Some((used, rtt, at_ms))) => (used, Some(rtt), at_ms),
+            (None, None) => (method, None, sent_ms),
         };
         if icmp_misses >= ICMP_MISSES_BEFORE_TCP || !icmp_usable {
             method = used;
@@ -683,6 +688,79 @@ mod tests {
         assert_eq!(samples[5].at_ms - samples[0].at_ms, 5000);
         // Deux pertes d'affilée seulement : pas d'essai TCP.
         assert!(tries.lock().unwrap().is_empty());
+    }
+
+    /// Appareil absent un moment, dont les essais perdus durent tout leur délai.
+    struct Away {
+        started: Instant,
+        from: Duration,
+        to: Duration,
+    }
+
+    impl Away {
+        async fn reply(&self, timeout: Duration) -> Option<Duration> {
+            let away = (self.from..self.to).contains(&self.started.elapsed());
+            let wait = if away {
+                timeout
+            } else {
+                Duration::from_millis(1)
+            };
+            tokio::time::sleep(wait).await;
+            (!away).then_some(wait)
+        }
+    }
+
+    impl Pinger for Away {
+        async fn icmp(
+            &self,
+            _ip: Ipv4Addr,
+            _sequence: u16,
+            timeout: Duration,
+        ) -> Result<Option<Duration>, IcmpError> {
+            Ok(self.reply(timeout).await)
+        }
+
+        async fn tcp(&self, _ip: Ipv4Addr, _port: u16, timeout: Duration) -> Option<Duration> {
+            self.reply(timeout).await
+        }
+    }
+
+    /// L'appareil revenait pendant les essais TCP de la troisième sonde, et la coupure prenait
+    /// fin au début de cette sonde : 1 s affichée pour 4 ou 5 s d'absence.
+    #[tokio::test(start_paused = true)]
+    async fn an_outage_lasts_until_the_try_that_answers() {
+        for away in [4000, 4500, 5000] {
+            let device = Away {
+                started: Instant::now(),
+                from: Duration::from_millis(1500),
+                to: Duration::from_millis(1500 + away),
+            };
+            let (tx, mut rx) = mpsc::channel(16);
+            let cancel = CancellationToken::new();
+            let config = DiagnoseConfig {
+                ip: Ipv4Addr::new(10, 0, 0, 9),
+                interval: Duration::from_millis(500),
+                tcp_ports: (1..=20).collect(),
+            };
+            let task = tokio::spawn(run(config, device, tx, cancel.clone()));
+            let mut summary = Summary::default();
+            let mut last = 0;
+            let ended = loop {
+                let sample = rx.recv().await.unwrap();
+                assert!(sample.at_ms >= last, "les sondes restent dans l'ordre");
+                last = sample.at_ms;
+                if let Some(OutageChange::Ended(outage)) = summary.record(&sample) {
+                    break outage;
+                }
+            };
+            cancel.cancel();
+            task.await.unwrap();
+            let shown = u64::try_from(ended.duration(0).as_millis()).unwrap();
+            assert!(
+                (away..=away + 500).contains(&shown),
+                "{shown} ms affichées pour {away} ms"
+            );
+        }
     }
 
     #[tokio::test(start_paused = true)]
