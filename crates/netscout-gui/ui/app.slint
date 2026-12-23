@@ -1414,6 +1414,10 @@ export component AppWindow inherits Window {
                             background: zoom-touch.has-hover ? Theme.hover : transparent;
                             accessible-role: button;
                             accessible-label: @tr("Niveau de zoom");
+                            accessible-value: @tr("{0} %", root.zoom-percent);
+                            accessible-action-default => {
+                                zoom-popup.show();
+                            }
 
                             HorizontalLayout {
                                 alignment: center;
@@ -1471,7 +1475,7 @@ export component AppWindow inherits Window {
         x: min(root.context-x, root.width - self.width - 8px);
         y: max(8px, min(root.context-y, root.height - self.height - 8px));
         width: 290px;
-        height: context-box.preferred-height;
+        height: min(context-box.preferred-height, root.height - 16px);
 
         context-box := MenuBox {
             VerticalLayout {
@@ -1663,6 +1667,11 @@ export component AppWindow inherits Window {
                 activated => {
                     root.choose-recent(index);
                 }
+                changed current => {
+                    if self.current {
+                        recent-box.reveal(self.y, self.height);
+                    }
+                }
             }
 
             MenuSeparatorLine { }
@@ -1675,6 +1684,11 @@ export component AppWindow inherits Window {
                 activated => {
                     root.choose-recent(root.recent-ranges.length);
                 }
+                changed current => {
+                    if self.current {
+                        recent-box.reveal(self.y, self.height);
+                    }
+                }
             }
         }
     }
@@ -1684,7 +1698,7 @@ export component AppWindow inherits Window {
         x: sidebar.width + 4px;
         y: max(8px, min(root.side-y, root.height - self.height - 8px));
         width: 210px;
-        height: more-box.preferred-height;
+        height: min(more-box.preferred-height, root.height - 16px);
 
         more-box := MenuBox {
             more-keys := MenuKeys {
@@ -1735,7 +1749,7 @@ export component AppWindow inherits Window {
         x: sidebar.width + 4px;
         y: max(8px, min(root.side-y, root.height - self.height - 8px));
         width: 290px;
-        height: files-box.preferred-height;
+        height: min(files-box.preferred-height, root.height - 16px);
 
         files-box := MenuBox {
             files-keys := MenuKeys {
@@ -1798,16 +1812,46 @@ export component AppWindow inherits Window {
         x: min(zoom-button.absolute-position.x - content.absolute-position.x - 30px, root.width - self.width - 8px);
         y: zoom-button.absolute-position.y - content.absolute-position.y - self.height - 6px;
         width: 150px;
-        height: zoom-box.preferred-height;
+        height: min(zoom-box.preferred-height, zoom-button.absolute-position.y - content.absolute-position.y - 14px);
 
         zoom-box := MenuBox {
-            for step in root.zoom-steps: Rectangle {
+            zoom-keys := MenuKeys {
+                count: root.zoom-steps.length;
+                chosen(index) => {
+                    root.set-zoom(root.zoom-steps[index]);
+                    zoom-popup.close();
+                }
+                leave => {
+                    zoom-popup.close();
+                }
+            }
+
+            for step[index] in root.zoom-steps: Rectangle {
+                property <bool> current: index == zoom-keys.current;
+
                 height: 27px;
                 border-radius: 7px;
-                background: step == root.zoom-percent ? Theme.selected : step-touch.has-hover ? Theme.hover : transparent;
+                border-width: self.current ? 2px : 0px;
+                border-color: Theme.accent;
+                background: step == root.zoom-percent ? Theme.selected : step-touch.has-hover || self.current ? Theme.hover : transparent;
+                accessible-role: list-item;
+                accessible-label: step-label.text;
+                accessible-item-selectable: true;
+                accessible-item-selected: step == root.zoom-percent;
+                accessible-item-index: index;
+                accessible-action-default => {
+                    root.set-zoom(step);
+                    zoom-popup.close();
+                }
+                changed current => {
+                    if self.current {
+                        zoom-box.reveal(self.y, self.height);
+                    }
+                }
 
-                Text {
+                step-label := Text {
                     x: 12px;
+                    accessible-role: none;
                     vertical-alignment: center;
                     color: step == root.zoom-percent ? Theme.link : Theme.text;
                     font-weight: step == root.zoom-percent || step == 100 ? 600 : 400;

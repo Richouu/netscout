@@ -55,6 +55,7 @@ component Choice inherits Rectangle {
             Text {
                 color: Theme.text;
                 font-weight: 600;
+                wrap: word-wrap;
                 text: root.title;
             }
 
@@ -155,6 +156,16 @@ component SettingTitle inherits HorizontalLayout {
     }
 }
 
+/// Trait fin entre deux groupes de réglages.
+component GroupLine inherits Rectangle {
+    height: 13px;
+
+    Rectangle {
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
 /// Explication complète d'un réglage, ouverte par son « ? ».
 component HelpPanel inherits Rectangle {
     in property <string> text;
@@ -184,6 +195,7 @@ component NumberField inherits HorizontalLayout {
     Text {
         color: Theme.text;
         vertical-alignment: center;
+        wrap: word-wrap;
         text: root.label;
     }
 
@@ -212,6 +224,7 @@ component DurationField inherits VerticalLayout {
         Text {
             color: Theme.text;
             vertical-alignment: center;
+            wrap: word-wrap;
             text: root.label;
         }
 
@@ -336,6 +349,8 @@ export component WatchDialog inherits Overlay {
             width: 46%;
 
             VerticalLayout {
+                x: 0;
+                width: settings.visible-width;
                 spacing: 8px;
                 padding-right: 12px;
 
@@ -391,6 +406,8 @@ export component WatchDialog inherits Overlay {
                     reading: root.read-duration(0, root.form.custom-interval);
                 }
 
+                GroupLine { }
+
                 delay-title := SettingTitle {
                     text: @tr("Délai avant « Hors-ligne »");
                     index: 1;
@@ -406,6 +423,8 @@ export component WatchDialog inherits Overlay {
                     value <=> root.form.grace;
                     reading: root.read-duration(1, root.form.grace);
                 }
+
+                GroupLine { }
 
                 unstable-title := SettingTitle {
                     text: @tr("Appareils instables");
@@ -446,119 +465,153 @@ export component WatchDialog inherits Overlay {
             }
         }
 
-        VerticalLayout {
+        // Colonne de droite : elle défile quand la hauteur manque, barre dans la marge de la carte.
+        right := Rectangle {
+            property <bool> narrow: self.width < 400px;
+
             horizontal-stretch: 1;
-            spacing: 8px;
 
-            Section {
-                text: @tr("Notifications");
-            }
+            events := ScrollView {
+                x: 0;
+                width: right.width + 18px;
+                gutter-right: 18px;
 
-            Note {
-                text: @tr("Tout est toujours noté dans le journal.");
-            }
+                VerticalLayout {
+                    x: 0;
+                    y: 0;
+                    width: events.visible-width;
+                    height: max(events.visible-height, self.min-height);
+                    spacing: 8px;
 
-            HorizontalLayout {
-                spacing: 16px;
-                alignment: LayoutAlignment.start;
-
-                CheckBox {
-                    text: @tr("Notification du bureau");
-                    checked <=> root.form.notify;
-                }
-
-                CheckBox {
-                    text: @tr("Son d'alerte");
-                    enabled: root.form.notify;
-                    checked <=> root.form.sound;
-                }
-            }
-
-            HorizontalLayout {
-                spacing: 16px;
-
-                CheckBox {
-                    horizontal-stretch: 1;
-                    text: @tr("Seulement pour les appareils jamais vus");
-                    enabled: root.form.notify;
-                    checked <=> root.form.unknown-only;
-                }
-
-                Button {
-                    text: @tr("Essayer la notification");
-                    clicked => {
-                        root.test-notification();
-                    }
-                }
-            }
-
-            SettingTitle {
-                text: @tr("Tâche de fond");
-                index: 3;
-                help <=> root.help;
-            }
-
-            if root.help == 3: HelpPanel {
-                text: @tr("Elle démarre aussi à chaque ouverture de session : service de l'utilisateur (systemd) sous Linux, programme de démarrage sous Windows. Décocher puis enregistrer l'arrête et la retire.");
-            }
-
-            HorizontalLayout {
-                spacing: 12px;
-
-                CheckBox {
-                    horizontal-stretch: 1;
-                    text: @tr("Continuer en tâche de fond quand NetScout est fermé");
-                    enabled: !root.busy;
-                    checked <=> root.form.background;
-                }
-
-                Rectangle {
-                    width: badge.preferred-width + 16px;
-                    height: badge.preferred-height + 6px;
-                    border-radius: self.height / 2;
-                    border-width: 1px;
-                    border-color: Theme.border;
-
-                    badge := Text {
-                        font-size: 12px;
-                        font-weight: 600;
-                        color: root.background-active ? Theme.online : Theme.muted;
-                        text: root.busy ? @tr("Changement…") : root.background-active ? @tr("Activée") : @tr("Désactivée");
-                    }
-                }
-            }
-
-            Note {
-                text: @tr("Elle démarre aussi à chaque ouverture de session.");
-            }
-
-            Section {
-                text: @tr("Journal des arrivées et départs");
-            }
-
-            if root.entries.length == 0: Note {
-                vertical-stretch: 1;
-                text: @tr("Aucun événement pour l'instant. Le premier passage fait l'inventaire des appareils présents, sans notification.");
-            }
-
-            if root.entries.length > 0: ListView {
-                vertical-stretch: 1;
-
-                for entry in root.entries: VerticalLayout {
-                    padding-top: 4px;
-                    padding-bottom: 4px;
-                    padding-right: 8px;
-
-                    Text {
-                        color: Theme.muted;
-                        font-size: 12px;
-                        text: entry.date;
+                    Section {
+                        text: @tr("Notifications");
                     }
 
-                    Text {
-                        color: entry.kind == WatchEntryKind.arrived ? Theme.online : entry.kind == WatchEntryKind.left ? Theme.danger : Theme.text;
-                        wrap: word-wrap;
-                        text: entry.text;
+                    Note {
+                        text: @tr("Tout est toujours noté dans le journal.");
+                    }
+
+                    HorizontalLayout {
+                        spacing: 16px;
+                        alignment: LayoutAlignment.start;
+
+                        CheckBox {
+                            text: @tr("Notification du bureau");
+                            checked <=> root.form.notify;
+                        }
+
+                        CheckBox {
+                            text: @tr("Son d'alerte");
+                            enabled: root.form.notify;
+                            checked <=> root.form.sound;
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 16px;
+
+                        CheckBox {
+                            horizontal-stretch: 1;
+                            text: @tr("Seulement pour les appareils jamais vus");
+                            enabled: root.form.notify;
+                            checked <=> root.form.unknown-only;
+                        }
+
+                        if !right.narrow: Button {
+                            text: @tr("Essayer la notification");
+                            clicked => {
+                                root.test-notification();
+                            }
+                        }
+                    }
+
+                    // Sous la case quand la colonne est étroite.
+                    if right.narrow: HorizontalLayout {
+                        alignment: LayoutAlignment.start;
+
+                        Button {
+                            text: @tr("Essayer la notification");
+                            clicked => {
+                                root.test-notification();
+                            }
+                        }
+                    }
+
+                    GroupLine { }
+
+                    SettingTitle {
+                        text: @tr("Tâche de fond");
+                        index: 3;
+                        help <=> root.help;
+                    }
+
+                    if root.help == 3: HelpPanel {
+                        text: @tr("Elle démarre aussi à chaque ouverture de session : service de l'utilisateur (systemd) sous Linux, programme de démarrage sous Windows. Décocher puis enregistrer l'arrête et la retire.");
+                    }
+
+                    HorizontalLayout {
+                        spacing: 12px;
+
+                        CheckBox {
+                            horizontal-stretch: 1;
+                            text: @tr("Continuer en tâche de fond quand NetScout est fermé");
+                            enabled: !root.busy;
+                            checked <=> root.form.background;
+                        }
+
+                        Rectangle {
+                            width: badge.preferred-width + 16px;
+                            height: badge.preferred-height + 6px;
+                            border-radius: self.height / 2;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            badge := Text {
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: root.background-active ? Theme.online : Theme.muted;
+                                text: root.busy ? @tr("Changement…") : root.background-active ? @tr("Activée") : @tr("Désactivée");
+                            }
+                        }
+                    }
+
+                    Note {
+                        text: @tr("Elle démarre aussi à chaque ouverture de session.");
+                    }
+
+                    GroupLine { }
+
+                    Section {
+                        text: @tr("Journal des arrivées et départs");
+                    }
+
+                    if root.entries.length == 0: Note {
+                        vertical-stretch: 1;
+                        text: @tr("Aucun événement pour l'instant. Le premier passage fait l'inventaire des appareils présents, sans notification.");
+                    }
+
+                    if root.entries.length > 0: ListView {
+                        vertical-stretch: 1;
+                        min-height: 140px;
+                        preferred-height: 140px;
+
+                        for entry in root.entries: VerticalLayout {
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+                            padding-right: 8px;
+
+                            Text {
+                                color: Theme.muted;
+                                font-size: 12px;
+                                text: entry.date;
+                            }
+
+                            Text {
+                                color: entry.kind == WatchEntryKind.arrived ? Theme.online : entry.kind == WatchEntryKind.left ? Theme.danger : Theme.text;
+                                wrap: word-wrap;
+                                text: entry.text;
+                            }
+                        }
                     }
                 }
             }

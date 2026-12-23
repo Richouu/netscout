@@ -192,8 +192,10 @@ export component LineEdit inherits Rectangle {
     accessible-value <=> root.text;
     accessible-placeholder-text: root.placeholder-text;
     accessible-action-set-value(value) => {
-        root.text = value;
-        root.edited(value);
+        if root.enabled {
+            root.text = value;
+            root.edited(value);
+        }
     }
 
     Rectangle {
@@ -442,6 +444,9 @@ export component ComboBox inherits Rectangle {
     accessible-action-expand => {
         list.show();
     }
+    accessible-action-default => {
+        list.show();
+    }
 
     HorizontalLayout {
         padding-left: 12px;
@@ -498,6 +503,18 @@ export component ComboBox inherits Rectangle {
             focus.focus();
             list.show();
         }
+        // La molette change le choix quand la liste a le clavier.
+        scroll-event(event) => {
+            if focus.has-focus && event.delta-y < -2px {
+                root.select(root.current-index + 1);
+                return accept;
+            }
+            if focus.has-focus && event.delta-y > 2px {
+                root.select(root.current-index - 1);
+                return accept;
+            }
+            reject
+        }
     }
 
     list := PopupWindow {
@@ -542,12 +559,22 @@ export component ComboBox inherits Rectangle {
                     height: 32px;
                     border-radius: 7px;
                     background: index == root.current-index ? Theme.selected : choice.has-hover ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: value;
+                    accessible-item-selectable: true;
+                    accessible-item-selected: index == root.current-index;
+                    accessible-item-index: index;
+                    accessible-action-default => {
+                        root.select(index);
+                        list.close();
+                    }
 
                     Text {
                         x: 10px;
                         vertical-alignment: center;
                         color: index == root.current-index ? Theme.link : Theme.text;
                         font-weight: index == root.current-index ? 600 : 400;
+                        accessible-role: none;
                         text: value;
                     }
 

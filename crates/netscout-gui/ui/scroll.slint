@@ -1,6 +1,22 @@
 // Zones et listes qui défilent : une barre fine et discrète, plus foncée sous la souris.
 
-import { Theme } from "types.slint";
+import { Icon, Icons, Theme } from "types.slint";
+
+/// Petite flèche au bout d'une barre, montrée au survol : un clic avance d'un petit pas.
+component ScrollArrow inherits TouchArea {
+    in property <image> icon;
+    in property <bool> shown;
+
+    width: 14px;
+    height: 14px;
+
+    if root.shown || root.has-hover: Icon {
+        width: 10px;
+        height: 10px;
+        source: root.icon;
+        tint: root.has-hover ? Theme.text : Theme.muted;
+    }
+}
 
 component ScrollBar inherits Rectangle {
     in property <bool> horizontal;
@@ -11,10 +27,11 @@ component ScrollBar inherits Rectangle {
 
     callback scrolled();
 
-    property <length> track: (root.horizontal ? root.width : root.height) - 8px;
+    property <length> track: max(0px, (root.horizontal ? root.width : root.height) - 28px);
     property <length> size: max(min(24px, root.track), root.track * (root.page / max(1px, root.page + root.maximum)));
-    property <length> at: 4px + (root.track - root.size) * (-root.value / max(1px, root.maximum));
-    property <length> thickness: touch.has-hover || touch.pressed ? 6px : 4px;
+    property <length> at: 14px + (root.track - root.size) * (-root.value / max(1px, root.maximum));
+    property <bool> hovered: touch.has-hover || touch.pressed || back.has-hover || forth.has-hover;
+    property <length> thickness: root.hovered ? 6px : 4px;
 
     function go(value: length) {
         root.value = -max(0px, min(root.maximum, value));
@@ -29,7 +46,7 @@ component ScrollBar inherits Rectangle {
         width: root.horizontal ? root.size : root.thickness;
         height: root.horizontal ? root.thickness : root.size;
         border-radius: root.thickness / 2;
-        background: touch.has-hover || touch.pressed ? Theme.neutral : Theme.neutral-soft;
+        background: root.hovered ? Theme.neutral : Theme.neutral-soft;
     }
 
     touch := TouchArea {
@@ -64,6 +81,26 @@ component ScrollBar inherits Rectangle {
                 return accept;
             }
             reject
+        }
+    }
+
+    back := ScrollArrow {
+        x: 0;
+        y: 0;
+        icon: root.horizontal ? Icons.chevron-left : Icons.chevron-up;
+        shown: root.hovered;
+        clicked => {
+            root.go(-root.value - 10px);
+        }
+    }
+
+    forth := ScrollArrow {
+        x: root.horizontal ? parent.width - self.width : 0px;
+        y: root.horizontal ? 0px : parent.height - self.height;
+        icon: root.horizontal ? Icons.chevron-right : Icons.chevron-down;
+        shown: root.hovered;
+        clicked => {
+            root.go(-root.value + 10px);
         }
     }
 }

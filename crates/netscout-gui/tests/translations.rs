@@ -88,7 +88,10 @@ fn every_window_text_has_an_english_translation() {
                     || value.is_empty()
                     || value == "NetScout"
                     // Raccourci, le même dans les deux langues.
-                    || value.trim_start_matches(" · ").starts_with("Ctrl+")
+                    || value
+                        .trim_start_matches(" · ")
+                        .strip_prefix("Ctrl+")
+                        .is_some_and(|key| key.len() == 1)
                     || !value.chars().any(char::is_alphabetic);
                 if !decorative {
                     problems.push(format!(

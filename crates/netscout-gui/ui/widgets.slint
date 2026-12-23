@@ -1,5 +1,6 @@
 // Petits composants communs : parties de fiche, lignes d'action, filtres, petites listes, liens.
 
+import { ScrollView } from "scroll.slint";
 import { FocusRing, Tip } from "controls.slint";
 import { Icon, Icons, Theme } from "types.slint";
 
@@ -339,11 +340,19 @@ export component MenuBox inherits Rectangle {
     drop-shadow-blur: 14px;
     drop-shadow-offset-y: 4px;
     drop-shadow-color: #0b122233;
+    preferred-height: list.preferred-height;
 
-    VerticalLayout {
-        padding: 6px;
+    /// Amène à l'écran la ligne choisie au clavier, quand la liste dépasse.
+    public function reveal(y: length, height: length) {
+        scroll.content-y = max(min(0px, 6px - y), min(scroll.content-y, scroll.visible-height - y - height - 6px));
+    }
 
-        @children
+    scroll := ScrollView {
+        list := VerticalLayout {
+            padding: 6px;
+
+            @children
+        }
     }
 }
 
@@ -395,6 +404,12 @@ export component IconButton inherits Rectangle {
     background: !root.enabled ? transparent : touch.pressed ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: root.tooltip;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
 
     Icon {
         source: root.icon;

@@ -8,7 +8,7 @@
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
@@ -1245,6 +1245,23 @@ fn shortcuts_work_without_a_visible_menu() {
             ui.run(|window| window.set_range_text("x".into()));
             control(&ui, "r");
             assert_ne!(ui.run(|window| window.get_error()), "", "la plage est lue");
+
+            // Ceux qui ouvrent un dialogue du système ou ferment tout : l'appel suffit.
+            let calls = Arc::new(Mutex::new(Vec::new()));
+            let note = calls.clone();
+            ui.run(move |window| {
+                let call = |name: &'static str| {
+                    let note = note.clone();
+                    move || note.lock().unwrap().push(name)
+                };
+                window.on_import_list(call("importer"));
+                window.on_export_hosts(call("exporter"));
+                window.on_quit(call("quitter"));
+            });
+            for key in ["o", "e", "q"] {
+                control(&ui, key);
+            }
+            assert_eq!(*calls.lock().unwrap(), ["importer", "exporter", "quitter"]);
         },
     );
 }
@@ -1286,6 +1303,280 @@ fn recent_scans_stay_within_reach_during_a_scan() {
             assert_eq!(kept(), 0);
             ui.click("Récents");
             assert!(ui.shown("Aucun scan récent"));
+        },
+    );
+}
+
+/// Dix scans récents dans la plus petite fenêtre : la dernière entrée reste accessible.
+#[test]
+fn a_long_recent_list_scrolls_in_a_small_window() {
+    play(
+        "a_long_recent_list_scrolls_in_a_small_window",
+        |paths| {
+            let mut settings = Settings::load(&paths.settings_file()).unwrap();
+            settings.recent_ranges = (0..10).map(|n| format!("192.0.2.{n}")).collect();
+            settings.save(&paths.settings_file()).unwrap();
+        },
+        |ui, paths| {
+            const HEIGHT: f32 = 460.0;
+            const CLEAR: &str = "Effacer la liste";
+            ui.run(|window| {
+                window.window().set_size(LogicalSize::new(880.0, HEIGHT));
+            });
+            ui.settle();
+            ui.click("Récents");
+            let (button, size) = ui.place("Récents").unwrap();
+            let (left, top) = (button.x + size.width - 260.0, button.y + size.height + 6.0);
+            let visible = || {
+                let (corner, size) = ui.place(CLEAR).unwrap();
+                top + corner.y + size.height <= HEIGHT - 8.0
+            };
+            assert!(!visible(), "la liste devrait dépasser");
+            for _ in 0..11 {
+                ui.key(Key::DownArrow);
+            }
+            assert!(visible(), "au clavier");
+            ui.key(Key::Escape);
+            ui.click("Récents");
+            assert!(!visible());
+            ui.run(move |window| {
+                window
+                    .window()
+                    .dispatch_event(WindowEvent::PointerScrolled {
+                        position: LogicalPosition::new(left + 40.0, top + 100.0),
+                        delta_x: 0.0,
+                        delta_y: -2000.0,
+                    });
+            });
+            ui.settle();
+            assert!(visible(), "à la molette");
+            let (corner, size) = ui.place(CLEAR).unwrap();
+            ui.click_at(LogicalPosition::new(
+                left + corner.x + 40.0,
+                top + corner.y + size.height / 2.0,
+            ));
+            assert!(
+                Settings::load(&paths.settings_file())
+                    .unwrap()
+                    .recent_ranges
+                    .is_empty()
+            );
+        },
+    );
+}
+
+/// À 150 % dans une fenêtre de 1024 × 768 : les boutons des fenêtres internes y restent tous.
+#[test]
+fn dialog_buttons_stay_in_a_small_window() {
+    play(
+        "dialog_buttons_stay_in_a_small_window",
+        |paths| save_scan(paths, SCAN, vec![host(5)]),
+        |ui, _| {
+            const SIZE: LogicalSize = LogicalSize::new(645.0, 425.0);
+            ui.run(|window| window.window().set_size(SIZE));
+            type Open = fn(&AppWindow);
+            let dialogs: [(Open, &[&str]); 8] = [
+                (
+                    |w| w.invoke_show_diagnose(),
+                    &["Démarrer", "Exporter en CSV…", "Fermer"],
+                ),
+                (
+                    |w| w.invoke_show_history(),
+                    &["Afficher", "Relancer", "Effacer l'historique", "Fermer"],
+                ),
+                (
+                    |w| w.invoke_show_ports(),
+                    &["Lancer", "Copier la liste", "Fermer"],
+                ),
+                (
+                    |w| w.invoke_show_speed(),
+                    &["Attendre un test", "Lancer le test", "Fermer"],
+                ),
+                (
+                    |w| w.invoke_show_network(),
+                    &["Oublier ce réseau", "Enregistrer", "Fermer"],
+                ),
+                (|w| w.invoke_show_dhcp(), &["Chercher", "Fermer"]),
+                (|w| w.invoke_show_settings(), &["Annuler", "Enregistrer"]),
+                (|w| w.set_net_shares_open(true), &["Fermer"]),
+            ];
+            for (open, labels) in dialogs {
+                ui.run(open);
+                ui.wait("historique lu", |window| !window.get_history_loading());
+                ui.settle();
+                for label in labels {
+                    let (corner, size) = ui.place(label).expect(label);
+                    assert!(
+                        corner.x >= 0.0
+                            && corner.y >= 0.0
+                            && corner.x + size.width <= SIZE.width
+                            && corner.y + size.height <= SIZE.height,
+                        "{label} : {corner:?} {size:?}"
+                    );
+                }
+                ui.key(Key::Escape);
+                ui.settle();
+            }
+        },
+    );
+}
+
+/// À 150 % dans une fenêtre de 1024 × 768 : les boutons du bas restent dans la fenêtre, et la
+/// tâche de fond, plus bas dans la colonne de droite, s'atteint à la molette.
+#[test]
+fn monitoring_settings_fit_a_small_window() {
+    play(
+        "monitoring_settings_fit_a_small_window",
+        |_| {},
+        |ui, _| {
+            const SIZE: LogicalSize = LogicalSize::new(645.0, 425.0);
+            ui.run(|window| {
+                window.window().set_size(SIZE);
+                window.invoke_show_watch();
+            });
+            ui.settle();
+            for label in ["Fermer", "Enregistrer", "Notification du bureau"] {
+                let (corner, size) = ui.place(label).expect(label);
+                assert!(
+                    corner.x >= 0.0
+                        && corner.x + size.width <= SIZE.width
+                        && corner.y + size.height <= SIZE.height,
+                    "{label} : {corner:?} {size:?}"
+                );
+            }
+            let only = ui.place("Seulement pour les appareils jamais vus").unwrap();
+            let try_it = ui.place("Essayer la notification").unwrap();
+            assert!(
+                try_it.0.y >= only.0.y + only.1.height,
+                "bouton sous la case"
+            );
+            let task = "Continuer en tâche de fond quand NetScout est fermé";
+            let before = ui.place(task).expect(task);
+            let position = LogicalPosition::new(before.0.x + 5.0, 200.0);
+            ui.run(move |window| {
+                window
+                    .window()
+                    .dispatch_event(WindowEvent::PointerScrolled {
+                        position,
+                        delta_x: 0.0,
+                        delta_y: -60.0,
+                    });
+            });
+            ui.settle();
+            assert!(ui.place(task).expect(task).0.y < before.0.y);
+        },
+    );
+}
+
+/// Les flèches au bout d'une barre de défilement avancent d'un petit pas.
+#[test]
+fn scroll_arrows_move_by_a_small_step() {
+    play(
+        "scroll_arrows_move_by_a_small_step",
+        |paths| save_scan(paths, SCAN, (1..60).map(host).collect()),
+        |ui, _| {
+            open_scan(&ui);
+            ui.run(|window| window.window().set_size(LogicalSize::new(1400.0, 700.0)));
+            ui.settle();
+            let (corner, size) = ui
+                .run(|window| {
+                    ElementHandle::find_by_element_type_name(window, "ListView")
+                        .map(|element| (element.absolute_position(), element.size()))
+                        .find(|(_, size)| size.width > 600.0)
+                })
+                .expect("tableau");
+            let moved = |y: f32| {
+                let top = || ui.place("192.0.2.2").unwrap().0.y;
+                let before = top();
+                ui.click_at(LogicalPosition::new(corner.x + size.width - 7.0, y));
+                top() - before
+            };
+            let down = corner.y + size.height - 7.0;
+            for (name, y, step) in [
+                ("bas", down, -10.0),
+                ("bas", down, -10.0),
+                ("haut", corner.y + 7.0, 10.0),
+            ] {
+                let moved = moved(y);
+                assert!((moved - step).abs() < 1.0, "flèche du {name} : {moved}");
+            }
+        },
+    );
+}
+
+/// Langue et zoom : la molette, le clavier et l'action qu'appelle un lecteur d'écran.
+#[test]
+fn language_and_zoom_choices_answer_to_everything() {
+    play(
+        "language_and_zoom_choices_answer_to_everything",
+        |_| {},
+        |ui, _| {
+            let act = |ui: &Ui, label: &'static str| {
+                ui.run(move |window| {
+                    ElementHandle::find_by_accessible_label(window, label)
+                        .last()
+                        .expect(label)
+                        .invoke_accessible_default_action();
+                });
+                ui.settle();
+            };
+            let zoom = |ui: &Ui| ui.run(|window| window.get_zoom_percent());
+            act(&ui, "Niveau de zoom");
+            act(&ui, "110 %");
+            assert_eq!(zoom(&ui), 110);
+            assert!(!ui.shown("90 %"), "la liste se ferme");
+            act(&ui, "Niveau de zoom");
+            for _ in 0..6 {
+                ui.key(Key::DownArrow);
+            }
+            ui.key(Key::Return);
+            assert_eq!(zoom(&ui), 100);
+
+            ui.run(|window| {
+                window.window().set_size(LogicalSize::new(1024.0, 900.0));
+                window.invoke_show_settings();
+            });
+            ui.settle();
+            let language = |ui: &Ui| ui.run(|window| window.get_language_choice());
+            let combo = ui
+                .run(|window| {
+                    ElementHandle::find_by_element_type_name(window, "ComboBox")
+                        .next()
+                        .map(|element| (element.absolute_position(), element.size()))
+                })
+                .expect("choix de la langue");
+            let position = LogicalPosition::new(
+                combo.0.x + combo.1.width / 2.0,
+                combo.0.y + combo.1.height / 2.0,
+            );
+            let wheel = |ui: &Ui, delta_y: f32| {
+                ui.run(move |window| {
+                    window
+                        .window()
+                        .dispatch_event(WindowEvent::PointerScrolled {
+                            position,
+                            delta_x: 0.0,
+                            delta_y,
+                        });
+                });
+                ui.settle();
+            };
+            assert_eq!(language(&ui), 1);
+            wheel(&ui, -20.0);
+            assert_eq!(
+                language(&ui),
+                1,
+                "sans le clavier, la molette ne change rien"
+            );
+            ui.click_at(position);
+            ui.key(Key::Escape);
+            wheel(&ui, -20.0);
+            assert_eq!(language(&ui), 2);
+            wheel(&ui, 20.0);
+            assert_eq!(language(&ui), 1);
+            act(&ui, "Langue");
+            act(&ui, "English");
+            assert_eq!(language(&ui), 2);
         },
     );
 }

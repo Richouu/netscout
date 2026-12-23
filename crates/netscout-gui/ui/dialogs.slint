@@ -211,43 +211,51 @@ export component HistoryDialog inherits Overlay {
         text: root.loading ? @tr("Chargement de l'historique…") : @tr("Aucun scan enregistré pour l'instant.");
     }
 
-    if !root.loading && root.entries.length > 0: ListView {
+    if !root.loading && root.entries.length > 0: Rectangle {
         vertical-stretch: 1;
+        min-height: 50px;
 
-        for entry in root.entries: HorizontalLayout {
-            padding-top: 6px;
-            padding-bottom: 6px;
-            spacing: 12px;
+        // Barre dans la marge de la carte, à côté des boutons.
+        ListView {
+            x: 0;
+            width: parent.width + 18px;
+            gutter-right: 18px;
 
-            VerticalLayout {
-                horizontal-stretch: 1;
+            for entry in root.entries: HorizontalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                spacing: 12px;
 
-                Text {
-                    color: Theme.text;
-                    font-weight: 600;
-                    text: entry.date;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+
+                    Text {
+                        color: Theme.text;
+                        font-weight: 600;
+                        text: entry.date;
+                    }
+
+                    Text {
+                        color: Theme.muted;
+                        overflow: elide;
+                        text: entry.cancelled ? @tr("{0} — {1} en ligne (interrompu)", entry.range, entry.online) : @tr("{0} — {1} en ligne", entry.range, entry.online);
+                    }
                 }
 
-                Text {
-                    color: Theme.muted;
-                    overflow: elide;
-                    text: entry.cancelled ? @tr("{0} — {1} en ligne (interrompu)", entry.range, entry.online) : @tr("{0} — {1} en ligne", entry.range, entry.online);
+                Button {
+                    text: @tr("Afficher");
+                    enabled: !root.busy;
+                    clicked => {
+                        root.open(entry.id);
+                    }
                 }
-            }
 
-            Button {
-                text: @tr("Afficher");
-                enabled: !root.busy;
-                clicked => {
-                    root.open(entry.id);
-                }
-            }
-
-            Button {
-                text: @tr("Relancer");
-                enabled: !root.busy;
-                clicked => {
-                    root.rescan(entry.range);
+                Button {
+                    text: @tr("Relancer");
+                    enabled: !root.busy;
+                    clicked => {
+                        root.rescan(entry.range);
+                    }
                 }
             }
         }
@@ -382,6 +390,7 @@ export component SettingsDialog inherits Overlay {
 
                         ComboBox {
                             width: 200px;
+                            accessible-label: @tr("Langue");
                             // Chaque langue garde son nom dans sa propre langue.
                             model: [@tr("Langue du système"), @tr("Français"), @tr("English")];
                             current-index: root.language;
@@ -832,45 +841,53 @@ export component NetSharesDialog inherits Overlay {
         text: root.summary;
     }
 
-    ListView {
+    Rectangle {
         vertical-stretch: 1;
+        min-height: 50px;
 
-        for row in root.rows: HorizontalLayout {
-            padding-top: row.share != "" ? 3px : 10px;
-            padding-bottom: 3px;
-            padding-left: row.share != "" ? 16px : 0px;
-            spacing: 8px;
+        // Barre dans la marge de la carte, à côté des boutons.
+        ListView {
+            x: 0;
+            width: parent.width + 18px;
+            gutter-right: 18px;
 
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
+            for row in root.rows: HorizontalLayout {
+                padding-top: row.share != "" ? 3px : 10px;
+                padding-bottom: 3px;
+                padding-left: row.share != "" ? 16px : 0px;
+                spacing: 8px;
 
-                Text {
-                    color: Theme.text;
-                    font-weight: row.share != "" ? 400 : 600;
-                    overflow: elide;
-                    text: row.title;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+
+                    Text {
+                        color: Theme.text;
+                        font-weight: row.share != "" ? 400 : 600;
+                        overflow: elide;
+                        text: row.title;
+                    }
+
+                    if row.detail != "": Text {
+                        color: Theme.muted;
+                        font-size: 12px;
+                        overflow: elide;
+                        text: row.detail;
+                    }
                 }
 
-                if row.detail != "": Text {
-                    color: Theme.muted;
-                    font-size: 12px;
-                    overflow: elide;
-                    text: row.detail;
+                if row.share != "": Button {
+                    text: @tr("Ouvrir");
+                    clicked => {
+                        root.open(row.ip, row.share);
+                    }
                 }
-            }
 
-            if row.share != "": Button {
-                text: @tr("Ouvrir");
-                clicked => {
-                    root.open(row.ip, row.share);
-                }
-            }
-
-            if row.share != "": Button {
-                text: @tr("Analyser avec ScanDisk");
-                clicked => {
-                    root.analyse(row.ip, row.share);
+                if row.share != "": Button {
+                    text: @tr("Analyser avec ScanDisk");
+                    clicked => {
+                        root.analyse(row.ip, row.share);
+                    }
                 }
             }
         }
