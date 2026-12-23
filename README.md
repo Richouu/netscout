@@ -4,26 +4,26 @@ English · [Français](README.fr.md)
 
 A graphical network scanner for Linux and Windows, a free alternative to Advanced IP Scanner. It finds the devices on a local network with their name, MAC address, manufacturer, operating system and open services, without administrator rights.
 
-Current version: **0.9.0**. License: GPL-3.0-or-later (and OFL-1.1 for the font). History: [`CHANGELOG.md`](CHANGELOG.md), also shown in the application under Help › What's new….
+Current version: **0.9.0**. License: GPL-3.0-or-later (OFL-1.1 for the fonts, MIT for the icons). History: [`CHANGELOG.md`](CHANGELOG.md), also shown in NetScout under “What's new”.
 
 ## Features
 
 - Ranges such as `192.168.1.0/24`, `192.168.1.1-254` or single IP addresses, separated by commas; recent scans, and scans run again from the history.
 - Names from reverse DNS, mDNS and NetBIOS; detection of open services and of the operating system (“System” column).
-- Details panel and right-click menu with every action: SSH, RDP, VNC, SMB shares, Wake-on-LAN, continuous ping, traceroute.
+- Details for each device and right-click menu with every action: SSH, RDP, VNC, SMB shares, Wake-on-LAN, continuous ping, traceroute.
 - Synology, Ugreen and QNAP NAS recognized, with a link to their web interface (DSM, UGOS, QTS).
 - Favorites, history with a comparison between two scans, exports (CSV, JSON, HTML, import of an address list), settings, zoom (Ctrl +, Ctrl -, Ctrl 0).
 - Optional ARP mode on Linux, through a small separate privileged program.
 - Network watch: log of arrivals, departures and IP changes, desktop notifications, and optionally a background task that keeps watching when NetScout is closed. A device that has not answered for 10 s (adjustable) turns “Offline”, in red; a badge shows whether the watch is running.
 - Unstable devices: the watch reports a device that keeps dropping off for short moments (3 times in 10 minutes by default).
-- Device diagnostics (right-click, details panel or the Tools menu): one probe every 0.5 to 10 s, latency and loss graph, list of outages, availability, CSV export.
+- Device diagnostics (right-click, device details or the sidebar): one probe every 0.5 to 10 s, latency and loss graph, list of outages, availability, CSV export.
 - Network sheet (gateway, DNS, DHCP server, link speed, Wi-Fi; public IP optional), search for DHCP servers without taking a lease, address conflict alert, free addresses in the range.
 - Title of the devices' web pages, port scan of one device, printer ink and page counter over SNMP (read-only).
 - Customer network book, with networks recognized by the MAC address of their gateway, and a network report (PDF, HTML or CSV) under the customer's name: summary, network sheet and second DHCP server, what is new since the last visit, watch results (timeline, unstable devices, offline devices), conflicts and free addresses (the PDF uses a standard font: CJK characters and emoji show as “?”).
 - Network shares: inventory of the disk shares of servers and NAS, “Analyze with ScanDisk” (`\\server\share` on Windows; on Linux, the existing mount, otherwise `gio mount`).
 - Speed test between two PCs on the local network, in both directions, on request and protected by a 6-digit code.
 
-NetScout is in English and French: the window, the command line and the network reports. The installer asks for the language, and Tools › Settings › Language changes it at any time, right away (System language, Français or English). With “System language”, NetScout is in French on a French system and in English otherwise.
+NetScout is in English and French: the window, the command line and the network reports. The installer asks for the language, and Settings › Language changes it at any time, right away (System language, Français or English). With “System language”, NetScout is in French on a French system and in English otherwise.
 
 ## Installation
 
@@ -75,11 +75,11 @@ Also download `SHA256SUMS` into the same folder as the package.
 | Network book `networks.json` | data folder | data folder |
 | Additional manufacturer table | `oui.csv` in the data folder | — |
 
-**Portable mode**: a `portable.txt` file next to the executable is enough; settings, favorites and history then go into the `donnees/` subfolder next to it. The `.zip` archive and the “Portable version” option of the installer create this file. Help › About NetScout… shows the location in use.
+**Portable mode**: a `portable.txt` file next to the executable is enough; settings, favorites and history then go into the `donnees/` subfolder next to it. The `.zip` archive and the “Portable version” option of the installer create this file. “About” shows the location in use.
 
-**Language**: `language` in `settings.toml` (`"system"`, `"fr"` or `"en"`), set by Tools › Settings › Language. As long as it is not set, NetScout uses the language chosen in the installer (`language.txt` next to `netscout.exe`), otherwise the system language. `netscout-cli` follows the same choice, and `--lang fr` or `--lang en` overrides it for one command. The device-list and diagnostics CSV headers stay the same in both languages, as do JSON keys and exit codes. Some device-list values are translated, such as the status ("Online" or "En ligne") and the detection ("ARP only" or "ARP seul"), and the network report CSV also has translated headers. For a stable device list in scripts, use `netscout-cli --json`. For a report CSV in a predictable language, set `--lang en` or `--lang fr` when generating it.
+**Language**: `language` in `settings.toml` (`"system"`, `"fr"` or `"en"`), set by Settings › Language. As long as it is not set, NetScout uses the language chosen in the installer (`language.txt` next to `netscout.exe`), otherwise the system language. `netscout-cli` follows the same choice, and `--lang fr` or `--lang en` overrides it for one command. The device-list and diagnostics CSV headers stay the same in both languages, as do JSON keys and exit codes. Some device-list values are translated, such as the status ("Online" or "En ligne") and the detection ("ARP only" or "ARP seul"), and the network report CSV also has translated headers. For a stable device list in scripts, use `netscout-cli --json`. For a report CSV in a predictable language, set `--lang en` or `--lang fr` when generating it.
 
-**New versions**: NetScout automatically checks GitHub at most once a day to tell you about new versions. You can turn this off in Tools › Settings › New versions.
+**New versions**: NetScout automatically checks GitHub at most once a day to tell you about new versions. You can turn this off in Settings › New versions.
 
 **ARP mode (Linux)**: the ARP sweep is more reliable than ping but needs `CAP_NET_RAW`. The Arch and Fedora packages grant the capability themselves. For a local build, run by hand:
 
@@ -89,7 +89,7 @@ sudo setcap cap_net_raw+ep ./target/release/netscout-arp-helper
 
 With ARP mode, scans of the local network are faster: the sweep makes at least three passes and measures how many requests get lost. Once the risk of having missed a device drops below one in a thousand, an address that stayed silent is considered empty, without waiting for ping and TCP. On a link that loses packets, it adds passes, up to eight; if it is still unsure, ping and TCP decide, as without ARP. So the gain only applies on a network without losses. Behind a router, nothing changes. Without this capability, NetScout quietly falls back on ICMP, TCP and the neighbor table; the window shows the command to copy, once. The settings can turn off ARP, name resolution and operating system detection.
 
-**Network watch** (Scan › Network monitoring…): settings in the `[watch]` section of `settings.toml`; log `journal.jsonl` (5000 events at most), devices already seen `known.json` and lock `watch.lock` in the `watch/` subfolder of the data folder. The lock makes sure only one watch runs at a time: window, command or background task. The background task is a user service on Linux (`~/.config/systemd/user/netscout-watch.service`) and the “NetScout surveillance” value of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows; unticking it in the window, or `netscout-cli watch --background off`, stops and removes it.
+**Network monitoring**: settings in the `[watch]` section of `settings.toml`; log `journal.jsonl` (5000 events at most), devices already seen `known.json` and lock `watch.lock` in the `watch/` subfolder of the data folder. The lock makes sure only one watch runs at a time: window, command or background task. The background task is a user service on Linux (`~/.config/systemd/user/netscout-watch.service`) and the “NetScout surveillance” value of `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` on Windows; unticking it in the window, or `netscout-cli watch --background off`, stops and removes it.
 
 **Delay before “offline”**: `grace_secs` in `[watch]`, 10 s by default, from 10 s to 24 h. A departure is only declared after two follow-up probes without an answer: the delay is never shorter than two probes (or than two scan passes without the follow-up probe). A departure followed by a return within 2 minutes counts as a short outage. For 60 s after a departure, only an answer to ping or ARP says the device is back: the system's neighbor table keeps the device “confirmed” for about thirty seconds. With settings from before 0.7.0 (no `version`), a 5 min delay becomes 10 s and a 10 s follow-up probe becomes 5 s, even if they had been chosen by hand. Any other value is kept.
 
@@ -134,7 +134,7 @@ Options: `--json`, `--timeout-ms` (1000 by default), `--concurrency` (512), `--p
 
 ## Keyboard shortcuts
 
-Ctrl+R scan · Esc close the open dialog or device details; if neither is open, stop the scan · Tab move to the table · Arrow keys select a device · Enter open its details · Ctrl+F search · Ctrl+E export · Ctrl+O import an address list · Ctrl+H history · Ctrl+D favorite.
+Ctrl+R scan · Esc close the open dialog or device details; if neither is open, stop the scan · Tab move to the table · Arrow keys select a device · Enter open its details · Ctrl+F search · Ctrl+E export · Ctrl+O import an address list · Ctrl+H history · Ctrl+D favorite · F10 sidebar.
 
 ## Building from source
 

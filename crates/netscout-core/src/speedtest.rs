@@ -240,8 +240,9 @@ async fn send_to(
     .map_err(|_| trf("{} ne répond pas sur le port {}", &[&target, &port]))?
     .map_err(|error| {
         trf(
-            "connexion à {}:{} impossible ({}) : l'autre PC doit être en attente \
-             (Outils › Test de débit › Attendre un test), et son pare-feu doit laisser passer NetScout",
+            "connexion à {}:{} impossible ({}). Sur l'autre PC, vérifiez que « Test de \
+             débit › Attendre un test » est actif et que le pare-feu autorise NetScout sur le réseau \
+             privé.",
             &[&target, &port, &error],
         )
     })?;

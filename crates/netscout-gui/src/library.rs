@@ -130,7 +130,7 @@ pub fn export(window: &AppWindow, state: &UiState) {
     );
 }
 
-/// Fichier › Rapport de réseau… (et bouton de la surveillance) : appareils en ligne du dernier
+/// Rapport de réseau… (et bouton de la surveillance) : appareils en ligne du dernier
 /// scan, au nom du réseau du carnet, comparés au scan de la dernière visite (sinon au scan
 /// précédent de la plage), avec le bilan de la surveillance lu dans son journal. Sans scan
 /// affiché, un scan de la plage est lancé d'abord et le rapport suit.
@@ -537,7 +537,7 @@ fn save_networks(window: &AppWindow, state: &UiState) {
     }
 }
 
-/// Scan › Réseau du client… : nom et note du réseau de cette passerelle, et le carnet.
+/// Réseau du client : nom et note du réseau de cette passerelle, et le carnet.
 pub fn show_network(window: &AppWindow, state: &UiState) {
     let sheet = state.sheet.as_ref();
     let gateway_mac = sheet.and_then(|sheet| sheet.gateway_mac);

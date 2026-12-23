@@ -89,8 +89,8 @@ msgstr "Timeout"
 msgid "Détails enregistrés dans :\n{}"
 msgstr "Details saved in:\n{}"
 
-msgid "En attente sur {0}. Sur l'autre PC : Outils › Test de débit, adresse {0}, code ci-dessus. Si l'autre PC ne peut pas se connecter, le pare-feu de ce PC bloque le port TCP {1} : autorisez NetScout sur le réseau privé."
-msgstr "Listening on {0}. On the other PC, open Tools › Speed test and enter {0} and the code above. If it cannot connect, check whether this PC's firewall is blocking TCP port {1}. If so, allow NetScout on the private network."
+msgid "En attente sur {0}. Sur l'autre PC : « Test de débit », adresse {0}, code ci-dessus. Si l'autre PC ne peut pas se connecter, vérifiez si le pare-feu de ce PC bloque le port TCP {1}. Si c'est le cas, autorisez NetScout sur le réseau privé."
+msgstr "Listening on {0}. On the other PC, open \"Speed test\" and enter {0} and the code above. If it cannot connect, check whether this PC's firewall is blocking TCP port {1}. If so, allow NetScout on the private network."
 
 msgid "Erreur : {}"
 msgstr "Error: {}"
@@ -956,8 +956,8 @@ msgstr "connection closed by the other PC"
 msgid "connexion à la table des voisins impossible : {}"
 msgstr "could not connect to the neighbor table: {}"
 
-msgid "connexion à {}:{} impossible ({}) : l'autre PC doit être en attente (Outils › Test de débit › Attendre un test), et son pare-feu doit laisser passer NetScout"
-msgstr "could not connect to {}:{} ({}): the other PC must be waiting (Tools › Speed test › Wait for a test), and its firewall must allow NetScout"
+msgid "connexion à {}:{} impossible ({}). Sur l'autre PC, vérifiez que « Test de débit › Attendre un test » est actif et que le pare-feu autorise NetScout sur le réseau privé."
+msgstr "could not connect to {}:{} ({}). On the other PC, check that \"Speed test › Wait for a test\" is active and that its firewall allows NetScout on the private network."
 
 msgid "dossier personnel introuvable"
 msgstr "home folder not found"
@@ -1907,8 +1907,8 @@ msgstr "{}: no visible disk share"
 msgid "Test de débit vers {} : {} s dans chaque sens…"
 msgstr "Speed test with {}: {} s in each direction…"
 
-msgid "En attente sur {0}, port TCP {1}. Code : {2}\nSur l'autre PC : netscout-cli debit envoyer {0} --code {2}, ou Outils › Test de débit. Arrêt après un test, après 2 minutes ou après {3} codes faux ; Ctrl+C pour arrêter."
-msgstr "Listening on {0}, TCP port {1}. Code: {2}\nOn the other PC: netscout-cli debit send {0} --code {2}, or Tools › Speed test. Stops after one test, after 2 minutes or after {3} wrong codes; Ctrl+C to stop."
+msgid "En attente sur {0}, port TCP {1}. Code : {2}\nSur l'autre PC : netscout-cli debit envoyer {0} --code {2}, ou « Test de débit » dans NetScout. Arrêt après un test, après 2 minutes ou après {3} codes faux ; Ctrl+C pour arrêter."
+msgstr "Listening on {0}, TCP port {1}. Code: {2}\nOn the other PC: netscout-cli debit send {0} --code {2}, or \"Speed test\" in NetScout. Stops after one test, after 2 minutes or after {3} wrong codes; Ctrl+C to stop."
 
 msgid "Code faux venant de {1} ({0} essai restant)."
 msgstr "Wrong code from {1} ({0} attempt left)."

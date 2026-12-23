@@ -89,9 +89,9 @@ pub fn receive(window: &AppWindow, state: &mut UiState) {
     window.set_speed_running(true);
     window.set_speed_status(
         trf(
-            "En attente sur {0}. Sur l'autre PC : Outils › Test de débit, adresse {0}, code \
-             ci-dessus. Si l'autre PC ne peut pas se connecter, le pare-feu de ce PC bloque le port \
-             TCP {1} : autorisez NetScout sur le réseau privé.",
+            "En attente sur {0}. Sur l'autre PC : « Test de débit », adresse {0}, code \
+             ci-dessus. Si l'autre PC ne peut pas se connecter, vérifiez si le pare-feu de ce PC \
+             bloque le port TCP {1}. Si c'est le cas, autorisez NetScout sur le réseau privé.",
             &[&address, &speedtest::PORT],
         )
         .into(),

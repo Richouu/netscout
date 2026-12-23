@@ -60,7 +60,7 @@ pub async fn run(args: DebitArgs) -> Result<ExitCode> {
                 "{}",
                 trf(
                     "En attente sur {0}, port TCP {1}. Code : {2}\nSur l'autre PC : \
-                     netscout-cli debit envoyer {0} --code {2}, ou Outils › Test de débit. Arrêt \
+                     netscout-cli debit envoyer {0} --code {2}, ou « Test de débit » dans NetScout. Arrêt \
                      après un test, après 2 minutes ou après {3} codes faux ; Ctrl+C pour \
                      arrêter.",
                     &[&address, &speedtest::PORT, &code, &speedtest::MAX_FAILURES]

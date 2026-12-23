@@ -92,7 +92,7 @@ pub enum UiMessage {
         ip: Ipv4Addr,
         result: Result<Vec<Share>, SmbError>,
     },
-    /// Partages disque de chaque serveur SMB du scan, pour Scan › Partages du réseau.
+    /// Partages disque de chaque serveur SMB du scan, pour les partages du réseau.
     NetShares(Vec<(Ipv4Addr, Result<Vec<Share>, SmbError>)>),
     /// ScanDisk lancé sur un partage, ou pourquoi il ne l'est pas.
     ScanDisk(String),

@@ -1,13 +1,14 @@
 # What's new in NetScout
 
-This file is shown as is in Help › What's new: one "##" heading per version, then one "-"
+This file is shown as is in "What's new": one "##" heading per version, then one "-"
 line per change. French version: CHANGELOG.fr.md.
 
 ## 0.9.0 — December 22, 2026
 
+- New interface: a sidebar on the left replaces the menus. It holds the tools, import, export, the network report and the settings. In a narrow window, only the icons remain, and their names appear when you point at them. F10 moves keyboard focus to the sidebar. On Windows, pressing Alt by itself no longer opens a menu.
 - Windows Server: NetScout now starts without the "Wireless LAN Service" feature. If `wlanapi.dll` was missing, versions 0.6.0 through 0.8.0 failed to start, both in the GUI and on the command line. Without this feature, NetScout doesn't show the Wi-Fi network name or signal strength. This startup issue did not affect Windows 10 or 11.
 - Windows Server 2016: NetScout can now detect a device that doesn't respond to ping or ARP but returns a connection refusal on a scanned port.
-- New versions: NetScout now tells you when a newer version is available. You can turn this off in Tools › Settings › New versions.
+- New versions: NetScout now tells you when a newer version is available. You can turn this off in Settings › New versions.
 - Confirmation for sensitive actions: NetScout asks before clearing the history, forgetting a network, removing a favorite that has a name or a note, or restarting or shutting down a device.
 - Small screens: the window opens within the available screen area, and the table headings stay above their columns when you scroll right. In a narrow window, device details replace the table. Press Esc to return to the table.
 - Esc closes the open dialog without stopping the scan. In Settings, Monitoring and Client network, NetScout asks what to do with unsaved changes. Before, clicking outside the dialog lost them.
@@ -16,7 +17,7 @@ line per change. French version: CHANGELOG.fr.md.
 - Device details: the most useful actions are at the top, and all the others are under "More".
 - Table: for an unnamed device, NetScout shows the detected NAS system name or "Printer" in gray, when applicable. This hint is not included in exports or saved names. "Linux, macOS or mobile (likely)" is shortened to "Linux, macOS, mobile?" there; the details and exports keep the full text.
 - Settings: technical settings (probes, ports, ARP, Wake-on-LAN, printers) are folded under "Advanced", at the bottom of the window.
-- The monitoring status is now a real button, examples in empty fields start with "e.g.", and the main button in Scan › DHCP servers… is "Search".
+- The monitoring status is now a real button, examples in empty fields start with "e.g.", and the main button in "DHCP servers" is "Search".
 
 ## 0.8.0 — December 14, 2026
 

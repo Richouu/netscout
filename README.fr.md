@@ -4,26 +4,26 @@
 
 Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP Scanner. Il trouve les appareils d'un réseau local avec leur nom, leur adresse MAC, leur fabricant, leur système et leurs services ouverts, sans droits administrateur.
 
-Version actuelle : **0.9.0**. Licence : GPL-3.0-or-later (et OFL-1.1 pour la police). Historique : [`CHANGELOG.fr.md`](CHANGELOG.fr.md), également affiché dans Aide › Nouveautés.
+Version actuelle : **0.9.0**. Licence : GPL-3.0-or-later (OFL-1.1 pour les polices, MIT pour les icônes). Historique : [`CHANGELOG.fr.md`](CHANGELOG.fr.md), également affiché dans NetScout, sous « Nouveautés ».
 
 ## Fonctions
 
 - Plages `192.168.1.0/24`, `192.168.1.1-254` ou IP isolées, séparées par des virgules ; scans récents et relance depuis l'historique.
 - Noms par DNS inverse, mDNS et NetBIOS ; détection des services ouverts et du système (colonne « Système »).
-- Panneau de détails et menu du clic droit avec toutes les actions : SSH, RDP, VNC, partages SMB, Wake-on-LAN, ping continu, traceroute.
+- Fiche de chaque appareil et menu du clic droit avec toutes les actions : SSH, RDP, VNC, partages SMB, Wake-on-LAN, ping continu, traceroute.
 - NAS Synology, Ugreen et QNAP reconnus, avec lien vers leur interface (DSM, UGOS, QTS).
 - Favoris, historique avec comparaison entre deux scans, exports (CSV, JSON, HTML, import d'une liste d'adresses), réglages, zoom (Ctrl +, Ctrl -, Ctrl 0).
 - Mode ARP optionnel sous Linux, par un petit programme privilégié séparé.
 - Surveillance du réseau : journal des arrivées, départs et changements d'IP, notifications du bureau, et en option une tâche de fond qui continue NetScout fermé. Un appareil qui ne répond plus depuis 10 s (réglable) passe « Hors-ligne », en rouge ; une pastille dit si la surveillance tourne.
 - Appareils instables : la surveillance signale un appareil qui fait des micro-coupures (3 en 10 minutes par défaut).
-- Diagnostic d'un appareil (clic droit, panneau de détails ou Outils) : une sonde toutes les 0,5 à 10 s, graphique de latence et de pertes, liste des coupures, disponibilité, export CSV.
+- Diagnostic d'un appareil (clic droit, fiche ou barre de gauche) : une sonde toutes les 0,5 à 10 s, graphique de latence et de pertes, liste des coupures, disponibilité, export CSV.
 - Fiche du réseau (passerelle, DNS, serveur DHCP, débit du lien, Wi-Fi ; IP publique en option), recherche des serveurs DHCP sans prendre de bail, alerte de conflit d'adresses, adresses libres de la plage.
 - Titre de la page web des appareils, scan de ports d'un appareil, encre et compteur des imprimantes par SNMP (lecture seule).
 - Carnet des réseaux des clients, reconnus par la MAC de leur passerelle, et rapport de réseau (PDF, HTML ou CSV) au nom du client : résumé, fiche du réseau et second serveur DHCP, nouveautés depuis la dernière visite, bilan de la surveillance (chronologie, appareils instables, hors-ligne), conflits et adresses libres (police standard du PDF : les idéogrammes et les emoji y deviennent « ? »).
 - Partages du réseau : inventaire des partages disque des serveurs et NAS, « Analyser avec ScanDisk » (`\\serveur\partage` sous Windows ; sous Linux, le montage existant, sinon `gio mount`).
 - Test de débit entre deux PC du réseau local, dans les deux sens, à la demande et protégé par un code à 6 chiffres.
 
-NetScout est en français et en anglais : la fenêtre, la ligne de commande et les rapports de réseau. L'installateur demande la langue, et Outils › Réglages › Langue la change à tout moment, tout de suite (Langue du système, Français ou English). Avec « Langue du système », NetScout est en français sur un système en français, en anglais sinon.
+NetScout est en français et en anglais : la fenêtre, la ligne de commande et les rapports de réseau. L'installateur demande la langue, et Réglages › Langue la change à tout moment, tout de suite (Langue du système, Français ou English). Avec « Langue du système », NetScout est en français sur un système en français, en anglais sinon.
 
 ## Installation
 
@@ -75,11 +75,11 @@ Téléchargez aussi `SHA256SUMS`, dans le même dossier que le paquet.
 | Carnet des réseaux `networks.json` | dossier des données | dossier des données |
 | Table des fabricants complémentaire | `oui.csv` dans le dossier de données | — |
 
-**Mode portable** : un fichier `portable.txt` à côté de l'exécutable suffit ; réglages, favoris et historique vont alors dans le sous-dossier `donnees/` à côté de lui. L'archive `.zip` et l'option « Version portable » de l'installateur posent ce fichier. Aide › À propos indique l'emplacement utilisé.
+**Mode portable** : un fichier `portable.txt` à côté de l'exécutable suffit ; réglages, favoris et historique vont alors dans le sous-dossier `donnees/` à côté de lui. L'archive `.zip` et l'option « Version portable » de l'installateur posent ce fichier. « À propos » indique l'emplacement utilisé.
 
-**Langue** : `language` dans `settings.toml` (`"system"`, `"fr"` ou `"en"`), réglé par Outils › Réglages › Langue. Tant qu'il n'est pas réglé, NetScout prend la langue choisie dans l'installateur (`language.txt` à côté de `netscout.exe`), sinon celle du système. `netscout-cli` suit le même choix, et `--lang fr` ou `--lang en` le remplace pour une commande. Les en-têtes des CSV de la liste et du diagnostic restent les mêmes dans les deux langues, comme les clés JSON et les codes de sortie. Certaines valeurs de la liste sont traduites, comme le statut (« En ligne » ou « Online ») et la détection (« ARP seul » ou « ARP only »), et le CSV du rapport traduit aussi ses en-têtes. Pour lire la liste dans un script, utilisez `netscout-cli --json`. Pour un rapport CSV dans une langue prévisible, ajoutez `--lang fr` ou `--lang en` à la commande qui le génère.
+**Langue** : `language` dans `settings.toml` (`"system"`, `"fr"` ou `"en"`), réglé par Réglages › Langue. Tant qu'il n'est pas réglé, NetScout prend la langue choisie dans l'installateur (`language.txt` à côté de `netscout.exe`), sinon celle du système. `netscout-cli` suit le même choix, et `--lang fr` ou `--lang en` le remplace pour une commande. Les en-têtes des CSV de la liste et du diagnostic restent les mêmes dans les deux langues, comme les clés JSON et les codes de sortie. Certaines valeurs de la liste sont traduites, comme le statut (« En ligne » ou « Online ») et la détection (« ARP seul » ou « ARP only »), et le CSV du rapport traduit aussi ses en-têtes. Pour lire la liste dans un script, utilisez `netscout-cli --json`. Pour un rapport CSV dans une langue prévisible, ajoutez `--lang fr` ou `--lang en` à la commande qui le génère.
 
-**Nouvelles versions** : NetScout consulte automatiquement GitHub, une fois par jour au maximum, pour signaler les nouvelles versions. Vous pouvez désactiver cette vérification dans Outils › Réglages › Nouvelles versions.
+**Nouvelles versions** : NetScout consulte automatiquement GitHub, une fois par jour au maximum, pour signaler les nouvelles versions. Vous pouvez désactiver cette vérification dans Réglages › Nouvelles versions.
 
 **Mode ARP (Linux)** : le balayage ARP est plus fiable que le ping mais demande `CAP_NET_RAW`. Les paquets Arch et Fedora accordent la capacité eux-mêmes. Sur une compilation locale, lancer à la main :
 
@@ -89,7 +89,7 @@ sudo setcap cap_net_raw+ep ./target/release/netscout-arp-helper
 
 Avec le mode ARP, le scan va plus vite sur le réseau local : le balayage fait au moins trois passages et mesure combien de requêtes se perdent. Quand le risque d'avoir manqué un appareil tombe sous un sur mille, une adresse restée muette est déclarée vide sans attendre le ping et le TCP (un appareil présent répond toujours à l'ARP). Sur un lien qui perd des paquets, il ajoute des passages, jusqu'à huit ; s'il doute encore, le ping et le TCP décident comme sans ARP. Le gain ne s'applique donc que sur un réseau sans perte. Derrière un routeur, rien ne change. Sans cette capacité, NetScout se rabat silencieusement sur ICMP, TCP et la table des voisins ; la fenêtre signale une fois la commande à copier. Les réglages permettent de désactiver l'ARP, la résolution de noms et la détection du système.
 
-**Surveillance** (Scan › Surveillance du réseau…) : réglages dans la section `[watch]` de `settings.toml` ; journal `journal.jsonl` (5000 événements au plus), appareils déjà vus `known.json` et verrou `watch.lock` dans le sous-dossier `watch/` du dossier de données. Le verrou garantit qu'une seule surveillance tourne à la fois : fenêtre, commande ou tâche de fond. La tâche de fond est un service de l'utilisateur sous Linux (`~/.config/systemd/user/netscout-watch.service`) et la valeur « NetScout surveillance » de `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sous Windows ; la décocher dans la fenêtre, ou `netscout-cli watch --background off`, l'arrête et la retire.
+**Surveillance** : réglages dans la section `[watch]` de `settings.toml` ; journal `journal.jsonl` (5000 événements au plus), appareils déjà vus `known.json` et verrou `watch.lock` dans le sous-dossier `watch/` du dossier de données. Le verrou garantit qu'une seule surveillance tourne à la fois : fenêtre, commande ou tâche de fond. La tâche de fond est un service de l'utilisateur sous Linux (`~/.config/systemd/user/netscout-watch.service`) et la valeur « NetScout surveillance » de `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` sous Windows ; la décocher dans la fenêtre, ou `netscout-cli watch --background off`, l'arrête et la retire.
 
 **Délai avant « hors ligne »** : `grace_secs` dans `[watch]`, 10 s par défaut, de 10 s à 24 h. Le départ n'est déclaré qu'après deux sondes de suivi sans réponse : le délai n'est jamais plus court que deux sondes (ni que deux passages sans la sonde de suivi). Un départ suivi d'un retour en moins de 2 minutes compte comme une micro-coupure. Pendant 60 s après un départ, seule une réponse au ping ou à l'ARP le dit revenu : la table des voisins du système garde l'appareil « confirmé » une trentaine de secondes. Avec des réglages d'avant la 0.7.0 (`version` absente), un délai de 5 min passe à 10 s et une sonde de suivi de 10 s passe à 5 s, même s'ils avaient été choisis à la main. Toute autre valeur est gardée.
 
@@ -134,7 +134,7 @@ Options : `--json`, `--timeout-ms` (1000 par défaut), `--concurrency` (512), `-
 
 ## Raccourcis
 
-Ctrl+R scanner · Échap fermer la boîte de dialogue ou la fiche ouverte ; si aucune n'est ouverte, arrêter le scan · Tab atteindre le tableau · Flèches choisir un appareil · Entrée ouvrir sa fiche · Ctrl+F rechercher · Ctrl+E exporter · Ctrl+O importer une liste d'adresses · Ctrl+H historique · Ctrl+D favori.
+Ctrl+R scanner · Échap fermer la boîte de dialogue ou la fiche ouverte ; si aucune n'est ouverte, arrêter le scan · Tab atteindre le tableau · Flèches choisir un appareil · Entrée ouvrir sa fiche · Ctrl+F rechercher · Ctrl+E exporter · Ctrl+O importer une liste d'adresses · Ctrl+H historique · Ctrl+D favori · F10 barre de gauche.
 
 ## Construire depuis les sources
 

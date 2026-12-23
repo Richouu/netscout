@@ -1,4 +1,4 @@
-//! Scan › Partages du réseau… : partages disque de tous les serveurs SMB du scan, à ouvrir ou à
+//! Partages du réseau : partages disque de tous les serveurs SMB du scan, à ouvrir ou à
 //! analyser avec ScanDisk (aussi depuis les partages de la fiche d'un appareil).
 
 use std::net::Ipv4Addr;
