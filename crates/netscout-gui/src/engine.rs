@@ -721,9 +721,7 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
         if path.extension().is_none() {
             path.set_extension("pdf");
         }
-        let _ = ui.send(UiMessage::Notice(
-            tr("Rapport en préparation : recherche des serveurs DHCP…").to_owned(),
-        ));
+        let _ = ui.send(UiMessage::Notice(dhcp::searching()));
         let dhcp_text = match &job.interface {
             Some(interface) => {
                 let result = dhcp::find_servers(interface, job.helper.as_deref()).await;

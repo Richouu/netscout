@@ -24,12 +24,36 @@ const BOOTP_LEN: usize = 236;
 const MAGIC_COOKIE: [u8; 4] = [99, 130, 83, 99];
 
 /// Ce qui part sur le réseau, à afficher avant de chercher.
-pub fn explanation() -> &'static str {
-    tr(
-        "NetScout diffuse un seul message DHCPDISCOVER (« quels serveurs DHCP sont là ? »), au \
-        nom de cette carte réseau, et écoute les offres pendant 3 secondes. Aucune offre n'est \
-        acceptée : aucun bail n'est pris et l'adresse de cet ordinateur ne change pas.",
+pub fn explanation() -> String {
+    with_firewall_notice(
+        tr(
+            "NetScout diffuse un seul message DHCPDISCOVER (« quels serveurs DHCP sont là ? »), au \
+            nom de cette carte réseau, et écoute les offres pendant 3 secondes. Aucune offre n'est \
+            acceptée : aucun bail n'est pris et l'adresse de cet ordinateur ne change pas.",
+        ),
+        cfg!(windows),
     )
+}
+
+/// Annonce de la recherche, avant un rapport.
+pub fn searching() -> String {
+    with_firewall_notice(
+        tr("Rapport en préparation : recherche des serveurs DHCP…"),
+        cfg!(windows),
+    )
+}
+
+/// Sous Windows, ouvrir le port 68 suffit à faire apparaître l'alerte du pare-feu, sauf si une
+/// règle existe déjà pour le programme ; en ajouter une demande les droits d'administrateur.
+fn with_firewall_notice(text: &str, windows: bool) -> String {
+    if !windows {
+        return text.to_owned();
+    }
+    let notice = tr(
+        "Lors de cette recherche de serveurs DHCP, le pare-feu Windows peut vous demander \
+         d'autoriser NetScout à recevoir les réponses, notamment sur un réseau classé Public.",
+    );
+    format!("{text} {notice}")
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -399,6 +423,18 @@ mod tests {
             received += 1;
         }
         assert_eq!(received, 1);
+    }
+
+    #[test]
+    fn the_firewall_question_is_announced_on_windows_only() {
+        let text = "Recherche…";
+        assert_eq!(with_firewall_notice(text, false), text);
+        assert_eq!(
+            with_firewall_notice(text, true),
+            "Recherche… Lors de cette recherche de serveurs DHCP, le pare-feu Windows peut vous \
+             demander d'autoriser NetScout à recevoir les réponses, notamment sur un réseau classé \
+             Public."
+        );
     }
 
     fn offer(xid: u32, server: [u8; 4], kind: u8) -> Vec<u8> {
