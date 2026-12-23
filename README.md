@@ -10,7 +10,7 @@ Current version: **0.9.0**. License: GPL-3.0-or-later (OFL-1.1 for the fonts, MI
 
 - Ranges such as `192.168.1.0/24`, `192.168.1.1-254` or single IP addresses, separated by commas; recent scans, and scans run again from the history.
 - Names from reverse DNS, mDNS and NetBIOS; detection of open services and of the operating system (“System” column).
-- Details for each device and right-click menu with every action: SSH, RDP, VNC, SMB shares, Wake-on-LAN, continuous ping, traceroute.
+- Device details and a right-click menu offer actions depending on the device: SSH, RDP, VNC, SMB shares, Wake-on-LAN, continuous ping and traceroute. In device details, actions not shown at the top are under “More”.
 - Synology, Ugreen and QNAP NAS recognized, with a link to their web interface (DSM, UGOS, QTS).
 - Favorites, history with a comparison between two scans, exports (CSV, JSON, HTML, import of an address list), settings, zoom (Ctrl +, Ctrl -, Ctrl 0).
 - Optional ARP mode on Linux, through a small separate privileged program.
@@ -22,6 +22,8 @@ Current version: **0.9.0**. License: GPL-3.0-or-later (OFL-1.1 for the fonts, MI
 - Customer network book, with networks recognized by the MAC address of their gateway, and a network report (PDF, HTML or CSV) under the customer's name: summary, network sheet and second DHCP server, what is new since the last visit, watch results (timeline, unstable devices, offline devices), conflicts and free addresses (the PDF uses a standard font: CJK characters and emoji show as “?”).
 - Network shares: inventory of the disk shares of servers and NAS, “Analyze with ScanDisk” (`\\server\share` on Windows; on Linux, the existing mount, otherwise `gio mount`).
 - Speed test between two PCs on the local network, in both directions, on request and protected by a 6-digit code.
+
+The left sidebar replaces the top menus and gives access to tools and settings. When the window is too short to show separate entries, “Import / Export” groups list import, table export and the network report.
 
 NetScout is in English and French: the window, the command line and the network reports. The installer asks for the language, and Settings › Language changes it at any time, right away (System language, Français or English). With “System language”, NetScout is in French on a French system and in English otherwise.
 

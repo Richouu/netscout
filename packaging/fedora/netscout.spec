@@ -114,7 +114,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %changelog
-* Tue Dec 22 2026 NetScout <netscout@localhost> - 0.9.0-1
+* Wed Dec 23 2026 NetScout <netscout@localhost> - 0.9.0-1
 - Windows Server : démarrage sans le Service de réseau local sans fil
 - Windows Server 2016 : détection d'un appareil par un refus de connexion
 - Annonce des nouvelles versions, désactivable dans les Réglages

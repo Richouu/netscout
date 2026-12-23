@@ -48,7 +48,7 @@
   <content_rating type="oars-1.1"/>
 
   <releases>
-    <release version="0.9.0" date="2026-12-22">
+    <release version="0.9.0" date="2026-12-23">
       <description>
         <p>Windows Server: NetScout now starts even if the optional "Wireless LAN Service" feature is not installed. Versions 0.6.0 through 0.8.0 failed to start if wlanapi.dll was missing. On Windows Server 2016, NetScout can now detect a device that doesn't respond to ping or ARP but returns a connection refusal on a scanned port. NetScout now also tells you when a newer version is available; you can turn this off in Settings. Interface: a sidebar on the left instead of the menus, confirmation for sensitive actions, a table you can use from the keyboard, a window that fits small screens, the most useful actions at the top of the device details, and technical settings folded under "Advanced".</p>
         <p xml:lang="fr">Windows Server : NetScout démarre désormais même si la fonctionnalité facultative « Service de réseau local sans fil » n'est pas installée. En l'absence de wlanapi.dll, les versions 0.6.0 à 0.8.0 ne démarraient pas. Sous Windows Server 2016, NetScout peut désormais détecter un appareil qui ne répond ni au ping ni à l'ARP, mais qui renvoie un refus de connexion sur un port testé. NetScout signale aussi désormais les nouvelles versions ; vous pouvez désactiver cette vérification dans les Réglages. Interface : une barre à gauche à la place des menus, confirmation des actions sensibles, tableau utilisable au clavier, fenêtre adaptée aux petits écrans, actions les plus utiles en haut de la fiche et réglages techniques repliés sous « Avancé ».</p>

@@ -10,7 +10,7 @@ Version actuelle : **0.9.0**. Licence : GPL-3.0-or-later (OFL-1.1 pour les polic
 
 - Plages `192.168.1.0/24`, `192.168.1.1-254` ou IP isolées, séparées par des virgules ; scans récents et relance depuis l'historique.
 - Noms par DNS inverse, mDNS et NetBIOS ; détection des services ouverts et du système (colonne « Système »).
-- Fiche de chaque appareil et menu du clic droit avec toutes les actions : SSH, RDP, VNC, partages SMB, Wake-on-LAN, ping continu, traceroute.
+- Fiche de chaque appareil et menu du clic droit : selon l'appareil, SSH, RDP, VNC, partages SMB, Wake-on-LAN, ping continu et traceroute. Dans la fiche, les actions qui ne sont pas affichées en haut se trouvent sous « Autres ».
 - NAS Synology, Ugreen et QNAP reconnus, avec lien vers leur interface (DSM, UGOS, QTS).
 - Favoris, historique avec comparaison entre deux scans, exports (CSV, JSON, HTML, import d'une liste d'adresses), réglages, zoom (Ctrl +, Ctrl -, Ctrl 0).
 - Mode ARP optionnel sous Linux, par un petit programme privilégié séparé.
@@ -22,6 +22,8 @@ Version actuelle : **0.9.0**. Licence : GPL-3.0-or-later (OFL-1.1 pour les polic
 - Carnet des réseaux des clients, reconnus par la MAC de leur passerelle, et rapport de réseau (PDF, HTML ou CSV) au nom du client : résumé, fiche du réseau et second serveur DHCP, nouveautés depuis la dernière visite, bilan de la surveillance (chronologie, appareils instables, hors-ligne), conflits et adresses libres (police standard du PDF : les idéogrammes et les emoji y deviennent « ? »).
 - Partages du réseau : inventaire des partages disque des serveurs et NAS, « Analyser avec ScanDisk » (`\\serveur\partage` sous Windows ; sous Linux, le montage existant, sinon `gio mount`).
 - Test de débit entre deux PC du réseau local, dans les deux sens, à la demande et protégé par un code à 6 chiffres.
+
+La barre de gauche remplace les menus du haut et donne accès aux outils et aux réglages. Quand la fenêtre manque de hauteur, l'import d'une liste, l'export du tableau et le rapport de réseau sont regroupés sous « Importer / Exporter ».
 
 NetScout est en français et en anglais : la fenêtre, la ligne de commande et les rapports de réseau. L'installateur demande la langue, et Réglages › Langue la change à tout moment, tout de suite (Langue du système, Français ou English). Avec « Langue du système », NetScout est en français sur un système en français, en anglais sinon.
 

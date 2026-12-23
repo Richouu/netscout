@@ -3,9 +3,9 @@
 This file is shown as is in "What's new": one "##" heading per version, then one "-"
 line per change. French version: CHANGELOG.fr.md.
 
-## 0.9.0 — December 22, 2026
+## 0.9.0 — December 23, 2026
 
-- New interface: a sidebar on the left replaces the menus. It holds the tools, import, export, the network report and the settings. In a narrow window, only the icons remain, and their names appear when you point at them. F10 moves keyboard focus to the sidebar. On Windows, pressing Alt by itself no longer opens a menu.
+- New interface: a sidebar on the left replaces the menus. It holds the tools, import, export, the network report and the settings. When the window is too short to show separate entries, "Import / Export" groups list import, table export and the network report. In a narrow window, only the icons remain, and their names appear when you point at them. F10 moves keyboard focus to the sidebar. On Windows, pressing Alt by itself no longer opens a menu.
 - Windows Server: NetScout now starts without the "Wireless LAN Service" feature. If `wlanapi.dll` was missing, versions 0.6.0 through 0.8.0 failed to start, both in the GUI and on the command line. Without this feature, NetScout doesn't show the Wi-Fi network name or signal strength. This startup issue did not affect Windows 10 or 11.
 - Windows Server 2016: NetScout can now detect a device that doesn't respond to ping or ARP but returns a connection refusal on a scanned port.
 - New versions: NetScout now tells you when a newer version is available. You can turn this off in Settings › New versions.

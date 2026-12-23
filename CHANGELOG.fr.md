@@ -3,9 +3,9 @@
 Ce fichier est affiché tel quel dans « Nouveautés » : un titre « ## » par version,
 puis une ligne « - » par changement. Version anglaise : CHANGELOG.md.
 
-## 0.9.0 — 22 décembre 2026
+## 0.9.0 — 23 décembre 2026
 
-- Nouvelle interface : une barre à gauche remplace les menus. Elle réunit les outils, l'import, l'export, le rapport de réseau et les réglages. Quand la fenêtre est étroite, seules les icônes restent, avec leur nom au survol. F10 place le focus sur la barre latérale. Sous Windows, Alt seul n'ouvre plus de menu.
+- Nouvelle interface : une barre à gauche remplace les menus. Elle réunit les outils, l'import, l'export, le rapport de réseau et les réglages. Quand la fenêtre manque de hauteur, l'import d'une liste, l'export du tableau et le rapport de réseau sont regroupés sous « Importer / Exporter ». Quand la fenêtre est étroite, seules les icônes restent, avec leur nom au survol. F10 place le focus sur la barre latérale. Sous Windows, Alt seul n'ouvre plus de menu.
 - Windows Server : NetScout démarre désormais même sans la fonctionnalité « Service de réseau local sans fil ». Si `wlanapi.dll` était absente, les versions 0.6.0 à 0.8.0 ne démarraient ni dans l'interface graphique ni en ligne de commande. Sans cette fonctionnalité, NetScout n'affiche ni le nom du réseau Wi-Fi ni la force du signal. Windows 10 et 11 n'étaient pas concernés par ce problème de démarrage.
 - Windows Server 2016 : NetScout peut désormais détecter un appareil qui ne répond ni au ping ni à l'ARP, mais qui renvoie un refus de connexion sur un port testé.
 - Nouvelles versions : NetScout signale désormais les nouvelles versions. Vous pouvez désactiver cette vérification dans Réglages › Nouvelles versions.
