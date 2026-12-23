@@ -14,7 +14,7 @@ use slint::winit_030::winit::monitor::MonitorHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Weak};
 
-use crate::ui::AppWindow;
+use crate::ui::{AppWindow, Pointer};
 
 /// Zoom voulu, partagé entre le thread UI et le filtre des événements de winit.
 #[derive(Clone)]
@@ -42,6 +42,11 @@ pub(crate) fn install(window: &AppWindow, percent: u16) -> Zoom {
     let shared = zoom.clone();
     let control = Cell::new(false);
     window.window().on_winit_window_event(move |_, event| {
+        if let Some(touch) = is_touch(event)
+            && let Some(window) = weak.upgrade()
+        {
+            window.global::<Pointer>().set_touch(touch);
+        }
         match event {
             WindowEvent::ModifiersChanged(modifiers) => {
                 control.set(modifiers.state().control_key());
@@ -88,6 +93,17 @@ pub(crate) fn install(window: &AppWindow, percent: u16) -> Zoom {
         tracing::warn!(%error, "zoom initial non appliqué");
     }
     zoom
+}
+
+/// Doigt (`true`) ou souris, avant que Slint ne reçoive l'événement ; `None` pour tout le reste.
+fn is_touch(event: &WindowEvent) -> Option<bool> {
+    match event {
+        WindowEvent::Touch(_) => Some(true),
+        WindowEvent::CursorMoved { .. }
+        | WindowEvent::MouseInput { .. }
+        | WindowEvent::MouseWheel { .. } => Some(false),
+        _ => None,
+    }
 }
 
 /// Part de la zone de travail que la fenêtre peut occuper à l'ouverture. Ailleurs que sous
@@ -236,6 +252,36 @@ fn ensure_scale(window: &slint::Window, percent: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finger_and_a_mouse_are_told_apart() {
+        use slint::winit_030::winit::dpi::PhysicalPosition;
+        use slint::winit_030::winit::event::{DeviceId, Touch, TouchPhase};
+
+        let device_id = DeviceId::dummy();
+        let position = PhysicalPosition::new(10.0, 10.0);
+        let touch = WindowEvent::Touch(Touch {
+            device_id,
+            phase: TouchPhase::Started,
+            location: position,
+            force: None,
+            id: 1,
+        });
+        assert_eq!(is_touch(&touch), Some(true));
+        // La molette suffit à rendre la main à la souris, même si elle n'a pas bougé.
+        let wheel = WindowEvent::MouseWheel {
+            device_id,
+            delta: MouseScrollDelta::LineDelta(0.0, -1.0),
+            phase: TouchPhase::Moved,
+        };
+        assert_eq!(is_touch(&wheel), Some(false));
+        let moved = WindowEvent::CursorMoved {
+            device_id,
+            position,
+        };
+        assert_eq!(is_touch(&moved), Some(false));
+        assert_eq!(is_touch(&WindowEvent::Focused(true)), None);
+    }
 
     /// Sur un écran de 1024 × 768, la fenêtre de 1560 × 780 dépassait à droite et en bas.
     #[test]

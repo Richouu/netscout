@@ -25,7 +25,9 @@ use netscout_core::settings::{LanguageChoice, Settings};
 use netscout_core::store::Paths;
 use netscout_core::watch::journal_file;
 use netscout_gui::app::App;
-use netscout_gui::ui::{ActionKind, AppWindow, DiagnoseOutage, Phase, Question, WatchStatus};
+use netscout_gui::ui::{
+    ActionKind, AppWindow, DiagnoseOutage, Phase, Pointer, Question, WatchStatus,
+};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{
     ComponentHandle, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
@@ -1549,6 +1551,7 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                 });
                 let position = LogicalPosition::new(x, top.expect("liste") + 20.0);
                 ui.run(move |window| {
+                    window.global::<Pointer>().set_touch(false);
                     window
                         .window()
                         .dispatch_event(WindowEvent::PointerMoved { position });
@@ -1576,6 +1579,7 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                     };
                     let y = from + (to - from) * (step.min(10) as f32) / 10.0;
                     ui.run(move |window| {
+                        window.global::<Pointer>().set_touch(true);
                         window.window().dispatch_event(WindowEvent::internal(
                             InternalEvent::Touch {
                                 id: 7,
@@ -1615,9 +1619,8 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                         "journal, {height}, après {wait} s : {end:?} pour {limit}"
                     );
                 }
-                // Après la souris, le premier contact rend la main au doigt.
+                // Juste après la souris, le premier glissement compte déjà.
                 if height == 900.0 {
-                    finger(limit - 60.0, limit - 40.0);
                     finger(limit - 100.0, limit - 20.0);
                     let moved = bottom("poste-500 ");
                     assert!(
