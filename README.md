@@ -4,7 +4,7 @@ English · [Français](README.fr.md)
 
 A graphical network scanner for Linux and Windows, a free alternative to Advanced IP Scanner. It finds the devices on a local network with their name, MAC address, manufacturer, operating system and open services, without administrator rights.
 
-Current version: **0.9.0**. License: GPL-3.0-or-later (OFL-1.1 for the fonts, MIT for the icons). History: [`CHANGELOG.md`](CHANGELOG.md), also shown in NetScout under “What's new”.
+Current version: **0.9.1**. License: GPL-3.0-or-later (OFL-1.1 for the fonts, MIT for the icons). History: [`CHANGELOG.md`](CHANGELOG.md), also shown in NetScout under “What's new”.
 
 **Who is on my network?**
 
@@ -56,7 +56,7 @@ On Linux, open a terminal in the download folder (often `cd ~/Downloads`), or gi
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U netscout-0.9.0-1-x86_64.pkg.tar.zst
+sudo pacman -U netscout-0.9.1-1-x86_64.pkg.tar.zst
 ```
 
 pacman also installs any missing dependencies. To uninstall: `sudo pacman -R netscout`.
@@ -66,7 +66,7 @@ The package grants `cap_net_raw` to `netscout-arp-helper`, installed in `/usr/li
 ### Fedora
 
 ```bash
-sudo dnf install ./netscout-0.9.0-1.fc44.x86_64.rpm
+sudo dnf install ./netscout-0.9.1-1.fc44.x86_64.rpm
 ```
 
 Tested on Fedora 44. The ARP helper goes into `/usr/libexec/netscout/`, with its capability. To uninstall: `sudo dnf remove netscout`.
@@ -75,7 +75,7 @@ Tested on Fedora 44. The ARP helper goes into `/usr/libexec/netscout/`, with its
 
 Supported versions: Windows 10 and 11, and Windows Server 2016, 2019, 2022 and 2025 with Desktop Experience.
 
-- **Installer** `netscout-0.9.0-windows-x64-setup.exe`: it first asks for the language (English or French), then offers “Install NetScout on this computer” (Start menu, no administrator rights) or “Portable version”. NetScout opens in the language chosen here. On the command line, `/PORTABLE` chooses the portable version, `/DIR="folder"` the folder and `/LANG=english` or `/LANG=french` the language; add `/SILENT` to install without the wizard, for example `/SILENT /PORTABLE /LANG=english /DIR="C:\NetScout"`. When installed on this computer with administrator rights, it adds the firewall rule “NetScout - test de debit” (TCP 47123, `netscout.exe` only, Private profile only), removed on uninstall. Otherwise (portable version, or no administrator rights), Windows may ask for permission the first time a speed test waits for the other PC.
+- **Installer** `netscout-0.9.1-windows-x64-setup.exe`: it first asks for the language (English or French), then offers “Install NetScout on this computer” (Start menu, no administrator rights) or “Portable version”. NetScout opens in the language chosen here. On the command line, `/PORTABLE` chooses the portable version, `/DIR="folder"` the folder and `/LANG=english` or `/LANG=french` the language; add `/SILENT` to install without the wizard, for example `/SILENT /PORTABLE /LANG=english /DIR="C:\NetScout"`. When run with administrator rights, the installer adds two firewall rules for `netscout.exe` only. Both are removed on uninstall. On Private networks, the “NetScout - test de debit” rule allows incoming speed test connections (TCP 47123). On Private and Domain networks, the “NetScout - recherche DHCP” rule allows DHCP replies (from UDP port 67 to UDP port 68). If the action isn't covered by either rule, Windows Firewall may prompt. This can happen with the portable version, after installation without administrator rights, on a Public network, or with `netscout-cli`. Creating a network report also runs a DHCP server search.
 - **.zip archive**: portable version, extract it and run `netscout.exe`.
 - On Windows Server, NetScout does not require the “Wireless LAN Service” feature to start. Without this feature, NetScout does not show the Wi-Fi network name or signal strength.
 - NetScout is not digitally signed: on first launch, Windows may show “Windows protected your PC”. Continue only if the file comes from the release page of this repository and its SHA-256 matches `SHA256SUMS` (see below; for the .zip, check the archive before extracting it): click “More info”, then “Run anyway”.
@@ -174,7 +174,7 @@ The package is built from the source archive, which you first have to create and
 
 ```bash
 sh packaging/source-tarball.sh
-cp dist/netscout-0.9.0.tar.gz packaging/arch/
+cp dist/netscout-0.9.1.tar.gz packaging/arch/
 cd packaging/arch && makepkg -si
 ```
 

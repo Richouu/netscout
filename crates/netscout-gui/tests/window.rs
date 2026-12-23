@@ -25,7 +25,9 @@ use netscout_core::settings::{LanguageChoice, Settings};
 use netscout_core::store::Paths;
 use netscout_core::watch::journal_file;
 use netscout_gui::app::App;
-use netscout_gui::ui::{ActionKind, AppWindow, DiagnoseOutage, Phase, Question, WatchStatus};
+use netscout_gui::ui::{
+    ActionKind, AppWindow, DiagnoseOutage, Phase, Pointer, Question, WatchStatus,
+};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{
     ComponentHandle, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
@@ -1549,6 +1551,7 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                 });
                 let position = LogicalPosition::new(x, top.expect("liste") + 20.0);
                 ui.run(move |window| {
+                    window.global::<Pointer>().set_touch(false);
                     window
                         .window()
                         .dispatch_event(WindowEvent::PointerMoved { position });
@@ -1576,6 +1579,7 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                     };
                     let y = from + (to - from) * (step.min(10) as f32) / 10.0;
                     ui.run(move |window| {
+                        window.global::<Pointer>().set_touch(true);
                         window.window().dispatch_event(WindowEvent::internal(
                             InternalEvent::Touch {
                                 id: 7,
@@ -1615,9 +1619,8 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                         "journal, {height}, après {wait} s : {end:?} pour {limit}"
                     );
                 }
-                // Après la souris, le premier contact rend la main au doigt.
+                // Juste après la souris, le premier glissement compte déjà.
                 if height == 900.0 {
-                    finger(limit - 60.0, limit - 40.0);
                     finger(limit - 100.0, limit - 20.0);
                     let moved = bottom("poste-500 ");
                     assert!(
@@ -1721,6 +1724,118 @@ fn the_focused_field_scrolls_into_view() {
             assert!(
                 last.is_some_and(|(corner, size)| corner.y + size.height <= end),
                 "dernier port : {last:?} pour {end}"
+            );
+        },
+    );
+}
+
+/// Un champ sorti de l'écran à la molette perdait le clavier : Échap ne fermait plus le dialogue,
+/// et Tab passait dans la fenêtre derrière.
+#[test]
+fn a_scrolled_dialog_keeps_the_keyboard() {
+    play(
+        "a_scrolled_dialog_keeps_the_keyboard",
+        |_| {},
+        |ui, _| {
+            type Dialog = (&'static str, fn(&AppWindow), fn(&AppWindow) -> bool);
+            let dialogs: [Dialog; 3] = [
+                ("ports", |w| w.invoke_show_ports(), |w| w.get_ports_open()),
+                (
+                    "réglages",
+                    |w| w.invoke_show_settings(),
+                    |w| w.get_settings_open(),
+                ),
+                ("débit", |w| w.invoke_show_speed(), |w| w.get_speed_open()),
+            ];
+            ui.run(|window| window.window().set_size(LogicalSize::new(483.0, 300.0)));
+            for (name, open, is_open) in dialogs {
+                for tab in [false, true] {
+                    ui.run(open);
+                    ui.settle();
+                    // Le premier champ ou bouton du dialogue, puis tout en bas à la molette.
+                    if name != "ports" {
+                        ui.key(Key::Tab);
+                    }
+                    let position = LogicalPosition::new(240.0, 150.0);
+                    for _ in 0..3 {
+                        ui.run(move |window| {
+                            let window = window.window();
+                            window.dispatch_event(WindowEvent::PointerMoved { position });
+                            window.dispatch_event(WindowEvent::PointerScrolled {
+                                position,
+                                delta_x: 0.0,
+                                delta_y: -5000.0,
+                            });
+                        });
+                        std::thread::sleep(Duration::from_millis(600));
+                    }
+                    if tab {
+                        ui.key(Key::Tab);
+                    }
+                    ui.key(Key::Escape);
+                    ui.settle();
+                    assert!(!ui.run(is_open), "{name}, Tab : {tab}");
+                }
+            }
+        },
+    );
+}
+
+/// Le tableau, déjà défilé derrière un dialogue, ne fait pas perdre le clavier à un champ du
+/// dialogue qui bouge sans sortir de l'écran.
+#[test]
+fn a_visible_field_keeps_the_keyboard_when_its_dialog_scrolls() {
+    play(
+        "a_visible_field_keeps_the_keyboard_when_its_dialog_scrolls",
+        |paths| save_scan(paths, SCAN, (1..=60).map(host).collect()),
+        |ui, _| {
+            let wheel = |x: f32, y: f32, delta_y: f32| {
+                ui.run(move |window| {
+                    let position = LogicalPosition::new(x, y);
+                    let window = window.window();
+                    window.dispatch_event(WindowEvent::PointerMoved { position });
+                    window.dispatch_event(WindowEvent::PointerScrolled {
+                        position,
+                        delta_x: 0.0,
+                        delta_y,
+                    });
+                });
+                std::thread::sleep(Duration::from_millis(600));
+            };
+            open_scan(&ui);
+            ui.run(|window| window.window().set_size(LogicalSize::new(700.0, 360.0)));
+            ui.settle();
+            wheel(400.0, 280.0, -200.0);
+            assert!(!ui.shown("192.0.2.1"), "le tableau n'a pas défilé");
+            ui.run(|window| {
+                window.invoke_show_ports();
+                let found: Vec<SharedString> =
+                    (1..=30).map(|n| format!("Port {n}").into()).collect();
+                window.set_ports_found(ModelRc::from(Rc::new(VecModel::from(found))));
+            });
+            ui.settle();
+            ui.key("7");
+            let field = |typed: &'static str| {
+                ui.run(move |window| {
+                    ElementQuery::from_root(window)
+                        .match_accessible_role(AccessibleRole::TextInput)
+                        .find_all()
+                        .into_iter()
+                        .find(|field| field.accessible_value().is_some_and(|v| v == typed))
+                        .map(|field| field.absolute_position().y)
+                })
+            };
+            let before = field("7").expect("adresse");
+            wheel(350.0, 180.0, -12.0);
+            let after = field("7").expect("adresse");
+            assert!(
+                after < before,
+                "le dialogue n'a pas défilé : {before}, {after}"
+            );
+            ui.key("8");
+            assert!(
+                field("78").is_some(),
+                "clavier perdu, champ de {before} à {after}"
             );
         },
     );

@@ -14,7 +14,7 @@ use slint::winit_030::winit::monitor::MonitorHandle;
 use slint::winit_030::{EventResult, WinitWindowAccessor};
 use slint::{ComponentHandle, Weak};
 
-use crate::ui::AppWindow;
+use crate::ui::{AppWindow, Pointer};
 
 /// Zoom voulu, partagé entre le thread UI et le filtre des événements de winit.
 #[derive(Clone)]
@@ -42,6 +42,11 @@ pub(crate) fn install(window: &AppWindow, percent: u16) -> Zoom {
     let shared = zoom.clone();
     let control = Cell::new(false);
     window.window().on_winit_window_event(move |_, event| {
+        if let Some(touch) = is_touch(event)
+            && let Some(window) = weak.upgrade()
+        {
+            window.global::<Pointer>().set_touch(touch);
+        }
         match event {
             WindowEvent::ModifiersChanged(modifiers) => {
                 control.set(modifiers.state().control_key());
@@ -68,7 +73,11 @@ pub(crate) fn install(window: &AppWindow, percent: u16) -> Zoom {
                 after_slint(&weak, &shared, true);
             }
             // winit réimpose le facteur du système : réappliquer le zoom par-dessus.
-            WindowEvent::ScaleFactorChanged { .. } => after_slint(&weak, &shared, false),
+            WindowEvent::ScaleFactorChanged { .. } => {
+                after_slint(&weak, &shared, false);
+                #[cfg(windows)]
+                sharpen_icons(&weak);
+            }
             _ => {}
         }
         EventResult::Propagate
@@ -82,6 +91,8 @@ pub(crate) fn install(window: &AppWindow, percent: u16) -> Zoom {
         if window.window().winit_window().await.is_ok() {
             ensure_scale(window.window(), shared.percent());
             fit_to_screen(window.window());
+            #[cfg(windows)]
+            sharpen_icons(&weak);
         }
     });
     if let Err(error) = started {
@@ -89,6 +100,58 @@ pub(crate) fn install(window: &AppWindow, percent: u16) -> Zoom {
     }
     zoom
 }
+
+/// Doigt (`true`) ou souris, avant que Slint ne reçoive l'événement ; `None` pour tout le reste.
+fn is_touch(event: &WindowEvent) -> Option<bool> {
+    match event {
+        WindowEvent::Touch(_) => Some(true),
+        WindowEvent::CursorMoved { .. }
+        | WindowEvent::MouseInput { .. }
+        | WindowEvent::MouseWheel { .. } => Some(false),
+        _ => None,
+    }
+}
+
+/// Dessins de `netscout.ico`, en pixels.
+#[cfg_attr(not(windows), allow(dead_code))]
+const ICON_SIZES: [u32; 5] = [16, 24, 32, 48, 64];
+
+/// Le plus petit dessin de l'icône qui couvre `side` pixels à 100 %.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn icon_size(side: f64, scale: f64) -> u32 {
+    ICON_SIZES
+        .into_iter()
+        .find(|size| f64::from(*size) >= side * scale)
+        .unwrap_or(64)
+}
+
+/// Slint donne à Windows un seul dessin de 64 pixels, flou une fois réduit dans le titre et la
+/// barre des tâches : prendre à la place, dans `netscout.ico`, ceux qui sont faits pour ces tailles.
+#[cfg(windows)]
+fn sharpen_icons(weak: &Weak<AppWindow>) {
+    use slint::winit_030::winit::dpi::PhysicalSize;
+    use slint::winit_030::winit::platform::windows::{IconExtWindows, WindowExtWindows};
+    use slint::winit_030::winit::window::Icon;
+
+    let weak = weak.clone();
+    slint::Timer::single_shot(Duration::ZERO, move || {
+        let Some(window) = weak.upgrade() else { return };
+        window.window().with_winit_window(|winit| {
+            let load = |side: f64| {
+                let size = icon_size(side, winit.scale_factor());
+                Icon::from_resource(1, Some(PhysicalSize::new(size, size))).ok()
+            };
+            if let (Some(title), Some(taskbar)) = (load(16.0), load(TASKBAR_ICON)) {
+                winit.set_window_icon(Some(title));
+                winit.set_taskbar_icon(Some(taskbar));
+            }
+        });
+    });
+}
+
+/// Côté de l'icône dans la barre des tâches de Windows, à 100 %.
+#[cfg(windows)]
+const TASKBAR_ICON: f64 = 24.0;
 
 /// Part de la zone de travail que la fenêtre peut occuper à l'ouverture. Ailleurs que sous
 /// Windows, cette zone est l'écran entier : la marge laisse la place des barres du bureau.
@@ -236,6 +299,54 @@ fn ensure_scale(window: &slint::Window, percent: u16) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finger_and_a_mouse_are_told_apart() {
+        use slint::winit_030::winit::dpi::PhysicalPosition;
+        use slint::winit_030::winit::event::{DeviceId, Touch, TouchPhase};
+
+        let device_id = DeviceId::dummy();
+        let position = PhysicalPosition::new(10.0, 10.0);
+        let touch = WindowEvent::Touch(Touch {
+            device_id,
+            phase: TouchPhase::Started,
+            location: position,
+            force: None,
+            id: 1,
+        });
+        assert_eq!(is_touch(&touch), Some(true));
+        // La molette suffit à rendre la main à la souris, même si elle n'a pas bougé.
+        let wheel = WindowEvent::MouseWheel {
+            device_id,
+            delta: MouseScrollDelta::LineDelta(0.0, -1.0),
+            phase: TouchPhase::Moved,
+        };
+        assert_eq!(is_touch(&wheel), Some(false));
+        let moved = WindowEvent::CursorMoved {
+            device_id,
+            position,
+        };
+        assert_eq!(is_touch(&moved), Some(false));
+        assert_eq!(is_touch(&WindowEvent::Focused(true)), None);
+    }
+
+    /// Chaque taille demandée existe dans l'icône du programme : Windows n'a rien à réduire.
+    #[test]
+    fn window_icons_come_from_the_program_icon() {
+        let icon = include_bytes!("../../../packaging/windows/netscout.ico");
+        let count = usize::from(icon[4]);
+        for size in ICON_SIZES {
+            assert!(
+                (0..count).any(|n| u32::from(icon[6 + 16 * n]) == size),
+                "{size}"
+            );
+        }
+        assert_eq!(icon_size(16.0, 1.0), 16);
+        assert_eq!(icon_size(24.0, 1.0), 24);
+        assert_eq!(icon_size(16.0, 1.25), 24);
+        assert_eq!(icon_size(24.0, 2.0), 48);
+        assert_eq!(icon_size(24.0, 4.0), 64);
+    }
 
     /// Sur un écran de 1024 × 768, la fenêtre de 1560 × 780 dépassait à droite et en bas.
     #[test]

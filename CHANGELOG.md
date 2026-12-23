@@ -3,6 +3,16 @@
 This file is shown as is in "What's new": one "##" heading per version, then one "-"
 line per change. French version: CHANGELOG.fr.md.
 
+## 0.9.1 — December 23, 2026
+
+- PDF report: in the device list, a name, manufacturer, services or system that is too long now continues on the next line instead of being cut off.
+- CSV exports of the table and the network report: Excel now recognizes accented letters. Importing a list also accepts a text file saved as "UTF-8 with BOM".
+- Small screens: in a dialog, Esc and Tab always respond, even when the selected field has scrolled out of view. Before, Esc no longer closed the dialog and Tab moved to the window behind it.
+- Touchscreen: in the monitoring log, the list of outages and the results of a port scan, the first finger swipe after using the mouse now scrolls the list.
+- A speed such as "1 Gbit/s" is no longer split at the end of a line.
+- Windows: the NetScout icon is sharper in the window title and in the taskbar.
+- Windows: the firewall may prompt during a DHCP server search, including when creating a network report. NetScout now warns you before the search. When run with administrator rights, the installer adds a rule that lets NetScout receive DHCP replies on Private and Domain networks. The rule does not apply to Public networks or to `netscout-cli`, so the prompt may still appear the first time you search for DHCP servers. The rule is removed on uninstall.
+
 ## 0.9.0 — December 23, 2026
 
 - New interface: a sidebar on the left replaces the menus. It holds the tools, import, export, the network report and the settings. When the window is too short to show separate entries, "Import / Export" groups list import, table export and the network report. In a narrow window, only the icons remain, and their names appear when you point at them. F10 moves keyboard focus to the sidebar. On Windows, pressing Alt by itself no longer opens a menu.

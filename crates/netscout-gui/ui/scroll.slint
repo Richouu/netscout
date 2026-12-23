@@ -2,6 +2,50 @@
 
 import { Icon, Icons, Theme } from "types.slint";
 
+/// Dernier pointeur utilisé : au doigt, une liste reçoit elle-même le glissement.
+export global Pointer {
+    in property <bool> touch;
+}
+
+/// Slint retire le clavier à une commande sortie d'une zone qui défile, et plus aucune touche
+/// n'arrive au dialogue, pas même Échap. La zone le signale ici, et le dialogue reprend le clavier.
+export global ScrollFocus {
+    in-out property <Point> at;
+    in-out property <length> height;
+    in-out property <int> moves;
+    /// La commande vient de prendre le clavier : rien n'a encore bougé.
+    in-out property <bool> taken;
+    in-out property <int> lost;
+}
+
+/// Dans une commande : signale son déplacement tant qu'elle a le clavier (`active`).
+export component FocusWatch inherits Rectangle {
+    in property <bool> active;
+
+    property <length> top: self.absolute-position.y;
+
+    function report(taken: bool) {
+        if root.active {
+            ScrollFocus.at = self.absolute-position;
+            ScrollFocus.height = self.height;
+            ScrollFocus.taken = taken;
+            ScrollFocus.moves += 1;
+        }
+    }
+
+    init => {
+        root.report(true);
+    }
+
+    changed active => {
+        root.report(true);
+    }
+
+    changed top => {
+        root.report(false);
+    }
+}
+
 /// Petite flèche au bout d'une barre, montrée au survol : un clic avance d'un petit pas.
 component ScrollArrow inherits TouchArea {
     in property <image> icon;
@@ -118,6 +162,24 @@ export component ScrollView {
 
     callback scrolled <=> flickable.flicked;
 
+    // Place de la commande dans le contenu, relevée à chaque fois : si elle n'a pas changé alors que
+    // le contenu a défilé, la commande fait partie de cette zone et non d'une autre, derrière ou à côté.
+    property <length> seen-y;
+    property <length> seen-place;
+    property <int> moves: ScrollFocus.moves;
+
+    function follow(place: length) {
+        if !ScrollFocus.taken && flickable.content-y != root.seen-y && abs(place - root.seen-place) < 1px && (ScrollFocus.at.y + ScrollFocus.height <= flickable.absolute-position.y || ScrollFocus.at.y >= flickable.absolute-position.y + flickable.height) {
+            ScrollFocus.lost += 1;
+        }
+        root.seen-y = flickable.content-y;
+        root.seen-place = place;
+    }
+
+    changed moves => {
+        root.follow(ScrollFocus.at.y - flickable.absolute-position.y - flickable.content-y);
+    }
+
     min-width: 50px;
     min-height: 50px;
     horizontal-stretch: 1;
@@ -171,20 +233,11 @@ export component ListView inherits ScrollView {
 
 /// Autour d'une liste placée dans une zone qui défile : au bout de la liste, la molette fait défiler
 /// la zone.
-export component WheelThrough inherits TouchArea {
+export component WheelThrough inherits Rectangle {
     in property <length> list-y;
     in property <length> list-maximum;
     in property <length> area-maximum;
     in-out property <length> area-y;
-
-    /// Dernier pointeur vu, souris ou doigt : au doigt, la liste reçoit elle-même le glissement.
-    property <bool> mouse;
-
-    pointer-event(event) => {
-        if event.kind == PointerEventKind.move {
-            root.mouse = event.touch-finger-id == 0;
-        }
-    }
 
     @children
 
@@ -192,12 +245,7 @@ export component WheelThrough inherits TouchArea {
         x: 0;
         y: 0;
         width: parent.width - 14px;
-        enabled: root.mouse;
-        pointer-event(event) => {
-            if event.touch-finger-id != 0 {
-                root.mouse = false;
-            }
-        }
+        enabled: !Pointer.touch;
         scroll-event(event) => {
             if event.delta-y < 0 && root.list-y <= 1px - root.list-maximum && root.area-y > -root.area-maximum {
                 root.area-y = max(-root.area-maximum, root.area-y + event.delta-y);

@@ -1,6 +1,6 @@
 // Petits composants communs : parties de fiche, lignes d'action, filtres, petites listes, liens.
 
-import { ScrollView } from "scroll.slint";
+import { FocusWatch, ScrollView } from "scroll.slint";
 import { FocusRing, Tip } from "controls.slint";
 import { Icon, Icons, Theme } from "types.slint";
 
@@ -205,6 +205,10 @@ export component Disclosure inherits Rectangle {
     accessible-expanded: root.open;
     accessible-action-default => {
         root.clicked();
+    }
+
+    FocusWatch {
+        active: focus.has-focus;
     }
 
     HorizontalLayout {

@@ -481,9 +481,12 @@ fn show_network_line(window: &AppWindow, state: &UiState) {
     window.set_network_line(unbroken_speeds(&line).into());
 }
 
-/// Des espaces sans largeur autour de la barre : « Gbit/s » ne se coupe pas en fin de ligne.
-fn unbroken_speeds(line: &str) -> String {
-    line.replace("bit/s", "bit\u{feff}/\u{feff}s")
+/// Un débit ne se coupe pas en fin de ligne : espace insécable après le nombre, espaces sans
+/// largeur autour de la barre.
+pub fn unbroken_speeds(line: &str) -> String {
+    line.replace(" Gbit/s", "\u{a0}Gbit/s")
+        .replace(" Mbit/s", "\u{a0}Mbit/s")
+        .replace("bit/s", "bit\u{feff}/\u{feff}s")
 }
 
 /// Rang du choix de langue dans Réglages ; sans choix, la langue de l'installation, sinon celle
@@ -832,7 +835,7 @@ mod tests {
         assert!(!line.contains("t/") && !line.contains("/s"));
         assert_eq!(
             line.replace('\u{feff}', ""),
-            "Link speed: 1 Gbit/s   ·   867 Mbit/s"
+            "Link speed: 1\u{a0}Gbit/s   ·   867\u{a0}Mbit/s"
         );
     }
 

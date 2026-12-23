@@ -7,7 +7,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use crate::export::{ExportHost, escape_html, neutralize_formula};
+use crate::export::{ExportHost, UTF8_MARK, escape_html, neutralize_formula};
 use crate::history::{Baseline, Snapshot, format_timestamp, format_timestamp_seconds, now_millis};
 use crate::host::HostRecord;
 use crate::i18n::{self, plural, pluralf, tr, trf};
@@ -39,14 +39,14 @@ const ALERT: Rgb = [224, 75, 60];
 
 type Label = fn() -> &'static str;
 
-/// Colonnes de la liste des appareils : libellé, abscisse, largeur.
-const DEVICE_COLUMNS: [(Label, f32, f32); 6] = [
-    (|| "IP", LEFT, 60.0),
-    (|| tr("Nom"), 104.0, 118.0),
-    (|| "MAC", 226.0, 76.0),
-    (|| tr("Fabricant"), 306.0, 86.0),
-    (|| tr("Services"), 396.0, 86.0),
-    (|| tr("Système"), 486.0, RIGHT - 486.0),
+/// Colonnes de la liste des appareils : libellé, largeur dans le PDF.
+const DEVICE_COLUMNS: [(Label, f32); 6] = [
+    (|| "IP", 64.0),
+    (|| tr("Nom"), 122.0),
+    (|| "MAC", 80.0),
+    (|| tr("Fabricant"), 90.0),
+    (|| tr("Services"), 90.0),
+    (|| tr("Système"), RIGHT - LEFT - 446.0),
 ];
 
 /// Ce que montre le rapport.
@@ -444,6 +444,7 @@ impl Layout {
         };
         header(self);
         const LINE_STEP: f32 = 9.0;
+        let page_lines = 1 + ((BOTTOM - TOP - 2.0 * ROW - 5.0) / LINE_STEP) as usize;
         for (index, cells) in rows.iter().enumerate() {
             let wrapped: Vec<Vec<String>> = cells
                 .iter()
@@ -451,87 +452,79 @@ impl Layout {
                 .map(|(cell, width)| wrap(cell, width - 4.0, SMALL))
                 .collect();
             let lines = wrapped.iter().map(Vec::len).max().unwrap_or(1).max(1);
-            let extra = (lines - 1) as f32 * LINE_STEP;
-            if self.ensure(ROW + extra + 2.0) {
-                header(self);
-            }
-            self.y += ROW;
-            if index % 2 == 1 {
-                self.doc.rect(
-                    LEFT - 3.0,
-                    self.y - 8.5,
-                    RIGHT - LEFT + 6.0,
-                    ROW + extra,
-                    STRIPE,
-                );
-            }
-            let mut x = LEFT;
-            for ((cell, width), lines) in cells.iter().zip(widths).zip(&wrapped) {
-                let color = if cell == "Hors-ligne" { ALERT } else { INK };
-                for (n, line) in lines.iter().enumerate() {
-                    let shown = fit(line, width - 4.0, SMALL, Font::Regular);
-                    self.doc.text(
-                        x,
-                        self.y + n as f32 * LINE_STEP,
-                        SMALL,
-                        Font::Regular,
-                        color,
-                        &shown,
+            let mut first = 0;
+            // Une ligne plus haute qu'une page se poursuit sur la suivante.
+            while first < lines {
+                let left = lines - first;
+                let together = if left <= page_lines { left - 1 } else { 0 };
+                if self.ensure(ROW + together as f32 * LINE_STEP + 2.0) {
+                    header(self);
+                }
+                self.y += ROW;
+                let room = 1 + ((BOTTOM - self.y - 2.0) / LINE_STEP) as usize;
+                let count = left.min(room);
+                let extra = (count - 1) as f32 * LINE_STEP;
+                if index % 2 == 1 {
+                    self.doc.rect(
+                        LEFT - 3.0,
+                        self.y - 8.5,
+                        RIGHT - LEFT + 6.0,
+                        ROW + extra,
+                        STRIPE,
                     );
                 }
-                x += width;
+                let mut x = LEFT;
+                for ((cell, width), lines) in cells.iter().zip(widths).zip(&wrapped) {
+                    let color = if cell == "Hors-ligne" { ALERT } else { INK };
+                    for (n, line) in lines.iter().skip(first).take(count).enumerate() {
+                        let shown = fit(line, width - 4.0, SMALL, Font::Regular);
+                        self.doc.text(
+                            x,
+                            self.y + n as f32 * LINE_STEP,
+                            SMALL,
+                            Font::Regular,
+                            color,
+                            &shown,
+                        );
+                    }
+                    x += width;
+                }
+                self.y += extra;
+                first += count;
             }
-            self.y += extra;
         }
     }
 
-    fn stripe(&mut self, index: usize) {
-        if index % 2 == 1 {
-            self.doc
-                .rect(LEFT - 3.0, self.y - 8.5, RIGHT - LEFT + 6.0, ROW, STRIPE);
-        }
-    }
-
-    fn table_header(&mut self) {
-        self.y += ROW;
-        for (label, x, _) in DEVICE_COLUMNS {
-            self.doc.text(x, self.y, SMALL, Font::Bold, WEAK, label());
-        }
-        self.y += 3.0;
-        self.doc.hline(LEFT, RIGHT, self.y, 0.4, LINE);
-    }
-
-    /// Une ligne par appareil, en-tête répété à chaque page.
     fn devices(&mut self, rows: &[[String; 6]]) {
-        self.table_header();
-        for (index, cells) in rows.iter().enumerate() {
-            if self.ensure(ROW + 2.0) {
-                self.table_header();
-            }
-            self.y += ROW;
-            self.stripe(index);
-            for ((_, x, width), cell) in DEVICE_COLUMNS.iter().zip(cells) {
-                let shown = fit(cell, width - 4.0, SMALL, Font::Regular);
-                self.doc.text(*x, self.y, SMALL, Font::Regular, INK, &shown);
-            }
-        }
+        self.table(
+            DEVICE_COLUMNS.map(|(label, _)| label()),
+            DEVICE_COLUMNS.map(|(_, width)| width),
+            rows,
+        );
     }
 }
 
-/// Coupe `text` en lignes qui tiennent dans `width`.
+/// Coupe `text` en lignes qui tiennent dans `width`, aux espaces ; un mot plus long qu'une ligne
+/// se poursuit sur la suivante.
 fn wrap(text: &str, width: f32, size: f32) -> Vec<String> {
+    let too_wide = |text: &str| text_width(text, size, Font::Regular) > width;
     let mut lines = Vec::new();
     let mut line = String::new();
     for word in text.split_whitespace() {
-        let candidate = if line.is_empty() {
-            word.to_owned()
-        } else {
-            format!("{line} {word}")
-        };
-        if !line.is_empty() && text_width(&candidate, size, Font::Regular) > width {
-            lines.push(std::mem::replace(&mut line, word.to_owned()));
-        } else {
-            line = candidate;
+        if !line.is_empty() {
+            let candidate = format!("{line} {word}");
+            if !too_wide(&candidate) {
+                line = candidate;
+                continue;
+            }
+            lines.push(std::mem::take(&mut line));
+        }
+        for c in word.chars() {
+            line.push(c);
+            if line.chars().count() > 1 && too_wide(&line) {
+                line.pop();
+                lines.push(std::mem::replace(&mut line, c.to_string()));
+            }
         }
     }
     if !line.is_empty() {
@@ -926,7 +919,7 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     }
     let device_table = |html: &mut String, rows: Vec<[String; 6]>| {
         html.push_str("<table>\n<tr>");
-        for (label, _, _) in DEVICE_COLUMNS {
+        for (label, _) in DEVICE_COLUMNS {
             html.push_str(&format!("<th>{}</th>", escape_html(label())));
         }
         html.push_str("</tr>\n");
@@ -1124,7 +1117,7 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
 pub fn write_csv(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     let mut writer = csv::WriterBuilder::new()
         .flexible(true)
-        .from_writer(Vec::new());
+        .from_writer(UTF8_MARK.as_bytes().to_vec());
     let mut row = |cells: &[&str]| {
         let cells: Vec<String> = cells.iter().map(|cell| neutralize_formula(cell)).collect();
         writer.write_record(&cells).map_err(io::Error::other)
@@ -1196,11 +1189,7 @@ pub fn write_csv(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
         row(&[tr("Alerte"), tr("Conflit d'adresse IP"), &conflict])?;
     }
     let mut header = vec![tr("Section").to_owned()];
-    header.extend(
-        DEVICE_COLUMNS
-            .iter()
-            .map(|(label, _, _)| label().to_owned()),
-    );
+    header.extend(DEVICE_COLUMNS.iter().map(|(label, _)| label().to_owned()));
     row(&header.iter().map(String::as_str).collect::<Vec<_>>())?;
     for cells in &devices {
         row(&cells.iter().map(String::as_str).collect::<Vec<_>>())?;
@@ -1428,6 +1417,7 @@ mod tests {
             let mut csv = Vec::new();
             write_csv(report, &mut csv).unwrap();
             let csv = String::from_utf8(csv).unwrap();
+            assert!(csv.starts_with("\u{feff}Section,"), "marque UTF-8");
             for text in [
                 "En bref",
                 "PC-ACCUEIL",
@@ -1636,6 +1626,86 @@ mod tests {
         let watch = recent_watch(&paths, 60_000).unwrap();
         assert_eq!((watch.started_ms, watch.ended_ms), (1_000, 9_000));
         assert!(recent_watch(&paths, 9_000 + WATCH_MAX_AGE_MS + 1).is_none());
+    }
+
+    /// Un fabricant ou un système un peu long finissait par « … ».
+    #[test]
+    fn the_device_list_keeps_long_texts_whole() {
+        let mut record = host(5);
+        record.hostname = Some(format!("{}-fin", "poste".repeat(12)));
+        record.vendor = Some("Hewlett Packard Enterprise Development".into());
+        record.os = Some(OsGuess {
+            name: "Windows 10 ou Windows Server 2016".into(),
+            certainty: crate::osdetect::OsCertainty::Likely,
+            evidence: crate::osdetect::OsEvidence::Ttl,
+        });
+        let hosts = [ExportHost {
+            record: &record,
+            label: None,
+            note: None,
+            known: false,
+        }];
+        let report = Report {
+            client: None,
+            range: "10.0.0.0/24",
+            scanned_ms: 2_000,
+            sheet: None,
+            hosts: &hosts,
+            previous: None,
+            computer: None,
+            watch: None,
+            criterion: None,
+            dhcp: None,
+            free: None,
+        };
+        let mut bytes = Vec::new();
+        write_pdf(&report, &mut bytes).unwrap();
+        assert!(!contains(&bytes, "…"));
+        for word in ["Packard", "Development", "-fin", "Server", "(probable)"] {
+            assert!(contains(&bytes, word), "{word}");
+        }
+    }
+
+    /// Une ligne plus haute qu'une page sortait par le bas : le nom d'un favori n'a pas de limite.
+    #[test]
+    fn a_row_taller_than_a_page_goes_on_the_next_one() {
+        let records = [host(5), host(6)];
+        let name = "W".repeat(2000);
+        let hosts = [None, Some(name.as_str())].map(|label| ExportHost {
+            record: &records[usize::from(label.is_some())],
+            label,
+            note: None,
+            known: label.is_some(),
+        });
+        let report = Report {
+            client: None,
+            range: "10.0.0.0/24",
+            scanned_ms: 2_000,
+            sheet: None,
+            hosts: &hosts,
+            previous: None,
+            computer: None,
+            watch: None,
+            criterion: None,
+            dhcp: None,
+            free: None,
+        };
+        let mut bytes = Vec::new();
+        write_pdf(&report, &mut bytes).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        let mut written = 0;
+        // « x y Tm (texte) », y compté depuis le bas de la page.
+        for item in text.split(" rg 1 0 0 1 ").skip(1) {
+            let (place, rest) = item.split_once(" Tm (").unwrap();
+            let shown = rest.split_once(')').unwrap().0;
+            if shown.starts_with('W') && shown.trim_matches('W').is_empty() {
+                written += shown.len();
+                let y: f32 = place.split_once(' ').unwrap().1.parse().unwrap();
+                assert!(y >= PAGE_HEIGHT - BOTTOM, "{y}");
+            }
+        }
+        assert_eq!(written, name.len());
+        assert!(text.matches("(Fabricant)").count() >= 2, "en-tête répété");
     }
 
     #[test]

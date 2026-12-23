@@ -2,7 +2,7 @@
 ; Compilé par build-windows.sh --installer, qui passe AppVersion et StageDir (dossier des fichiers).
 
 #ifndef AppVersion
-  #define AppVersion "0.9.0"
+  #define AppVersion "0.9.1"
 #endif
 #ifndef StageDir
   #error StageDir doit désigner le dossier préparé par build-windows.sh
@@ -94,6 +94,12 @@ Name: "{autodesktop}\NetScout"; Filename: "{app}\netscout.exe"; Tasks: desktopic
 ; est d'abord retirée pour ne pas la doubler à une mise à jour.
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetScout - test de debit"""; Flags: runhidden; Check: IsAdminInstallMode and not IsPortable
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NetScout - test de debit"" dir=in action=allow protocol=TCP localport=47123 profile=private program=""{app}\netscout.exe"""; Flags: runhidden; Check: IsAdminInstallMode and not IsPortable
+; Recherche des serveurs DHCP, faite aussi pour un rapport : Windows affiche l'alerte du pare-feu dès
+; que netscout.exe ouvre le port UDP 68. Même principe : réponses venues du port 67 seulement, sur les
+; profils Privé et Domaine (jamais Public, où Windows pose encore la question).
+; Seule la règle de ce programme et de ce port est retirée, jamais celle d'un autre du même nom.
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetScout - recherche DHCP"" dir=in protocol=UDP localport=68 program=""{app}\netscout.exe"""; Flags: runhidden; Check: IsAdminInstallMode and not IsPortable
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""NetScout - recherche DHCP"" dir=in action=allow protocol=UDP localport=68 remoteport=67 profile=private,domain program=""{app}\netscout.exe"""; Flags: runhidden; Check: IsAdminInstallMode and not IsPortable
 Filename: "{app}\netscout.exe"; Description: "{cm:LaunchProgram,NetScout}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
@@ -102,6 +108,7 @@ Type: files; Name: "{app}\language.txt"
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetScout - test de debit"""; Flags: runhidden; RunOnceId: "NetScoutFirewall"; Check: IsAdminInstallMode
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""NetScout - recherche DHCP"" dir=in protocol=UDP localport=68 program=""{app}\netscout.exe"""; Flags: runhidden; RunOnceId: "NetScoutFirewallDhcp"; Check: IsAdminInstallMode
 
 ; Les réglages, favoris et historique (%APPDATA%\netscout) sont gardés à la désinstallation,
 ; comme le veut l'usage : une réinstallation les retrouve.

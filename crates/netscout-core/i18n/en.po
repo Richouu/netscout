@@ -215,6 +215,12 @@ msgstr "Network report"
 msgid "Rapport en préparation : recherche des serveurs DHCP…"
 msgstr "Preparing the report: looking for DHCP servers…"
 
+msgid "Rapport en cours… Alerte possible du pare-feu Windows."
+msgstr "Preparing report… Windows Firewall may show an alert."
+
+msgid "Lors de cette recherche de serveurs DHCP, le pare-feu Windows peut vous demander d'autoriser NetScout à recevoir les réponses, notamment sur un réseau classé Public."
+msgstr "During this search for DHCP servers, Windows Firewall may ask whether to let NetScout receive replies, especially on a Public network."
+
 msgid "Rapport enregistré : {}"
 msgstr "Report saved: {}"
 

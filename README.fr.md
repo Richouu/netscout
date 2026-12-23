@@ -4,7 +4,7 @@
 
 Scanner réseau graphique pour Linux et Windows, équivalent libre d'Advanced IP Scanner. Il trouve les appareils d'un réseau local avec leur nom, leur adresse MAC, leur fabricant, leur système et leurs services ouverts, sans droits administrateur.
 
-Version actuelle : **0.9.0**. Licence : GPL-3.0-or-later (OFL-1.1 pour les polices, MIT pour les icônes). Historique : [`CHANGELOG.fr.md`](CHANGELOG.fr.md), également affiché dans NetScout, sous « Nouveautés ».
+Version actuelle : **0.9.1**. Licence : GPL-3.0-or-later (OFL-1.1 pour les polices, MIT pour les icônes). Historique : [`CHANGELOG.fr.md`](CHANGELOG.fr.md), également affiché dans NetScout, sous « Nouveautés ».
 
 **Qui est connecté à mon réseau ?**
 
@@ -56,7 +56,7 @@ Sous Linux, ouvrez le terminal dans le dossier du téléchargement (souvent `cd 
 ### Arch Linux / CachyOS
 
 ```bash
-sudo pacman -U netscout-0.9.0-1-x86_64.pkg.tar.zst
+sudo pacman -U netscout-0.9.1-1-x86_64.pkg.tar.zst
 ```
 
 pacman installe aussi les dépendances manquantes. Pour désinstaller : `sudo pacman -R netscout`.
@@ -66,7 +66,7 @@ Le paquet accorde `cap_net_raw` à `netscout-arp-helper`, installé dans `/usr/l
 ### Fedora
 
 ```bash
-sudo dnf install ./netscout-0.9.0-1.fc44.x86_64.rpm
+sudo dnf install ./netscout-0.9.1-1.fc44.x86_64.rpm
 ```
 
 Testé sous Fedora 44. Le helper ARP va dans `/usr/libexec/netscout/`, avec sa capacité. Pour désinstaller : `sudo dnf remove netscout`.
@@ -75,7 +75,7 @@ Testé sous Fedora 44. Le helper ARP va dans `/usr/libexec/netscout/`, avec sa c
 
 Versions prises en charge : Windows 10 et 11, et Windows Server 2016, 2019, 2022 et 2025 avec Expérience utilisateur (Desktop Experience).
 
-- **Installateur** `netscout-0.9.0-windows-x64-setup.exe` : il demande d'abord la langue (anglais ou français), puis propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». NetScout s'ouvre dans la langue choisie ici. En ligne de commande, `/PORTABLE` choisit la version portable, `/DIR="dossier"` le dossier et `/LANG=french` ou `/LANG=english` la langue ; `/SILENT` installe sans l'assistant, par exemple `/SILENT /PORTABLE /LANG=french /DIR="C:\NetScout"`. Installé sur cet ordinateur avec les droits administrateur, il ajoute la règle de pare-feu « NetScout - test de debit » (TCP 47123, `netscout.exe` seul, profil Privé seulement), retirée à la désinstallation. Sinon (version portable, ou sans droits administrateur), Windows peut demander l'autorisation à la première attente d'un test de débit.
+- **Installateur** `netscout-0.9.1-windows-x64-setup.exe` : il demande d'abord la langue (anglais ou français), puis propose « Installer NetScout sur cet ordinateur » (menu Démarrer, sans droits administrateur) ou « Version portable ». NetScout s'ouvre dans la langue choisie ici. En ligne de commande, `/PORTABLE` choisit la version portable, `/DIR="dossier"` le dossier et `/LANG=french` ou `/LANG=english` la langue ; `/SILENT` installe sans l'assistant, par exemple `/SILENT /PORTABLE /LANG=french /DIR="C:\NetScout"`. Avec les droits administrateur, l'installateur ajoute deux règles de pare-feu réservées à `netscout.exe`, retirées à la désinstallation. Sur les réseaux classés Privé, la règle « NetScout - test de debit » permet de recevoir une connexion de test (TCP 47123). Sur les réseaux classés Privé ou Domaine, la règle « NetScout - recherche DHCP » permet de recevoir les réponses DHCP (du port UDP 67 au port UDP 68). Quand aucune de ces règles ne couvre l'action, le pare-feu Windows peut vous demander une autorisation. Cela peut arriver avec la version portable, après une installation sans droits administrateur, sur un réseau classé Public ou avec `netscout-cli`. La création d'un rapport de réseau lance aussi une recherche DHCP.
 - **Archive .zip** : version portable, à décompresser puis lancer `netscout.exe`.
 - Sous Windows Server, le « Service de réseau local sans fil » n'est pas nécessaire pour lancer NetScout. Sans cette fonctionnalité, le nom du réseau Wi-Fi et la force du signal ne sont pas affichés.
 - NetScout n'est pas signé numériquement : au premier lancement, Windows peut afficher « Windows a protégé votre ordinateur ». Ne continuer que si le fichier vient de la page des versions de ce dépôt et que son SHA-256 correspond à `SHA256SUMS` (voir plus bas ; pour le .zip, vérifier l'archive avant de la décompresser) : cliquer sur « Informations complémentaires » puis « Exécuter quand même ».
@@ -174,7 +174,7 @@ Le paquet se construit depuis l'archive des sources, qu'il faut d'abord fabrique
 
 ```bash
 sh packaging/source-tarball.sh
-cp dist/netscout-0.9.0.tar.gz packaging/arch/
+cp dist/netscout-0.9.1.tar.gz packaging/arch/
 cd packaging/arch && makepkg -si
 ```
 

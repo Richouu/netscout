@@ -52,6 +52,8 @@ pub const MAX_IMPORT_BYTES: usize = 1024 * 1024;
 /// barre de saisie, après avoir vérifié qu'il se lit.
 pub fn import_list(text: &str) -> Result<String, RangeError> {
     let parts: Vec<&str> = text
+        // Marque UTF-8 qu'ajoutent le Bloc-notes et Excel.
+        .trim_start_matches('\u{feff}')
         .lines()
         .map(|line| line.split('#').next().unwrap_or_default())
         .flat_map(|line| line.split([',', ';', ' ', '\t']))
@@ -359,6 +361,10 @@ mod tests {
         assert_eq!(
             import_list(text).unwrap(),
             "192.0.2.10, 10.0.0.0/30, 192.0.2.20-25, 172.16.0.1"
+        );
+        assert_eq!(
+            import_list("\u{feff}192.0.2.10\r\n192.0.2.11\r\n").unwrap(),
+            "192.0.2.10, 192.0.2.11"
         );
         assert_eq!(import_list("# rien\n"), Err(RangeError::Empty));
         assert!(import_list("bonjour").is_err());

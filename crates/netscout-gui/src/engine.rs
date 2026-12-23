@@ -107,6 +107,8 @@ pub enum UiMessage {
     },
     /// Message pour le bas de la fenêtre (export réussi, historique illisible).
     Notice(String),
+    /// Préparation du rapport, puis son résultat, qui la remplace.
+    Report(String),
     /// Liste d'adresses importée, ou l'erreur à afficher.
     Imported(Result<String, String>),
     /// Disponibilité du mode ARP, vérifiée au démarrage.
@@ -721,9 +723,7 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
         if path.extension().is_none() {
             path.set_extension("pdf");
         }
-        let _ = ui.send(UiMessage::Notice(
-            tr("Rapport en préparation : recherche des serveurs DHCP…").to_owned(),
-        ));
+        let _ = ui.send(UiMessage::Report(dhcp::searching()));
         let dhcp_text = match &job.interface {
             Some(interface) => {
                 let result = dhcp::find_servers(interface, job.helper.as_deref()).await;
@@ -796,7 +796,7 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
             },
             Err(error) => trf("Rapport impossible : {}", &[&error]),
         };
-        let _ = ui.send(UiMessage::Notice(message));
+        let _ = ui.send(UiMessage::Report(message));
     });
 }
 
