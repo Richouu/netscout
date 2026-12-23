@@ -35,12 +35,18 @@ pub fn explanation() -> String {
     )
 }
 
-/// Annonce de la recherche, avant un rapport.
+/// Annonce de la recherche, avant un rapport. Sous Windows, l'alerte possible du pare-feu tient en
+/// quelques mots : la barre d'état n'a qu'une ligne.
 pub fn searching() -> String {
-    with_firewall_notice(
-        tr("Rapport en préparation : recherche des serveurs DHCP…"),
-        cfg!(windows),
-    )
+    searching_text(cfg!(windows)).to_owned()
+}
+
+fn searching_text(windows: bool) -> &'static str {
+    if windows {
+        tr("Rapport en cours… Alerte possible du pare-feu Windows.")
+    } else {
+        tr("Rapport en préparation : recherche des serveurs DHCP…")
+    }
 }
 
 /// Sous Windows, ouvrir le port 68 suffit à faire apparaître l'alerte du pare-feu, sauf si une
@@ -435,6 +441,9 @@ mod tests {
              demander d'autoriser NetScout à recevoir les réponses, notamment sur un réseau classé \
              Public."
         );
+        assert!(!searching_text(false).contains("pare-feu"));
+        assert!(searching_text(true).contains("pare-feu Windows"));
+        assert!(searching_text(true).chars().count() <= 60);
     }
 
     fn offer(xid: u32, server: [u8; 4], kind: u8) -> Vec<u8> {

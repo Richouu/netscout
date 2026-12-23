@@ -88,6 +88,8 @@ pub(crate) struct UiState {
     pub(crate) watch: WatchState,
     /// Rapport demandé sans scan affiché : il suit la fin du scan lancé pour lui.
     pub(crate) report_after_scan: bool,
+    /// Ce que la barre d'état dit du rapport : préparation, puis résultat.
+    pub(crate) report_notice: String,
     pub(crate) diagnose: DiagnoseState,
     pub(crate) ports: PortsState,
     pub(crate) speed: SpeedState,
@@ -188,6 +190,7 @@ impl App {
             zoom,
             watch: WatchState::default(),
             report_after_scan: false,
+            report_notice: String::new(),
             diagnose: DiagnoseState::default(),
             ports: PortsState::default(),
             speed: SpeedState::default(),
@@ -858,6 +861,11 @@ async fn receive_messages(
                 library::history_loaded(&window, &mut state, request, result);
             }
             UiMessage::Notice(text) => append_notice(&window, &text),
+            UiMessage::Report(text) => {
+                let notice = lead_notice(&window.get_notice(), &state.report_notice, &text);
+                window.set_notice(notice.into());
+                state.report_notice = text;
+            }
             UiMessage::Speed { session, update } => {
                 speed::update(&window, &mut state, session, update);
             }
@@ -1005,6 +1013,16 @@ pub(crate) fn append_notice(window: &AppWindow, text: &str) {
     }
 }
 
+/// `text` à la place de `before` et devant le reste : une ligne trop longue ne montre que son début.
+fn lead_notice(current: &str, before: &str, text: &str) -> String {
+    let (head, tail) = current.split_once(before).unwrap_or(("", current));
+    [text, head.trim(), tail.trim()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub(crate) fn host_row(record: &HostRecord, context: &RowContext<'_>) -> HostRow {
     let (detection, port) = match record.detection {
         Some(Detection::Icmp) => (DetectionKind::Icmp, 0),
@@ -1145,6 +1163,23 @@ mod tests {
         assert!(!load_settings(&path, &mut problems).update_check);
         assert_eq!(problems.len(), 1);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn the_report_result_replaces_its_preparation_and_comes_first() {
+        let ping = "Ping indisponible : sondes TCP uniquement.";
+        let preparing = "Rapport en cours…";
+        let saved = "Rapport enregistré : C:\\Mes  rapports\\a.pdf";
+        assert_eq!(lead_notice("", "", preparing), preparing);
+        assert_eq!(lead_notice(preparing, preparing, saved), saved);
+
+        let line = lead_notice(ping, "", preparing);
+        assert_eq!(line, format!("{preparing} {ping}"));
+        let line = lead_notice(&line, preparing, saved);
+        assert_eq!(line, format!("{saved} {ping}"));
+        // Second rapport : le résultat du premier ne reste pas derrière.
+        let line = lead_notice(&line, saved, preparing);
+        assert_eq!(line, format!("{preparing} {ping}"));
     }
 
     /// Fermeture pendant une surveillance : l'attente de son arrêt ne panique plus hors du
