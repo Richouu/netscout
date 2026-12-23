@@ -7,7 +7,7 @@
 use std::io::{self, Write};
 use std::path::Path;
 
-use crate::export::{ExportHost, escape_html, neutralize_formula};
+use crate::export::{ExportHost, UTF8_MARK, escape_html, neutralize_formula};
 use crate::history::{Baseline, Snapshot, format_timestamp, format_timestamp_seconds, now_millis};
 use crate::host::HostRecord;
 use crate::i18n::{self, plural, pluralf, tr, trf};
@@ -1124,7 +1124,7 @@ pub fn write_html(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
 pub fn write_csv(report: &Report<'_>, mut w: impl Write) -> io::Result<()> {
     let mut writer = csv::WriterBuilder::new()
         .flexible(true)
-        .from_writer(Vec::new());
+        .from_writer(UTF8_MARK.as_bytes().to_vec());
     let mut row = |cells: &[&str]| {
         let cells: Vec<String> = cells.iter().map(|cell| neutralize_formula(cell)).collect();
         writer.write_record(&cells).map_err(io::Error::other)
@@ -1428,6 +1428,7 @@ mod tests {
             let mut csv = Vec::new();
             write_csv(report, &mut csv).unwrap();
             let csv = String::from_utf8(csv).unwrap();
+            assert!(csv.starts_with("\u{feff}Section,"), "marque UTF-8");
             for text in [
                 "En bref",
                 "PC-ACCUEIL",

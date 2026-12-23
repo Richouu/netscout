@@ -157,8 +157,11 @@ pub fn detection_label(detection: Option<Detection>) -> String {
     }
 }
 
+/// Marque UTF-8 au début d'un CSV : sans elle, Excel lit mal les accents.
+pub(crate) const UTF8_MARK: &str = "\u{feff}";
+
 fn csv_document(hosts: &[ExportHost<'_>]) -> Result<Vec<u8>, ExportError> {
-    let mut writer = csv::Writer::from_writer(Vec::new());
+    let mut writer = csv::Writer::from_writer(UTF8_MARK.as_bytes().to_vec());
     writer.write_record(HEADERS)?;
     for host in hosts {
         writer.write_record(cells(host).iter().map(|cell| neutralize_formula(cell)))?;
@@ -272,7 +275,10 @@ mod tests {
         let text =
             String::from_utf8(export(&hosts(&record), ExportFormat::Csv, "").unwrap()).unwrap();
         let mut lines = text.lines();
-        assert!(lines.next().unwrap().starts_with("Statut,IP,Nom,"));
+        assert!(
+            lines.next().unwrap().starts_with("\u{feff}Statut,IP,Nom,"),
+            "marque UTF-8 pour Excel"
+        );
         let row = lines.next().unwrap();
         assert!(row.starts_with("En ligne,10.0.0.5,<script>alert(1)</script>,"));
         assert!(row.contains("\"'=HYPERLINK(\"\"x\"\")\""));
