@@ -48,6 +48,17 @@ pub fn format_timestamp(millis: u64) -> String {
     }
 }
 
+/// Le jour seul, pour un nom de fichier : « 05-11-2026 », « 5-Nov-2026 » en anglais.
+pub fn format_file_date(millis: u64) -> String {
+    match i18n::current() {
+        Lang::Fr => format_with(millis, format_description!("[day]-[month]-[year]")),
+        Lang::En => format_with(
+            millis,
+            format_description!("[day padding:none]-[month repr:short]-[year]"),
+        ),
+    }
+}
+
 /// Date et heure à la seconde : « 05/11/2026 14:32:07 », « 5 Nov 2026 14:32:07 ».
 pub fn format_timestamp_seconds(millis: u64) -> String {
     format_timestamp_seconds_in(i18n::current(), millis)
@@ -471,5 +482,15 @@ mod tests {
             format_timestamp_seconds(1_793_889_127_000),
             "05/11/2026 14:32:07"
         );
+    }
+
+    /// Les 10 premiers caractères de la date affichée donnaient « 23 Dec 202 » en anglais.
+    #[test]
+    fn file_dates_are_whole_in_both_languages() {
+        let days = [1_704_164_640_000, 1_798_056_000_000];
+        let _en = i18n::scoped(Lang::En);
+        assert_eq!(days.map(format_file_date), ["2-Jan-2024", "23-Dec-2026"]);
+        let _fr = i18n::scoped(Lang::Fr);
+        assert_eq!(days.map(format_file_date), ["02-01-2024", "23-12-2026"]);
     }
 }

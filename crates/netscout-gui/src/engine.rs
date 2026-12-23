@@ -702,10 +702,7 @@ pub fn spawn_report(handle: &Handle, job: ReportJob, ui: UiSender) {
             "rapport-{}-{}.pdf",
             &[
                 &stem,
-                &netscout_core::history::format_timestamp(job.scanned_ms)
-                    .get(..10)
-                    .unwrap_or_default()
-                    .replace('/', "-"),
+                &netscout_core::history::format_file_date(job.scanned_ms),
             ],
         );
         let Some(file) = rfd::AsyncFileDialog::new()
