@@ -28,6 +28,13 @@ const TOP: f32 = 48.0;
 const BOTTOM: f32 = PAGE_HEIGHT - 52.0;
 const ROW: f32 = 11.0;
 const SMALL: f32 = 7.5;
+/// Hauteur de l'en-tête d'un tableau, d'une ligne de plus dans une cellule, et d'un titre.
+const TABLE_HEADER: f32 = ROW + 3.0;
+const LINE_STEP: f32 = 9.0;
+const HEADING: f32 = 30.0;
+/// Lignes de texte d'une cellule qui tiennent sur une page neuve, sous un titre et un en-tête.
+const PAGE_LINES: usize =
+    1 + ((BOTTOM - TOP - HEADING - 1.0 - TABLE_HEADER - ROW - 2.0) / LINE_STEP) as usize;
 
 const INK: Rgb = [28, 33, 39];
 const WEAK: Rgb = [90, 101, 112];
@@ -402,7 +409,12 @@ impl Layout {
     }
 
     fn heading(&mut self, title: &str) {
-        self.ensure(60.0);
+        self.heading_above(title, 30.0);
+    }
+
+    /// Titre gardé sur la même page que les `next` points qui le suivent.
+    fn heading_above(&mut self, title: &str, next: f32) {
+        self.ensure(HEADING + next + 0.5);
         self.y += 20.0;
         self.doc.text(LEFT, self.y, 12.0, Font::Bold, INK, title);
         self.y += 6.0;
@@ -432,6 +444,7 @@ impl Layout {
         widths: [f32; N],
         rows: &[[String; N]],
     ) {
+        self.ensure(table_start(widths, rows));
         let header = |layout: &mut Self| {
             layout.y += ROW;
             let mut x = LEFT;
@@ -443,21 +456,14 @@ impl Layout {
             layout.doc.hline(LEFT, RIGHT, layout.y, 0.4, LINE);
         };
         header(self);
-        const LINE_STEP: f32 = 9.0;
-        let page_lines = 1 + ((BOTTOM - TOP - 2.0 * ROW - 5.0) / LINE_STEP) as usize;
         for (index, cells) in rows.iter().enumerate() {
-            let wrapped: Vec<Vec<String>> = cells
-                .iter()
-                .zip(widths)
-                .map(|(cell, width)| wrap(cell, width - 4.0, SMALL))
-                .collect();
-            let lines = wrapped.iter().map(Vec::len).max().unwrap_or(1).max(1);
+            let wrapped = wrap_cells(cells, widths);
+            let lines = line_count(&wrapped);
             let mut first = 0;
             // Une ligne plus haute qu'une page se poursuit sur la suivante.
             while first < lines {
                 let left = lines - first;
-                let together = if left <= page_lines { left - 1 } else { 0 };
-                if self.ensure(ROW + together as f32 * LINE_STEP + 2.0) {
+                if self.ensure(row_height(left)) {
                     header(self);
                 }
                 self.y += ROW;
@@ -502,6 +508,36 @@ impl Layout {
             rows,
         );
     }
+}
+
+fn wrap_cells<const N: usize>(cells: &[String; N], widths: [f32; N]) -> Vec<Vec<String>> {
+    cells
+        .iter()
+        .zip(widths)
+        .map(|(cell, width)| wrap(cell, width - 4.0, SMALL))
+        .collect()
+}
+
+fn line_count(wrapped: &[Vec<String>]) -> usize {
+    wrapped.iter().map(Vec::len).max().unwrap_or(1).max(1)
+}
+
+/// Place à trouver pour une ligne du tableau ; plus haute qu'une page, elle commence n'importe où.
+fn row_height(lines: usize) -> f32 {
+    let together = if lines <= PAGE_LINES { lines - 1 } else { 0 };
+    ROW + together as f32 * LINE_STEP + 2.0
+}
+
+/// Place d'un tableau jusqu'à sa première ligne : l'en-tête ne reste pas seul en bas d'une page.
+fn table_start<const N: usize>(widths: [f32; N], rows: &[[String; N]]) -> f32 {
+    let first = rows.first().map_or(0.0, |cells| {
+        row_height(line_count(&wrap_cells(cells, widths)))
+    });
+    TABLE_HEADER + first
+}
+
+fn devices_start(rows: &[[String; 6]]) -> f32 {
+    table_start(DEVICE_COLUMNS.map(|(_, width)| width), rows)
 }
 
 /// Coupe `text` en lignes qui tiennent dans `width`, aux espaces ; un mot plus long qu'une ligne
@@ -552,19 +588,19 @@ fn watch_sections(layout: &mut Layout, report: &Report<'_>, watch: &WatchSummary
     }
 
     let unstable = watch.unstable();
-    layout.heading(&trf("Appareils instables ({})", &[&unstable.len()]));
-    if let Some(criterion) = report.criterion {
-        layout.paragraph(criterion, WEAK);
-    }
+    let rows: Vec<[String; 5]> = unstable.iter().map(|h| unstable_cells(h)).collect();
+    let widths = [170.0, 45.0, 55.0, 205.0, RIGHT - LEFT - 475.0];
+    let criterion = report.criterion.unwrap_or_default();
+    let explained = wrap(criterion, RIGHT - LEFT, 8.5).len() as f32 * ROW;
+    layout.heading_above(
+        &trf("Appareils instables ({})", &[&unstable.len()]),
+        explained + table_start(widths, &rows),
+    );
+    layout.paragraph(criterion, WEAK);
     if unstable.is_empty() {
         layout.note(tr("Aucun appareil instable pendant la période."), INK);
     } else {
-        let rows: Vec<[String; 5]> = unstable.iter().map(|h| unstable_cells(h)).collect();
-        layout.table(
-            unstable_headers(),
-            [170.0, 45.0, 55.0, 205.0, RIGHT - LEFT - 475.0],
-            &rows,
-        );
+        layout.table(unstable_headers(), widths, &rows);
     }
 
     let offline = watch.offline_now();
@@ -575,13 +611,6 @@ fn watch_sections(layout: &mut Layout, report: &Report<'_>, watch: &WatchSummary
         }
     }
 
-    layout.heading(&trf(
-        "Chronologie des connexions et déconnexions ({})",
-        &[&watch.timeline.len()],
-    ));
-    if watch.timeline.is_empty() {
-        layout.note(tr("Aucun changement pendant la période."), INK);
-    }
     let rows: Vec<[String; 2]> = watch
         .timeline
         .iter()
@@ -590,12 +619,18 @@ fn watch_sections(layout: &mut Layout, report: &Report<'_>, watch: &WatchSummary
             [at, text]
         })
         .collect();
-    if !rows.is_empty() {
-        layout.table(
-            [tr("Date"), tr("Événement")],
-            [90.0, RIGHT - LEFT - 90.0],
-            &rows,
-        );
+    let widths = [90.0, RIGHT - LEFT - 90.0];
+    layout.heading_above(
+        &trf(
+            "Chronologie des connexions et déconnexions ({})",
+            &[&watch.timeline.len()],
+        ),
+        table_start(widths, &rows),
+    );
+    if rows.is_empty() {
+        layout.note(tr("Aucun changement pendant la période."), INK);
+    } else {
+        layout.table([tr("Date"), tr("Événement")], widths, &rows);
     }
 }
 
@@ -710,20 +745,20 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
                 );
             }
             if !new.is_empty() {
-                layout.ensure(40.0);
-                layout.note(&trf("Nouveaux appareils ({})", &[&new.len()]), ACCENT);
                 let rows: Vec<[String; 6]> = new
                     .iter()
                     .map(|host| cells(host.record, host.label))
                     .collect();
+                layout.ensure(ROW + devices_start(&rows) + 0.5);
+                layout.note(&trf("Nouveaux appareils ({})", &[&new.len()]), ACCENT);
                 layout.devices(&rows);
             }
             if !gone.is_empty() {
-                layout.ensure(40.0);
-                layout.y += 4.0;
-                layout.note(&trf("Appareils absents ({})", &[&gone.len()]), ALERT);
                 let rows: Vec<[String; 6]> =
                     gone.iter().map(|record| cells(record, None)).collect();
+                layout.ensure(4.0 + ROW + devices_start(&rows) + 0.5);
+                layout.y += 4.0;
+                layout.note(&trf("Appareils absents ({})", &[&gone.len()]), ALERT);
                 layout.devices(&rows);
             }
         }
@@ -740,12 +775,15 @@ pub fn write_pdf(report: &Report<'_>, w: impl Write) -> io::Result<()> {
         }
     }
 
-    layout.heading(&trf("Appareils en ligne ({})", &[&report.hosts.len()]));
     let rows: Vec<[String; 6]> = report
         .hosts
         .iter()
         .map(|host| cells(host.record, host.label))
         .collect();
+    layout.heading_above(
+        &trf("Appareils en ligne ({})", &[&report.hosts.len()]),
+        devices_start(&rows),
+    );
     layout.devices(&rows);
     if let Some(free) = report.free {
         layout.heading(tr("Adresses IP libres"));
@@ -1706,6 +1744,84 @@ mod tests {
         }
         assert_eq!(written, name.len());
         assert!(text.matches("(Fabricant)").count() >= 2, "en-tête répété");
+    }
+
+    /// Un titre ou un en-tête de tableau restait parfois seul en bas d'une page.
+    #[test]
+    fn no_page_ends_with_a_title_or_a_table_header() {
+        use crate::watch::summary::WatchSummary;
+        use crate::watch::{Event, JournalEntry, Sighting};
+        let mut current: Vec<HostRecord> = (1..=3).map(host).collect();
+        current[0].hostname = Some("poste de l'accueil et du secretariat ".repeat(4));
+        let hosts: Vec<ExportHost<'_>> = current
+            .iter()
+            .map(|record| ExportHost {
+                record,
+                label: None,
+                note: None,
+                known: false,
+            })
+            .collect();
+        let summary = ScanSummary {
+            total: 254,
+            probed: 254,
+            online: 1,
+            cancelled: false,
+            neighbors_available: true,
+            duration_ms: 1000,
+        };
+        for size in 0..90u8 {
+            let previous = Snapshot::new(1_000, "10.0.0.0/24", summary.clone(), {
+                (100..100 + size / 2).map(host).collect()
+            });
+            let mut journal = vec![JournalEntry {
+                at_ms: 1_000,
+                event: Event::Started {
+                    network: "10.0.0.0/24".into(),
+                    present: 3,
+                },
+            }];
+            journal.extend((0..size).map(|n| JournalEntry {
+                at_ms: 2_000 + u64::from(n),
+                event: Event::Arrived {
+                    device: Sighting {
+                        ip: Ipv4Addr::new(10, 0, 1, n),
+                        mac: None,
+                        name: None,
+                        vendor: None,
+                    },
+                    unknown: false,
+                },
+            }));
+            let watch = WatchSummary::from_journal(&journal, 9_000).unwrap();
+            let report = Report {
+                client: None,
+                range: "10.0.0.0/24",
+                scanned_ms: 2_000,
+                sheet: None,
+                hosts: &hosts,
+                previous: Some(&previous),
+                computer: None,
+                watch: Some(&watch),
+                criterion: Some("Critere sur une ligne."),
+                dhcp: None,
+                free: None,
+            };
+            let mut bytes = Vec::new();
+            write_pdf(&report, &mut bytes).unwrap();
+            let text = String::from_utf8_lossy(&bytes);
+            for (page, stream) in text.split("endstream").enumerate() {
+                // Les deux derniers textes d'une page sont son pied ; F2 est la police grasse.
+                let last = stream.split("BT ").skip(1).collect::<Vec<_>>();
+                if let Some(last) = last.len().checked_sub(3).map(|index| last[index]) {
+                    assert!(
+                        !last.starts_with("/F2 "),
+                        "{size}, page {} : {last}",
+                        page + 1
+                    );
+                }
+            }
+        }
     }
 
     #[test]
