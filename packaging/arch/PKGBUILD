@@ -64,6 +64,8 @@ package() {
         "$pkgdir/usr/share/applications/org.netscout.NetScout.desktop"
     install -Dm644 packaging/org.netscout.NetScout.svg \
         "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.netscout.NetScout.svg"
+    install -Dm644 packaging/org.netscout.NetScout-16.png \
+        "$pkgdir/usr/share/icons/hicolor/16x16/apps/org.netscout.NetScout.png"
     install -Dm644 packaging/org.netscout.NetScout.metainfo.xml \
         "$pkgdir/usr/share/metainfo/org.netscout.NetScout.metainfo.xml"
     # Polices Inter et Noto Sans Mono, icônes Phosphor, embarquées dans le binaire.

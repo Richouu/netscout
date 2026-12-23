@@ -87,6 +87,8 @@ desktop-file-install --dir=%{buildroot}%{_datadir}/applications \
     packaging/org.netscout.NetScout.desktop
 install -Dpm 0644 packaging/org.netscout.NetScout.svg \
     %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/org.netscout.NetScout.svg
+install -Dpm 0644 packaging/org.netscout.NetScout-16.png \
+    %{buildroot}%{_datadir}/icons/hicolor/16x16/apps/org.netscout.NetScout.png
 install -Dpm 0644 packaging/org.netscout.NetScout.metainfo.xml \
     %{buildroot}%{_metainfodir}/org.netscout.NetScout.metainfo.xml
 install -Dpm 0644 vendor/LICENSE.dependencies LICENSE.dependencies
@@ -107,6 +109,7 @@ appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.N
 # Seul binaire privilégié : RPM pose la capacité à l'installation, sans script.
 %caps(cap_net_raw=ep) %{_libexecdir}/netscout/netscout-arp-helper
 %{_datadir}/applications/org.netscout.NetScout.desktop
+%{_datadir}/icons/hicolor/16x16/apps/org.netscout.NetScout.png
 %{_datadir}/icons/hicolor/scalable/apps/org.netscout.NetScout.svg
 %{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
