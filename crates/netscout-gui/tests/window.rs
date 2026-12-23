@@ -818,6 +818,49 @@ fn nothing_leaves_a_narrow_window() {
     );
 }
 
+/// À 1024 pixels, le résumé d'un second scan coupait l'alerte possible du pare-feu.
+#[test]
+fn the_report_warning_is_whole_in_a_narrow_window() {
+    play(
+        "the_report_warning_is_whole_in_a_narrow_window",
+        |paths| save_scan(paths, SCAN, (1..=14).map(host).collect()),
+        |ui, _| {
+            const WARNING: &str = "Rapport en cours… Alerte possible du pare-feu Windows.";
+            ui.run(|window| {
+                window.set_finished(true);
+                window.set_online(14);
+                window.set_done("254".into());
+                window.set_total("254".into());
+                window.set_duration("3,8".into());
+                window.set_has_baseline(true);
+                window.set_new_count(2);
+                window.set_gone_count(3);
+                window.set_gone_list("192.0.2.20, 192.0.2.21, 192.0.2.22".into());
+                window.set_notice(WARNING.into());
+            });
+            let width = |size: f32, first: bool| {
+                ui.run(move |window| {
+                    window.set_notice_first(first);
+                    window.window().set_size(LogicalSize::new(size, 768.0));
+                });
+                ui.settle();
+                let (corner, text) = ui.place(WARNING).expect(WARNING);
+                assert!(
+                    corner.x + text.width < size - 100.0,
+                    "{size} : zoom couvert"
+                );
+                text.width
+            };
+            // Coupé, le texte suit la largeur de la fenêtre ; entier, il garde la sienne.
+            assert!(width(1024.0, false) - width(940.0, false) > 1.0);
+            let whole = width(1024.0, true);
+            assert!((whole - width(940.0, true)).abs() < 0.5);
+            assert!(whole > width(1024.0, false));
+            width(645.0, true);
+        },
+    );
+}
+
 /// Un seul choix, avec les règles d'avant : un favori éteint se voit dans les trois vues.
 #[test]
 fn one_choice_replaces_the_two_filters() {

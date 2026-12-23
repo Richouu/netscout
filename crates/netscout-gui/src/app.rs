@@ -861,7 +861,8 @@ async fn receive_messages(
                 library::history_loaded(&window, &mut state, request, result);
             }
             UiMessage::Notice(text) => append_notice(&window, &text),
-            UiMessage::Report(text) => {
+            UiMessage::Report { text, done } => {
+                window.set_notice_first(!done);
                 let notice = lead_notice(&window.get_notice(), &state.report_notice, &text);
                 window.set_notice(notice.into());
                 state.report_notice = text;
