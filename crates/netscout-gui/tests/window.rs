@@ -8,10 +8,11 @@
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{History, Snapshot};
 use netscout_core::host::{Detection, HostRecord, HostStatus};
@@ -19,10 +20,13 @@ use netscout_core::scanner::ScanSummary;
 use netscout_core::services::Service;
 use netscout_core::settings::{LanguageChoice, Settings};
 use netscout_core::store::Paths;
+use netscout_core::watch::journal_file;
 use netscout_gui::app::App;
-use netscout_gui::ui::{ActionKind, AppWindow, Phase, Question, WatchStatus};
+use netscout_gui::ui::{ActionKind, AppWindow, DiagnoseOutage, Phase, Question, WatchStatus};
 use slint::platform::{Key, PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, LogicalSize, Model, SharedString};
+use slint::{
+    ComponentHandle, LogicalPosition, LogicalSize, Model, ModelRc, SharedString, VecModel,
+};
 
 /// Dossier de l'application lancée pour le test ; absent dans le processus de départ.
 const CHILD: &str = "NETSCOUT_WINDOW_TEST";
@@ -1421,17 +1425,15 @@ fn scrolling_a_menu_keeps_it_open() {
     );
 }
 
-/// À 150 % dans une fenêtre de 1024 × 768 : les boutons des fenêtres internes y restent tous.
+/// À 150 et 200 % dans une fenêtre de 1024 × 768 : les boutons des fenêtres internes y restent tous.
 #[test]
 fn dialog_buttons_stay_in_a_small_window() {
     play(
         "dialog_buttons_stay_in_a_small_window",
         |paths| save_scan(paths, SCAN, vec![host(5)]),
         |ui, _| {
-            const SIZE: LogicalSize = LogicalSize::new(645.0, 425.0);
-            ui.run(|window| window.window().set_size(SIZE));
             type Open = fn(&AppWindow);
-            let dialogs: [(Open, &[&str]); 8] = [
+            let dialogs: [(Open, &[&str]); 10] = [
                 (
                     |w| w.invoke_show_diagnose(),
                     &["Démarrer", "Exporter en CSV…", "Fermer"],
@@ -1455,24 +1457,222 @@ fn dialog_buttons_stay_in_a_small_window() {
                 (|w| w.invoke_show_dhcp(), &["Chercher", "Fermer"]),
                 (|w| w.invoke_show_settings(), &["Annuler", "Enregistrer"]),
                 (|w| w.set_net_shares_open(true), &["Fermer"]),
+                (
+                    |w| w.invoke_show_watch(),
+                    &["Rapport…", "Enregistrer", "Fermer"],
+                ),
+                (
+                    |w| {
+                        w.set_free_ranges("192.0.2.1-4".into());
+                        w.set_free_note("Une adresse libre peut déjà servir. ".repeat(10).into());
+                        w.set_free_open(true);
+                    },
+                    &["Copier", "Fermer"],
+                ),
             ];
-            for (open, labels) in dialogs {
+            let sizes = [(645.0, 425.0), (483.0, 329.0)].map(|(w, h)| LogicalSize::new(w, h));
+            let mut out = Vec::new();
+            for (size, (open, labels)) in sizes
+                .iter()
+                .flat_map(|s| dialogs.iter().map(move |d| (*s, *d)))
+            {
+                ui.run(move |window| window.window().set_size(size));
                 ui.run(open);
                 ui.wait("historique lu", |window| !window.get_history_loading());
                 ui.settle();
                 for label in labels {
-                    let (corner, size) = ui.place(label).expect(label);
-                    assert!(
+                    let place = ui.place(label);
+                    if !place.is_some_and(|(corner, button)| {
                         corner.x >= 0.0
                             && corner.y >= 0.0
-                            && corner.x + size.width <= SIZE.width
-                            && corner.y + size.height <= SIZE.height,
-                        "{label} : {corner:?} {size:?}"
+                            && corner.x + button.width <= size.width
+                            && corner.y + button.height <= size.height
+                    }) {
+                        out.push(format!("{label}, {size:?} : {place:?}"));
+                    }
+                }
+                ui.key(Key::Escape);
+                ui.settle();
+            }
+            assert!(out.is_empty(), "{out:#?}");
+        },
+    );
+}
+
+/// À la molette, une longue liste va jusqu'à sa dernière ligne, même quand la zone qui la contient
+/// défile aussi.
+#[test]
+fn the_wheel_reaches_the_end_of_long_lists() {
+    play(
+        "the_wheel_reaches_the_end_of_long_lists",
+        |paths| {
+            let lines: Vec<String> = (1..=600_u64)
+                .rev()
+                .map(|n| {
+                    let event = match n % 3 {
+                        0 => r#""arrived","unknown":true"#,
+                        1 => r#""left","absent_secs":184"#,
+                        _ => r#""unstable","outages":4,"window_secs":600"#,
+                    };
+                    format!(
+                        r#"{{"at_ms":{},"event":{event},"device":{{"ip":"192.0.2.{}","mac":"02:00:00:AA:0{}:C6","name":"poste-{n}"}}}}"#,
+                        1_798_000_000_000 - n * 60_000,
+                        100 + n % 100,
+                        n / 100
+                    )
+                })
+                .collect();
+            let journal = journal_file(paths);
+            std::fs::create_dir_all(journal.parent().unwrap()).unwrap();
+            std::fs::write(journal, lines.join("\n") + "\n").unwrap();
+        },
+        |ui, _| {
+            let bottom = |part: &'static str| {
+                ui.run(move |window| {
+                    ElementQuery::from_root(window)
+                        .match_accessible_role(AccessibleRole::Text)
+                        .find_all()
+                        .into_iter()
+                        .filter(|text| text.accessible_label().is_some_and(|l| l.contains(part)))
+                        .map(|text| text.absolute_position().y + text.size().height)
+                        .next_back()
+                })
+            };
+            let wheel_down = |x: f32| {
+                let top = ui.run(|window| {
+                    ElementHandle::find_by_element_type_name(window, "ListView")
+                        .last()
+                        .map(|list| list.absolute_position().y)
+                });
+                let position = LogicalPosition::new(x, top.expect("liste") + 20.0);
+                for _ in 0..12 {
+                    ui.run(move |window| {
+                        window
+                            .window()
+                            .dispatch_event(WindowEvent::PointerScrolled {
+                                position,
+                                delta_x: 0.0,
+                                delta_y: -5000.0,
+                            });
+                    });
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+                ui.settle();
+            };
+            for height in [659.0, 900.0] {
+                ui.run(move |window| {
+                    window.window().set_size(LogicalSize::new(967.0, height));
+                    window.invoke_show_watch();
+                });
+                // Le journal est lu à l'ouverture, puis toutes les cinq secondes.
+                std::thread::sleep(Duration::from_secs(1));
+                wheel_down(700.0);
+                let limit = ui.place("Fermer").unwrap().0.y - 12.0;
+                for wait in [0, 6] {
+                    std::thread::sleep(Duration::from_secs(wait));
+                    let end = bottom("poste-500 ");
+                    assert!(
+                        end.is_some_and(|end| end <= limit + 1.0),
+                        "journal, {height}, après {wait} s : {end:?} pour {limit}"
                     );
                 }
                 ui.key(Key::Escape);
                 ui.settle();
             }
+
+            ui.run(|window| {
+                window.window().set_size(LogicalSize::new(967.0, 659.0));
+                window.invoke_show_diagnose();
+                let outages: Vec<DiagnoseOutage> = (1..=24)
+                    .map(|n| DiagnoseOutage {
+                        start: format!("06:{n:02}:00").into(),
+                        length: "2,0 s".into(),
+                        lost: "2 sondes perdues".into(),
+                        ongoing: false,
+                    })
+                    .collect();
+                window.set_diagnose_outages(ModelRc::from(Rc::new(VecModel::from(outages))));
+            });
+            ui.settle();
+            wheel_down(300.0);
+            let limit = ui.place("Fermer").unwrap().0.y - 12.0;
+            let end = bottom("06:24:00");
+            assert!(
+                end.is_some_and(|end| end <= limit + 1.0),
+                "coupures : {end:?} pour {limit}"
+            );
+        },
+    );
+}
+
+/// Dans une fenêtre très basse : Tab amène à l'écran le champ choisi, et la molette va
+/// jusqu'au dernier port ouvert.
+#[test]
+fn the_focused_field_scrolls_into_view() {
+    play(
+        "the_focused_field_scrolls_into_view",
+        |_| {},
+        |ui, _| {
+            ui.run(|window| {
+                window.window().set_size(LogicalSize::new(483.0, 250.0));
+                window.invoke_show_speed();
+            });
+            ui.settle();
+            let title = ui.place("Test de débit").unwrap();
+            let (top, end) = (title.0.y + title.1.height, ui.place("Fermer").unwrap().0.y);
+            assert!(
+                ui.place("Code affiché sur l'autre PC").is_none(),
+                "tout tient déjà"
+            );
+            // « Attendre un test », l'adresse, puis le code ; et retour à l'adresse.
+            ui.key(Key::Tab);
+            for (key, typed) in [(Key::Tab, "x"), (Key::Tab, "y"), (Key::Backtab, "z")] {
+                ui.key(key);
+                ui.settle();
+                ui.key(typed);
+                let field = ui.run(move |window| {
+                    ElementQuery::from_root(window)
+                        .match_accessible_role(AccessibleRole::TextInput)
+                        .find_all()
+                        .into_iter()
+                        .find(|field| field.accessible_value().is_some_and(|v| v.contains(typed)))
+                        .map(|field| (field.absolute_position().y, field.size().height))
+                });
+                assert!(
+                    field.is_some_and(|(y, height)| y >= top && y + height <= end),
+                    "champ {typed} : {field:?} entre {top} et {end}"
+                );
+            }
+            ui.key(Key::Escape);
+            ui.settle();
+
+            ui.run(|window| {
+                window.window().set_size(LogicalSize::new(483.0, 329.0));
+                window.invoke_show_ports();
+                let found: Vec<SharedString> =
+                    (1..=30).map(|n| format!("Port {n}").into()).collect();
+                window.set_ports_found(ModelRc::from(Rc::new(VecModel::from(found))));
+            });
+            ui.settle();
+            // La fenêtre d'abord, puis la liste après une pause.
+            for _ in 0..4 {
+                ui.run(|window| {
+                    window
+                        .window()
+                        .dispatch_event(WindowEvent::PointerScrolled {
+                            position: LogicalPosition::new(240.0, 200.0),
+                            delta_x: 0.0,
+                            delta_y: -5000.0,
+                        });
+                });
+                std::thread::sleep(Duration::from_secs(1));
+            }
+            let end = ui.place("Fermer").unwrap().0.y;
+            let last = ui.place("Port 30");
+            assert!(
+                last.is_some_and(|(corner, size)| corner.y + size.height <= end),
+                "dernier port : {last:?} pour {end}"
+            );
         },
     );
 }

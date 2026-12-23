@@ -595,6 +595,28 @@ fn recent_model(settings: &Settings) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(ranges))
 }
 
+/// Met une liste à jour ligne par ligne : la remplacer ferait sauter le défilement. Rend la liste à
+/// afficher la première fois.
+pub(crate) fn replace_rows<T: Clone + PartialEq + 'static>(
+    shown: &ModelRc<T>,
+    rows: Vec<T>,
+) -> Option<ModelRc<T>> {
+    let Some(list) = shown.as_any().downcast_ref::<VecModel<T>>() else {
+        return Some(ModelRc::new(VecModel::from(rows)));
+    };
+    while list.row_count() > rows.len() {
+        list.remove(list.row_count() - 1);
+    }
+    for (index, row) in rows.into_iter().enumerate() {
+        match list.row_data(index) {
+            None => list.push(row),
+            Some(old) if old != row => list.set_row_data(index, row),
+            Some(_) => {}
+        }
+    }
+    None
+}
+
 /// Réglages et favoris enregistrés, avec les problèmes de lecture à signaler.
 fn load_library() -> (Option<Paths>, Settings, Favorites, Vec<String>) {
     let mut problems = Vec::new();

@@ -1,7 +1,7 @@
 // Boutons, champs, cases et listes de la charte commune, et la bulle qui les explique.
 
 import { ScrollView } from "scroll.slint";
-import { Icon, Icons, Theme } from "types.slint";
+import { FocusPlace, Icon, Icons, Theme } from "types.slint";
 
 /// Bulle affichée au survol ; la fenêtre la dessine par-dessus tout, sous l'élément ou à sa droite.
 export global Tip {
@@ -127,6 +127,11 @@ export component Button inherits Rectangle {
             }
             return reject;
         }
+        changed has-focus => {
+            if self.has-focus && !root.large {
+                FocusPlace.moved(root.absolute-position, root.height);
+            }
+        }
     }
 
     if focus.has-focus: FocusRing {
@@ -175,7 +180,9 @@ export component LineEdit inherits Rectangle {
     }
 
     changed has-focus => {
-        if !self.has-focus {
+        if self.has-focus {
+            FocusPlace.moved(self.absolute-position, self.height);
+        } else {
             self.revealed = false;
         }
     }
@@ -217,10 +224,14 @@ export component LineEdit inherits Rectangle {
                 tint: Theme.muted;
             }
 
-            frame := Rectangle {
+            // Un Flickable plutôt qu'un Rectangle coupé : Tab saute un champ hors de l'écran si autre
+            // chose qu'un Flickable le cache.
+            frame := Flickable {
                 horizontal-stretch: 1;
                 min-width: 1px;
-                clip: true;
+                content-width: self.width;
+                content-height: self.height;
+                mouse-drag-pan-enabled: false;
 
                 Text {
                     width: 100%;
@@ -406,6 +417,11 @@ export component CheckBox inherits Rectangle {
             }
             return reject;
         }
+        changed has-focus => {
+            if self.has-focus {
+                FocusPlace.moved(root.absolute-position, root.height);
+            }
+        }
     }
 
     touch := TouchArea {
@@ -488,6 +504,11 @@ export component ComboBox inherits Rectangle {
                 return accept;
             }
             return reject;
+        }
+        changed has-focus => {
+            if self.has-focus {
+                FocusPlace.moved(root.absolute-position, root.height);
+            }
         }
     }
 
@@ -642,6 +663,11 @@ export component ReadOnlyText inherits Rectangle {
                 selection-foreground-color: Theme.on-accent;
                 accessible-role: none;
                 text: root.text;
+                changed has-focus => {
+                    if self.has-focus {
+                        FocusPlace.moved(root.absolute-position, root.height);
+                    }
+                }
                 cursor-position-changed(position) => {
                     if position.y + scroll.content-y < 0px {
                         scroll.content-y = -position.y;

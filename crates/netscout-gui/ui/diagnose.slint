@@ -1,7 +1,7 @@
 // Diagnostic d'un appareil : une sonde à intervalle fixe, graphique de latence et de pertes,
 // coupures, disponibilité et export CSV.
 
-import { ListView, ScrollView } from "scroll.slint";
+import { ListView, ScrollView, WheelThrough } from "scroll.slint";
 import { Button, LineEdit } from "controls.slint";
 import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, Theme } from "types.slint";
 import { Overlay } from "dialogs.slint";
@@ -160,6 +160,7 @@ export component DiagnoseDialog inherits Overlay {
         vertical-stretch: 1;
 
         results := ScrollView {
+            follows-focus: true;
             x: 0;
             width: body.width + 18px;
             gutter-right: 18px;
@@ -334,33 +335,44 @@ export component DiagnoseDialog inherits Overlay {
                         }
                     }
 
-                    ListView {
+                    Rectangle {
                         vertical-stretch: 1;
                         min-height: 90px;
-                        preferred-height: 90px;
 
-                        for outage in root.outages: HorizontalLayout {
-                            padding-top: 3px;
-                            padding-bottom: 3px;
-                            spacing: 12px;
+                        list := ListView {
+                            for outage in root.outages: HorizontalLayout {
+                                padding-top: 3px;
+                                padding-bottom: 3px;
+                                spacing: 12px;
 
-                            Text {
-                                width: 120px;
-                                color: Theme.text;
-                                text: outage.start;
+                                Text {
+                                    width: 120px;
+                                    color: Theme.text;
+                                    text: outage.start;
+                                }
+
+                                Text {
+                                    width: 160px;
+                                    color: outage.ongoing ? Theme.danger : Theme.text;
+                                    text: outage.length;
+                                }
+
+                                Text {
+                                    horizontal-stretch: 1;
+                                    color: Theme.text;
+                                    text: outage.lost;
+                                }
                             }
+                        }
 
-                            Text {
-                                width: 160px;
-                                color: outage.ongoing ? Theme.danger : Theme.text;
-                                text: outage.length;
-                            }
-
-                            Text {
-                                horizontal-stretch: 1;
-                                color: Theme.text;
-                                text: outage.lost;
-                            }
+                        WheelThrough {
+                            x: 0;
+                            y: 0;
+                            width: parent.width - 14px;
+                            list-y: list.content-y;
+                            list-maximum: list.content-height - list.visible-height;
+                            area-maximum: results.content-height - results.visible-height;
+                            area-y <=> results.content-y;
                         }
                     }
                 }

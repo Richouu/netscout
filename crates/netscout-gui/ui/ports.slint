@@ -1,10 +1,10 @@
 // Scan de ports à la demande sur un seul appareil : connexions TCP, ports ouverts au fil de
 // l'eau, avec le nom du service habituel.
 
-import { ListView } from "scroll.slint";
+import { ListView, WheelThrough } from "scroll.slint";
 import { Button, LineEdit } from "controls.slint";
 import { Theme } from "types.slint";
-import { Overlay } from "dialogs.slint";
+import { Overlay, ScrollBody } from "dialogs.slint";
 
 export component PortsDialog inherits Overlay {
     in-out property <string> ip;
@@ -28,99 +28,133 @@ export component PortsDialog inherits Overlay {
     card-width: 640px;
     card-height: min(600px, self.height - 40px);
 
-    Text {
-        color: Theme.danger;
-        wrap: word-wrap;
-        text: root.warning;
-    }
-
-    HorizontalLayout {
-        spacing: 12px;
-
+    body := ScrollBody {
         Text {
-            vertical-alignment: center;
-            color: Theme.text;
-            text: @tr("Adresse");
+            color: Theme.danger;
+            wrap: word-wrap;
+            text: root.warning;
         }
 
-        LineEdit {
-            width: 150px;
-            enabled: !root.running;
-            placeholder-text: @tr("Ex. : {0}", "192.0.2.20");
-            text <=> root.ip;
-            init => {
-                self.focus();
-                self.select-all();
+        // Adresse et ports côte à côte, ou l'un sous l'autre quand la largeur manque.
+        Rectangle {
+            property <bool> narrow: self.width < 460px;
+
+            height: self.narrow ? target.preferred-height + 8px + range.preferred-height : range.preferred-height;
+
+            target := HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: self.preferred-width;
+                height: self.preferred-height;
+                spacing: 12px;
+
+                Text {
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    text: @tr("Adresse");
+                }
+
+                LineEdit {
+                    width: 150px;
+                    enabled: !root.running;
+                    placeholder-text: @tr("Ex. : {0}", "192.0.2.20");
+                    text <=> root.ip;
+                    init => {
+                        self.focus();
+                        self.select-all();
+                    }
+                    accepted => {
+                        root.start();
+                    }
+                }
             }
-            accepted => {
-                root.start();
+
+            range := HorizontalLayout {
+                x: parent.narrow ? 0px : target.width + 12px;
+                y: parent.narrow ? target.height + 8px : 0px;
+                width: parent.width - self.x;
+                height: self.preferred-height;
+                spacing: 12px;
+
+                Text {
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    text: @tr("Ports");
+                }
+
+                LineEdit {
+                    horizontal-stretch: 1;
+                    enabled: !root.running;
+                    placeholder-text: @tr("Ex. : 1-1024 ou 3389, 8080-8090");
+                    text <=> root.ports;
+                    accepted => {
+                        root.start();
+                    }
+                }
+
+                if !root.running: Button {
+                    primary: true;
+                    text: @tr("Lancer");
+                    clicked => {
+                        root.start();
+                    }
+                }
+
+                if root.running: Button {
+                    text: @tr("Arrêter");
+                    clicked => {
+                        root.stop();
+                    }
+                }
             }
         }
 
-        Text {
-            vertical-alignment: center;
-            color: Theme.text;
-            text: @tr("Ports");
+        if root.error != "": Text {
+            color: Theme.danger;
+            wrap: word-wrap;
+            text: root.error;
         }
-
-        LineEdit {
-            horizontal-stretch: 1;
-            enabled: !root.running;
-            placeholder-text: @tr("Ex. : 1-1024 ou 3389, 8080-8090");
-            text <=> root.ports;
-            accepted => {
-                root.start();
-            }
-        }
-
-        if !root.running: Button {
-            primary: true;
-            text: @tr("Lancer");
-            clicked => {
-                root.start();
-            }
-        }
-
-        if root.running: Button {
-            text: @tr("Arrêter");
-            clicked => {
-                root.stop();
-            }
-        }
-    }
-
-    if root.error != "": Text {
-        color: Theme.danger;
-        wrap: word-wrap;
-        text: root.error;
-    }
-
-    Rectangle {
-        height: 4px;
-        border-radius: 2px;
-        background: Theme.border;
 
         Rectangle {
-            x: 0;
-            width: parent.width * clamp(root.progress, 0, 1);
+            height: 4px;
             border-radius: 2px;
-            background: Theme.accent;
+            background: Theme.border;
+
+            Rectangle {
+                x: 0;
+                width: parent.width * clamp(root.progress, 0, 1);
+                border-radius: 2px;
+                background: Theme.accent;
+            }
         }
-    }
 
-    Text {
-        color: Theme.muted;
-        text: root.info;
-    }
+        Text {
+            color: Theme.muted;
+            text: root.info;
+        }
 
-    ListView {
-        vertical-stretch: 1;
+        Rectangle {
+            vertical-stretch: 1;
+            min-height: 60px;
 
-        for line in root.found: Text {
-            height: 26px;
-            vertical-alignment: center;
-            color: Theme.text;
-            text: line;
+            found := ListView {
+                for line in root.found: Text {
+                    height: 26px;
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    text: line;
+                }
+            }
+
+            WheelThrough {
+                x: 0;
+                y: 0;
+                width: parent.width - 14px;
+                list-y: found.content-y;
+                list-maximum: found.content-height - found.visible-height;
+                area-maximum: body.maximum;
+                area-y <=> body.content-y;
+            }
         }
     }
 

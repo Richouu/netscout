@@ -314,6 +314,32 @@ component Group inherits Rectangle {
     }
 }
 
+/// Corps d'un dialogue : il défile quand la hauteur manque, avec sa barre dans la marge de la carte.
+export component ScrollBody inherits Rectangle {
+    in-out property <length> content-y <=> area.content-y;
+    out property <length> maximum: area.content-height - area.visible-height;
+
+    vertical-stretch: 1;
+    min-height: 50px;
+
+    area := ScrollView {
+        follows-focus: true;
+        x: 0;
+        width: root.width + 18px;
+        gutter-right: 18px;
+
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: area.visible-width;
+            height: max(area.visible-height, self.min-height);
+            spacing: 12px;
+
+            @children
+        }
+    }
+}
+
 component Field inherits HorizontalLayout {
     in property <string> label;
     in property <string> hint;
@@ -376,6 +402,7 @@ export component SettingsDialog inherits Overlay {
         vertical-stretch: 1;
 
         settings-scroll := ScrollView {
+            follows-focus: true;
             x: -24px;
             width: parent.width + 48px;
 
@@ -775,21 +802,23 @@ export component FreeDialog inherits Overlay {
     card-width: 600px;
     card-height: 440px;
 
-    Text {
-        color: Theme.text;
-        font-weight: 600;
-        wrap: word-wrap;
-        text: root.summary;
-    }
+    ScrollBody {
+        Text {
+            color: Theme.text;
+            font-weight: 600;
+            wrap: word-wrap;
+            text: root.summary;
+        }
 
-    if root.ranges != "": ReadOnlyText {
-        text: root.ranges;
-    }
+        if root.ranges != "": ReadOnlyText {
+            text: root.ranges;
+        }
 
-    Text {
-        color: Theme.muted;
-        wrap: word-wrap;
-        text: root.note;
+        Text {
+            color: Theme.muted;
+            wrap: word-wrap;
+            text: root.note;
+        }
     }
 
     HorizontalLayout {
@@ -941,56 +970,58 @@ export component SpeedDialog inherits Overlay {
     card-width: 600px;
     card-height: 520px;
 
-    Text {
-        color: Theme.muted;
-        wrap: word-wrap;
-        text: root.intro;
-    }
+    ScrollBody {
+        Text {
+            color: Theme.muted;
+            wrap: word-wrap;
+            text: root.intro;
+        }
 
-    HorizontalLayout {
-        spacing: 8px;
-        alignment: start;
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
 
-        Button {
-            text: @tr("Attendre un test");
-            enabled: !root.running;
-            clicked => {
-                root.receive();
+            Button {
+                text: @tr("Attendre un test");
+                enabled: !root.running;
+                clicked => {
+                    root.receive();
+                }
+            }
+
+            if root.code != "": Text {
+                vertical-alignment: center;
+                color: Theme.text;
+                font-size: 22px;
+                font-weight: 700;
+                text: @tr("Code : {0}", root.code);
             }
         }
 
-        if root.code != "": Text {
-            vertical-alignment: center;
+        Text {
             color: Theme.text;
-            font-size: 22px;
-            font-weight: 700;
-            text: @tr("Code : {0}", root.code);
+            font-weight: 600;
+            text: @tr("Ou lancer un test vers un PC qui attend");
         }
-    }
 
-    Text {
-        color: Theme.text;
-        font-weight: 600;
-        text: @tr("Ou lancer un test vers un PC qui attend");
-    }
+        Field {
+            label: @tr("Adresse IP de l'autre PC");
+            hint: @tr("Ex. : {0}", "192.0.2.20");
+            value <=> root.target;
+        }
 
-    Field {
-        label: @tr("Adresse IP de l'autre PC");
-        hint: @tr("Ex. : {0}", "192.0.2.20");
-        value <=> root.target;
-    }
+        Field {
+            label: @tr("Code affiché sur l'autre PC");
+            hint: @tr("Ex. : {0}", "123 456");
+            value <=> root.input-code;
+        }
 
-    Field {
-        label: @tr("Code affiché sur l'autre PC");
-        hint: @tr("Ex. : {0}", "123 456");
-        value <=> root.input-code;
-    }
-
-    Text {
-        vertical-stretch: 1;
-        color: Theme.text;
-        wrap: word-wrap;
-        text: root.status;
+        Text {
+            vertical-stretch: 1;
+            color: Theme.text;
+            wrap: word-wrap;
+            text: root.status;
+        }
     }
 
     HorizontalLayout {
@@ -1043,44 +1074,46 @@ export component NetworkDialog inherits Overlay {
     card-width: 600px;
     card-height: 520px;
 
-    Text {
-        color: Theme.muted;
-        wrap: word-wrap;
-        text: root.gateway;
-    }
+    ScrollBody {
+        Text {
+            color: Theme.muted;
+            wrap: word-wrap;
+            text: root.gateway;
+        }
 
-    if root.can-name: Field {
-        label: @tr("Nom du client ou du lieu");
-        hint: @tr("Ex. : Cabinet Dupont");
-        value <=> root.name;
-        first: true;
-    }
+        if root.can-name: Field {
+            label: @tr("Nom du client ou du lieu");
+            hint: @tr("Ex. : Cabinet Dupont");
+            value <=> root.name;
+            first: true;
+        }
 
-    if root.can-name: Field {
-        label: @tr("Note");
-        value <=> root.note;
-    }
+        if root.can-name: Field {
+            label: @tr("Note");
+            value <=> root.note;
+        }
 
-    if root.error != "": Text {
-        color: Theme.danger;
-        wrap: word-wrap;
-        text: root.error;
-    }
+        if root.error != "": Text {
+            color: Theme.danger;
+            wrap: word-wrap;
+            text: root.error;
+        }
 
-    Text {
-        color: Theme.muted;
-        wrap: word-wrap;
-        text: @tr("Les favoris épinglés sur un réseau nommé n'apparaissent que sur lui ; les autres restent visibles partout.");
-    }
+        Text {
+            color: Theme.muted;
+            wrap: word-wrap;
+            text: @tr("Les favoris épinglés sur un réseau nommé n'apparaissent que sur lui ; les autres restent visibles partout.");
+        }
 
-    Text {
-        color: Theme.text;
-        font-weight: 600;
-        text: @tr("Carnet des réseaux");
-    }
+        Text {
+            color: Theme.text;
+            font-weight: 600;
+            text: @tr("Carnet des réseaux");
+        }
 
-    ReadOnlyText {
-        text: root.known;
+        ReadOnlyText {
+            text: root.known;
+        }
     }
 
     HorizontalLayout {
@@ -1131,18 +1164,20 @@ export component DhcpDialog inherits Overlay {
     card-width: 560px;
     card-height: 340px;
 
-    Text {
-        color: Theme.muted;
-        wrap: word-wrap;
-        text: root.explanation;
-    }
+    ScrollBody {
+        Text {
+            color: Theme.muted;
+            wrap: word-wrap;
+            text: root.explanation;
+        }
 
-    Text {
-        vertical-stretch: 1;
-        color: root.alert && !root.searching ? Theme.danger : Theme.text;
-        font-weight: 600;
-        wrap: word-wrap;
-        text: root.searching ? @tr("Recherche en cours (3 secondes)…") : root.result;
+        Text {
+            vertical-stretch: 1;
+            color: root.alert && !root.searching ? Theme.danger : Theme.text;
+            font-weight: 600;
+            wrap: word-wrap;
+            text: root.searching ? @tr("Recherche en cours (3 secondes)…") : root.result;
+        }
     }
 
     HorizontalLayout {

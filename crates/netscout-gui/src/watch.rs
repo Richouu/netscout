@@ -16,12 +16,12 @@ use netscout_core::watch::{
     GRACE_RANGE_SECS, JournalEntry, RunError, UNSTABLE_OUTAGES_RANGE, UNSTABLE_WINDOW_RANGE_MINS,
     WatchMode, WatchSettings, WatchUpdate, format_duration,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::{UiState, capitalize};
+use crate::app::{UiState, capitalize, replace_rows};
 use crate::engine::UiMessage;
 use crate::library;
 use crate::ui::{AppWindow, WatchEntry, WatchEntryKind, WatchForm, WatchStatus};
@@ -246,7 +246,9 @@ fn show_entries(window: &AppWindow, entries: &[JournalEntry]) {
         .take(SHOWN_ENTRIES)
         .map(entry_row)
         .collect();
-    window.set_watch_entries(ModelRc::new(VecModel::from(rows)));
+    if let Some(list) = replace_rows(&window.get_watch_entries(), rows) {
+        window.set_watch_entries(list);
+    }
 }
 
 /// Tient à jour la pastille et le titre de la fenêtre principale : une surveillance en tâche

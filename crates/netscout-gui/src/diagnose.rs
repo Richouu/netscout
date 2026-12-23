@@ -14,7 +14,7 @@ use netscout_core::scanner::DEFAULT_TCP_PORTS;
 use slint::{ModelRc, SharedString, VecModel};
 use tokio_util::sync::CancellationToken;
 
-use crate::app::{UiState, capitalize};
+use crate::app::{UiState, capitalize, replace_rows};
 use crate::engine;
 use crate::ui::{AppWindow, DiagnoseOutage, DiagnosePoint, DiagnoseStats};
 
@@ -195,7 +195,9 @@ fn refresh(window: &AppWindow, diagnose: &DiagnoseState) {
         .rev()
         .map(|outage| outage_row(outage, now_ms))
         .collect();
-    window.set_diagnose_outages(ModelRc::new(VecModel::from(outages)));
+    if let Some(list) = replace_rows(&window.get_diagnose_outages(), outages) {
+        window.set_diagnose_outages(list);
+    }
     window.set_diagnose_can_export(!diagnose.samples.is_empty());
 }
 

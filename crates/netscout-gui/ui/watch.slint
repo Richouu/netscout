@@ -2,9 +2,9 @@
 // notifications, tâche de fond et journal des arrivées et départs. Sous chaque réglage, une
 // ligne courte ; son explication complète s'ouvre avec le bouton « ? » à côté de son titre.
 
-import { ListView, ScrollView } from "scroll.slint";
+import { ListView, ScrollView, WheelThrough } from "scroll.slint";
 import { Button, CheckBox, LineEdit } from "controls.slint";
-import { Theme, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
+import { FocusPlace, Theme, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 import { Overlay } from "dialogs.slint";
 
 /// Choix exclusif : un rond, un titre et son explication.
@@ -123,6 +123,11 @@ component HelpButton inherits Rectangle {
                 return accept;
             }
             return reject;
+        }
+        changed has-focus => {
+            if self.has-focus {
+                FocusPlace.moved(root.absolute-position, root.height);
+            }
         }
     }
 
@@ -346,6 +351,7 @@ export component WatchDialog inherits Overlay {
         }
 
         settings := ScrollView {
+            follows-focus: true;
             width: 46%;
 
             VerticalLayout {
@@ -472,6 +478,7 @@ export component WatchDialog inherits Overlay {
             horizontal-stretch: 1;
 
             events := ScrollView {
+                follows-focus: true;
                 x: 0;
                 width: right.width + 18px;
                 gutter-right: 18px;
@@ -590,27 +597,38 @@ export component WatchDialog inherits Overlay {
                         text: @tr("Aucun événement pour l'instant. Le premier passage fait l'inventaire des appareils présents, sans notification.");
                     }
 
-                    if root.entries.length > 0: ListView {
+                    if root.entries.length > 0: Rectangle {
                         vertical-stretch: 1;
                         min-height: 140px;
-                        preferred-height: 140px;
 
-                        for entry in root.entries: VerticalLayout {
-                            padding-top: 4px;
-                            padding-bottom: 4px;
-                            padding-right: 8px;
+                        log := ListView {
+                            for entry in root.entries: VerticalLayout {
+                                padding-top: 4px;
+                                padding-bottom: 4px;
+                                padding-right: 8px;
 
-                            Text {
-                                color: Theme.muted;
-                                font-size: 12px;
-                                text: entry.date;
+                                Text {
+                                    color: Theme.muted;
+                                    font-size: 12px;
+                                    text: entry.date;
+                                }
+
+                                Text {
+                                    color: entry.kind == WatchEntryKind.arrived ? Theme.online : entry.kind == WatchEntryKind.left ? Theme.danger : Theme.text;
+                                    wrap: word-wrap;
+                                    text: entry.text;
+                                }
                             }
+                        }
 
-                            Text {
-                                color: entry.kind == WatchEntryKind.arrived ? Theme.online : entry.kind == WatchEntryKind.left ? Theme.danger : Theme.text;
-                                wrap: word-wrap;
-                                text: entry.text;
-                            }
+                        WheelThrough {
+                            x: 0;
+                            y: 0;
+                            width: parent.width - 14px;
+                            list-y: log.content-y;
+                            list-maximum: log.content-height - log.visible-height;
+                            area-maximum: events.content-height - events.visible-height;
+                            area-y <=> events.content-y;
                         }
                     }
                 }

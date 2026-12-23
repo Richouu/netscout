@@ -5,10 +5,10 @@ use std::net::Ipv4Addr;
 
 use netscout_core::i18n::{plural, tr, trf};
 use netscout_core::portscan::{self, OpenPort, PortEvent};
-use slint::{ModelRc, SharedString, VecModel};
+use slint::SharedString;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::{UiState, capitalize};
+use crate::app::{UiState, capitalize, replace_rows};
 use crate::engine;
 use crate::ui::AppWindow;
 
@@ -157,7 +157,9 @@ pub fn ended(window: &AppWindow, state: &mut UiState, session: u64, complete: bo
 /// Liste affichée, et en tête du texte copié le bilan.
 fn refresh(window: &AppWindow, scan: &PortsState, info: &str) {
     let lines: Vec<SharedString> = scan.open.iter().map(|port| port.label().into()).collect();
-    window.set_ports_found(ModelRc::new(VecModel::from(lines)));
+    if let Some(list) = replace_rows(&window.get_ports_found(), lines) {
+        window.set_ports_found(list);
+    }
     window.set_ports_info(info.into());
     let mut text = vec![info.to_owned()];
     text.extend(scan.open.iter().map(OpenPort::label));
