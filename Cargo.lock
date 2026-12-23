@@ -3221,6 +3221,7 @@ dependencies = [
  "anyhow",
  "embed-resource",
  "i-slint-backend-testing",
+ "i-slint-core",
  "netscout-core",
  "rfd",
  "slint",

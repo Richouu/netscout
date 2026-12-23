@@ -4,7 +4,7 @@
 
 import { ListView, ScrollView, WheelThrough } from "scroll.slint";
 import { Button, CheckBox, LineEdit } from "controls.slint";
-import { FocusPlace, Theme, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
+import { Theme, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 import { Overlay } from "dialogs.slint";
 
 /// Choix exclusif : un rond, un titre et son explication.
@@ -123,11 +123,6 @@ component HelpButton inherits Rectangle {
                 return accept;
             }
             return reject;
-        }
-        changed has-focus => {
-            if self.has-focus {
-                FocusPlace.moved(root.absolute-position, root.height);
-            }
         }
     }
 
@@ -351,7 +346,6 @@ export component WatchDialog inherits Overlay {
         }
 
         settings := ScrollView {
-            follows-focus: true;
             width: 46%;
 
             VerticalLayout {
@@ -478,7 +472,6 @@ export component WatchDialog inherits Overlay {
             horizontal-stretch: 1;
 
             events := ScrollView {
-                follows-focus: true;
                 x: 0;
                 width: right.width + 18px;
                 gutter-right: 18px;
@@ -597,9 +590,13 @@ export component WatchDialog inherits Overlay {
                         text: @tr("Aucun événement pour l'instant. Le premier passage fait l'inventaire des appareils présents, sans notification.");
                     }
 
-                    if root.entries.length > 0: Rectangle {
+                    if root.entries.length > 0: WheelThrough {
                         vertical-stretch: 1;
                         min-height: 140px;
+                        list-y: log.content-y;
+                        list-maximum: log.content-height - log.visible-height;
+                        area-maximum: events.content-height - events.visible-height;
+                        area-y <=> events.content-y;
 
                         log := ListView {
                             for entry in root.entries: VerticalLayout {
@@ -619,16 +616,6 @@ export component WatchDialog inherits Overlay {
                                     text: entry.text;
                                 }
                             }
-                        }
-
-                        WheelThrough {
-                            x: 0;
-                            y: 0;
-                            width: parent.width - 14px;
-                            list-y: log.content-y;
-                            list-maximum: log.content-height - log.visible-height;
-                            area-maximum: events.content-height - events.visible-height;
-                            area-y <=> events.content-y;
                         }
                     }
                 }

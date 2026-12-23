@@ -160,7 +160,6 @@ export component DiagnoseDialog inherits Overlay {
         vertical-stretch: 1;
 
         results := ScrollView {
-            follows-focus: true;
             x: 0;
             width: body.width + 18px;
             gutter-right: 18px;
@@ -335,9 +334,13 @@ export component DiagnoseDialog inherits Overlay {
                         }
                     }
 
-                    Rectangle {
+                    WheelThrough {
                         vertical-stretch: 1;
                         min-height: 90px;
+                        list-y: list.content-y;
+                        list-maximum: list.content-height - list.visible-height;
+                        area-maximum: results.content-height - results.visible-height;
+                        area-y <=> results.content-y;
 
                         list := ListView {
                             for outage in root.outages: HorizontalLayout {
@@ -363,16 +366,6 @@ export component DiagnoseDialog inherits Overlay {
                                     text: outage.lost;
                                 }
                             }
-                        }
-
-                        WheelThrough {
-                            x: 0;
-                            y: 0;
-                            width: parent.width - 14px;
-                            list-y: list.content-y;
-                            list-maximum: list.content-height - list.visible-height;
-                            area-maximum: results.content-height - results.visible-height;
-                            area-y <=> results.content-y;
                         }
                     }
                 }

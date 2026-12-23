@@ -323,7 +323,6 @@ export component ScrollBody inherits Rectangle {
     min-height: 50px;
 
     area := ScrollView {
-        follows-focus: true;
         x: 0;
         width: root.width + 18px;
         gutter-right: 18px;
@@ -402,7 +401,6 @@ export component SettingsDialog inherits Overlay {
         vertical-stretch: 1;
 
         settings-scroll := ScrollView {
-            follows-focus: true;
             x: -24px;
             width: parent.width + 48px;
 

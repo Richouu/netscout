@@ -407,19 +407,6 @@ export global Theme {
 }
 
 /// Icônes Phosphor (24 × 24), à colorer avec `colorize`.
-/// Place de la commande qui vient de recevoir le focus : la zone qui la contient défile jusqu'à elle.
-export global FocusPlace {
-    out property <Point> at;
-    out property <length> height;
-    out property <int> turn;
-
-    public function moved(at: Point, height: length) {
-        self.at = at;
-        self.height = height;
-        self.turn += 1;
-    }
-}
-
 export global Icons {
     out property <image> search: @image-url("icons/search.svg");
     out property <image> zoom-in: @image-url("icons/zoom-in.svg");

@@ -133,9 +133,13 @@ export component PortsDialog inherits Overlay {
             text: root.info;
         }
 
-        Rectangle {
+        WheelThrough {
             vertical-stretch: 1;
             min-height: 60px;
+            list-y: found.content-y;
+            list-maximum: found.content-height - found.visible-height;
+            area-maximum: body.maximum;
+            area-y <=> body.content-y;
 
             found := ListView {
                 for line in root.found: Text {
@@ -144,16 +148,6 @@ export component PortsDialog inherits Overlay {
                     color: Theme.text;
                     text: line;
                 }
-            }
-
-            WheelThrough {
-                x: 0;
-                y: 0;
-                width: parent.width - 14px;
-                list-y: found.content-y;
-                list-maximum: found.content-height - found.visible-height;
-                area-maximum: body.maximum;
-                area-y <=> body.content-y;
             }
         }
     }

@@ -1,6 +1,6 @@
 // Zones et listes qui défilent : une barre fine et discrète, plus foncée sous la souris.
 
-import { FocusPlace, Icon, Icons, Theme } from "types.slint";
+import { Icon, Icons, Theme } from "types.slint";
 
 /// Petite flèche au bout d'une barre, montrée au survol : un clic avance d'un petit pas.
 component ScrollArrow inherits TouchArea {
@@ -109,9 +109,6 @@ export component ScrollView {
     /// Place gardée hors du contenu pour chaque barre ; sans elle, la barre passe par-dessus.
     in property <length> gutter-right;
     in property <length> gutter-bottom;
-    /// Défile jusqu'à la commande choisie au clavier. Les boutons `large`, en bas des fenêtres et hors
-    /// de la zone, ne comptent pas.
-    in property <bool> follows-focus;
     out property <length> visible-width <=> flickable.width;
     out property <length> visible-height <=> flickable.height;
     in-out property <length> content-width <=> flickable.content-width;
@@ -120,22 +117,6 @@ export component ScrollView {
     in-out property <length> content-y <=> flickable.content-y;
 
     callback scrolled <=> flickable.flicked;
-
-    property <int> focus-turn: root.follows-focus ? FocusPlace.turn : 0;
-    changed focus-turn => {
-        self.reveal(FocusPlace.at.x - self.absolute-position.x, FocusPlace.at.y - self.absolute-position.y, FocusPlace.height);
-    }
-
-    function reveal(x: length, top: length, height: length) {
-        if x < 0px || x > self.width {
-            return;
-        }
-        if top < 6px {
-            self.content-y = min(0px, self.content-y + 6px - top);
-        } else if top + height > self.visible-height - 6px {
-            self.content-y = max(min(0px, self.visible-height - self.content-height), self.content-y - min(top - 6px, top + height + 6px - self.visible-height));
-        }
-    }
 
     min-width: 50px;
     min-height: 50px;
@@ -188,23 +169,45 @@ export component ListView inherits ScrollView {
     @children
 }
 
-/// Posé sur une liste placée dans une zone qui défile : au bout de la liste, la molette fait
-/// défiler la zone.
+/// Autour d'une liste placée dans une zone qui défile : au bout de la liste, la molette fait défiler
+/// la zone.
 export component WheelThrough inherits TouchArea {
     in property <length> list-y;
     in property <length> list-maximum;
     in property <length> area-maximum;
     in-out property <length> area-y;
 
-    scroll-event(event) => {
-        if event.delta-y < 0 && root.list-y <= 1px - root.list-maximum && root.area-y > -root.area-maximum {
-            root.area-y = max(-root.area-maximum, root.area-y + event.delta-y);
-            return accept;
+    /// Dernier pointeur vu, souris ou doigt : au doigt, la liste reçoit elle-même le glissement.
+    property <bool> mouse;
+
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.move {
+            root.mouse = event.touch-finger-id == 0;
         }
-        if event.delta-y > 0 && root.list-y >= -1px && root.area-y < 0 {
-            root.area-y = min(0px, root.area-y + event.delta-y);
-            return accept;
+    }
+
+    @children
+
+    TouchArea {
+        x: 0;
+        y: 0;
+        width: parent.width - 14px;
+        enabled: root.mouse;
+        pointer-event(event) => {
+            if event.touch-finger-id != 0 {
+                root.mouse = false;
+            }
         }
-        reject
+        scroll-event(event) => {
+            if event.delta-y < 0 && root.list-y <= 1px - root.list-maximum && root.area-y > -root.area-maximum {
+                root.area-y = max(-root.area-maximum, root.area-y + event.delta-y);
+                return accept;
+            }
+            if event.delta-y > 0 && root.list-y >= -1px && root.area-y < 0 {
+                root.area-y = min(0px, root.area-y + event.delta-y);
+                return accept;
+            }
+            reject
+        }
     }
 }

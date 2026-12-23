@@ -13,6 +13,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
+use i_slint_core::input::TouchPhase;
+use i_slint_core::lengths::LogicalPoint;
+use i_slint_core::platform::InternalEvent;
 use netscout_core::favorites::Favorites;
 use netscout_core::history::{History, Snapshot};
 use netscout_core::host::{Detection, HostRecord, HostStatus};
@@ -1545,6 +1548,11 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                         .map(|list| list.absolute_position().y)
                 });
                 let position = LogicalPosition::new(x, top.expect("liste") + 20.0);
+                ui.run(move |window| {
+                    window
+                        .window()
+                        .dispatch_event(WindowEvent::PointerMoved { position });
+                });
                 for _ in 0..12 {
                     ui.run(move |window| {
                         window
@@ -1559,6 +1567,27 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                 }
                 ui.settle();
             };
+            let finger = |from: f32, to: f32| {
+                for step in 0..=11 {
+                    let phase = match step {
+                        0 => TouchPhase::Started,
+                        11 => TouchPhase::Ended,
+                        _ => TouchPhase::Moved,
+                    };
+                    let y = from + (to - from) * (step.min(10) as f32) / 10.0;
+                    ui.run(move |window| {
+                        window.window().dispatch_event(WindowEvent::internal(
+                            InternalEvent::Touch {
+                                id: 7,
+                                position: LogicalPoint::new(700.0, y),
+                                phase,
+                            },
+                        ));
+                    });
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::thread::sleep(Duration::from_secs(1));
+            };
             for height in [659.0, 900.0] {
                 ui.run(move |window| {
                     window.window().set_size(LogicalSize::new(967.0, height));
@@ -1566,14 +1595,34 @@ fn the_wheel_reaches_the_end_of_long_lists() {
                 });
                 // Le journal est lu à l'ouverture, puis toutes les cinq secondes.
                 std::thread::sleep(Duration::from_secs(1));
-                wheel_down(700.0);
                 let limit = ui.place("Fermer").unwrap().0.y - 12.0;
+                // Au doigt, la liste défile elle-même : ici, rien d'autre ne peut défiler.
+                if height == 900.0 {
+                    let first = bottom("poste-1 ").unwrap();
+                    finger(limit - 20.0, limit - 100.0);
+                    let moved = bottom("poste-1 ");
+                    assert!(
+                        moved.is_none_or(|y| y < first - 40.0),
+                        "glissement : {first} puis {moved:?}"
+                    );
+                }
+                wheel_down(700.0);
                 for wait in [0, 6] {
                     std::thread::sleep(Duration::from_secs(wait));
                     let end = bottom("poste-500 ");
                     assert!(
                         end.is_some_and(|end| end <= limit + 1.0),
                         "journal, {height}, après {wait} s : {end:?} pour {limit}"
+                    );
+                }
+                // Après la souris, le premier contact rend la main au doigt.
+                if height == 900.0 {
+                    finger(limit - 60.0, limit - 40.0);
+                    finger(limit - 100.0, limit - 20.0);
+                    let moved = bottom("poste-500 ");
+                    assert!(
+                        moved.is_none_or(|y| y > limit + 20.0),
+                        "glissement au bout : {moved:?} pour {limit}"
                     );
                 }
                 ui.key(Key::Escape);
