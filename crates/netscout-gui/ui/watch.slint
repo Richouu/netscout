@@ -2,7 +2,7 @@
 // notifications, tâche de fond et journal des arrivées et départs. Sous chaque réglage, une
 // ligne courte ; son explication complète s'ouvre avec le bouton « ? » à côté de son titre.
 
-import { ListView, ScrollView, WheelThrough } from "scroll.slint";
+import { FocusWatch, ListView, ScrollView, WheelThrough } from "scroll.slint";
 import { Button, CheckBox, LineEdit } from "controls.slint";
 import { Theme, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 import { Overlay } from "dialogs.slint";
@@ -95,6 +95,10 @@ component HelpButton inherits Rectangle {
     accessible-label: root.open ? @tr("Masquer l'explication") : @tr("Explication");
     accessible-action-default => {
         root.clicked();
+    }
+
+    FocusWatch {
+        active: focus.has-focus;
     }
 
     if focus.has-focus: Rectangle {

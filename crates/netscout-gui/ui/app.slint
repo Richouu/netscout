@@ -1,5 +1,5 @@
 import { Palette } from "std-widgets.slint";
-import { ListView, ScrollView } from "scroll.slint";
+import { ListView, ScrollFocus, ScrollView } from "scroll.slint";
 import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Icon, Icons, Labels, MonitorKind, NameRow, NameSourceKind, Phase, Question, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, Theme } from "types.slint";
 import { HostRowView, Layout, TableHeader } from "table.slint";
 import { DetailsPanel } from "details.slint";
@@ -559,8 +559,9 @@ export component AppWindow inherits Window {
     in property <Question> question: Question.none;
     in property <string> question-target;
     property <bool> save-question: root.question == Question.save-settings || root.question == Question.save-watch || root.question == Question.save-network;
+    property <bool> dialog-open: root.question != Question.none || root.history-open || root.settings-open || root.watch-open || root.diagnose-open || root.changelog-open || root.ports-open || root.free-open || root.speed-open || root.network-open || root.net-shares-open || root.dhcp-open || root.about-open;
     /// Un dialogue ou un menu est ouvert par-dessus la fenêtre : Échap ne ferme que lui.
-    property <bool> covered: root.question != Question.none || root.history-open || root.settings-open || root.watch-open || root.diagnose-open || root.changelog-open || root.ports-open || root.free-open || root.speed-open || root.network-open || root.net-shares-open || root.dhcp-open || root.about-open || context-popup.is-open || others-popup.is-open || recent-popup.is-open || more-popup.is-open || files-popup.is-open || zoom-popup.is-open;
+    property <bool> covered: root.dialog-open || context-popup.is-open || others-popup.is-open || recent-popup.is-open || more-popup.is-open || files-popup.is-open || zoom-popup.is-open;
     in property <MonitorKind> monitor-kind: MonitorKind.none;
     in property <string> monitor-ip;
     in property <bool> monitor-running;
@@ -837,6 +838,16 @@ export component AppWindow inherits Window {
                     root.about-open = true;
                 }
             }
+        }
+    }
+
+    // Quand plus rien n'a le clavier, Tab part du début de la fenêtre : un dialogue ouvert le garde.
+    FocusScope {
+        width: 0;
+        height: 0;
+        enabled: root.dialog-open;
+        focus-gained => {
+            ScrollFocus.lost += 1;
         }
     }
 

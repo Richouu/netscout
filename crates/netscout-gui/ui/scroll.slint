@@ -2,6 +2,30 @@
 
 import { Icon, Icons, Theme } from "types.slint";
 
+/// Slint retire le clavier à une commande sortie d'une zone qui défile, et plus aucune touche
+/// n'arrive au dialogue, pas même Échap. La zone le signale ici, et le dialogue reprend le clavier.
+export global ScrollFocus {
+    in-out property <Point> at;
+    in-out property <length> height;
+    in-out property <int> moves;
+    in-out property <int> lost;
+}
+
+/// Dans une commande : signale son déplacement tant qu'elle a le clavier (`active`).
+export component FocusWatch inherits Rectangle {
+    in property <bool> active;
+
+    property <length> top: self.absolute-position.y;
+
+    changed top => {
+        if root.active {
+            ScrollFocus.at = self.absolute-position;
+            ScrollFocus.height = self.height;
+            ScrollFocus.moves += 1;
+        }
+    }
+}
+
 /// Petite flèche au bout d'une barre, montrée au survol : un clic avance d'un petit pas.
 component ScrollArrow inherits TouchArea {
     in property <image> icon;
@@ -117,6 +141,18 @@ export component ScrollView {
     in-out property <length> content-y <=> flickable.content-y;
 
     callback scrolled <=> flickable.flicked;
+
+    property <length> seen-y;
+    property <int> moves: ScrollFocus.moves;
+
+    changed moves => {
+        if flickable.content-y != root.seen-y {
+            root.seen-y = flickable.content-y;
+            if ScrollFocus.at.x >= flickable.absolute-position.x && ScrollFocus.at.x <= flickable.absolute-position.x + flickable.width && (ScrollFocus.at.y + ScrollFocus.height <= flickable.absolute-position.y || ScrollFocus.at.y >= flickable.absolute-position.y + flickable.height) {
+                ScrollFocus.lost += 1;
+            }
+        }
+    }
 
     min-width: 50px;
     min-height: 50px;

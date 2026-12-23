@@ -1726,6 +1726,58 @@ fn the_focused_field_scrolls_into_view() {
     );
 }
 
+/// Un champ sorti de l'écran à la molette perdait le clavier : Échap ne fermait plus le dialogue,
+/// et Tab passait dans la fenêtre derrière.
+#[test]
+fn a_scrolled_dialog_keeps_the_keyboard() {
+    play(
+        "a_scrolled_dialog_keeps_the_keyboard",
+        |_| {},
+        |ui, _| {
+            type Dialog = (&'static str, fn(&AppWindow), fn(&AppWindow) -> bool);
+            let dialogs: [Dialog; 3] = [
+                ("ports", |w| w.invoke_show_ports(), |w| w.get_ports_open()),
+                (
+                    "réglages",
+                    |w| w.invoke_show_settings(),
+                    |w| w.get_settings_open(),
+                ),
+                ("débit", |w| w.invoke_show_speed(), |w| w.get_speed_open()),
+            ];
+            ui.run(|window| window.window().set_size(LogicalSize::new(483.0, 300.0)));
+            for (name, open, is_open) in dialogs {
+                for tab in [false, true] {
+                    ui.run(open);
+                    ui.settle();
+                    // Le premier champ ou bouton du dialogue, puis tout en bas à la molette.
+                    if name != "ports" {
+                        ui.key(Key::Tab);
+                    }
+                    let position = LogicalPosition::new(240.0, 150.0);
+                    for _ in 0..3 {
+                        ui.run(move |window| {
+                            let window = window.window();
+                            window.dispatch_event(WindowEvent::PointerMoved { position });
+                            window.dispatch_event(WindowEvent::PointerScrolled {
+                                position,
+                                delta_x: 0.0,
+                                delta_y: -5000.0,
+                            });
+                        });
+                        std::thread::sleep(Duration::from_millis(600));
+                    }
+                    if tab {
+                        ui.key(Key::Tab);
+                    }
+                    ui.key(Key::Escape);
+                    ui.settle();
+                    assert!(!ui.run(is_open), "{name}, Tab : {tab}");
+                }
+            }
+        },
+    );
+}
+
 /// À 150 % dans une fenêtre de 1024 × 768 : les boutons du bas restent dans la fenêtre, et la
 /// tâche de fond, plus bas dans la colonne de droite, s'atteint à la molette.
 #[test]

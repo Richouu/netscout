@@ -1,6 +1,6 @@
 // Boutons, champs, cases et listes de la charte commune, et la bulle qui les explique.
 
-import { ScrollView } from "scroll.slint";
+import { FocusWatch, ScrollView } from "scroll.slint";
 import { Icon, Icons, Theme } from "types.slint";
 
 /// Bulle affichée au survol ; la fenêtre la dessine par-dessus tout, sous l'élément ou à sa droite.
@@ -129,6 +129,10 @@ export component Button inherits Rectangle {
         }
     }
 
+    FocusWatch {
+        active: focus.has-focus;
+    }
+
     if focus.has-focus: FocusRing {
         x: -4px;
         y: body.y - 4px;
@@ -196,6 +200,10 @@ export component LineEdit inherits Rectangle {
             root.text = value;
             root.edited(value);
         }
+    }
+
+    FocusWatch {
+        active: root.has-focus;
     }
 
     Rectangle {
@@ -361,6 +369,10 @@ export component CheckBox inherits Rectangle {
         root.toggle();
     }
 
+    FocusWatch {
+        active: focus.has-focus;
+    }
+
     line := HorizontalLayout {
         spacing: 10px;
 
@@ -493,6 +505,10 @@ export component ComboBox inherits Rectangle {
             }
             return reject;
         }
+    }
+
+    FocusWatch {
+        active: focus.has-focus;
     }
 
     if focus.has-focus: FocusRing {

@@ -1,6 +1,6 @@
 // Dialogues superposés à la fenêtre : historique des scans, réglages, nouveautés et à propos.
 
-import { ListView, ScrollView } from "scroll.slint";
+import { ListView, ScrollFocus, ScrollView } from "scroll.slint";
 import { Button, CheckBox, ComboBox, LineEdit, ReadOnlyText } from "controls.slint";
 import { HistoryEntry, NetShareRow, ReleaseNotes, SettingsForm, Theme } from "types.slint";
 import { Disclosure } from "widgets.slint";
@@ -27,6 +27,14 @@ export component Overlay inherits Rectangle {
     }
 
     background: Theme.veil;
+
+    property <int> lost-focus: ScrollFocus.lost;
+
+    changed lost-focus => {
+        if !root.covered {
+            scope.focus();
+        }
+    }
 
     changed covered => {
         if !root.covered {
