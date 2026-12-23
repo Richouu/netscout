@@ -1781,6 +1781,66 @@ fn a_scrolled_dialog_keeps_the_keyboard() {
     );
 }
 
+/// Le tableau, déjà défilé derrière un dialogue, ne fait pas perdre le clavier à un champ du
+/// dialogue qui bouge sans sortir de l'écran.
+#[test]
+fn a_visible_field_keeps_the_keyboard_when_its_dialog_scrolls() {
+    play(
+        "a_visible_field_keeps_the_keyboard_when_its_dialog_scrolls",
+        |paths| save_scan(paths, SCAN, (1..=60).map(host).collect()),
+        |ui, _| {
+            let wheel = |x: f32, y: f32, delta_y: f32| {
+                ui.run(move |window| {
+                    let position = LogicalPosition::new(x, y);
+                    let window = window.window();
+                    window.dispatch_event(WindowEvent::PointerMoved { position });
+                    window.dispatch_event(WindowEvent::PointerScrolled {
+                        position,
+                        delta_x: 0.0,
+                        delta_y,
+                    });
+                });
+                std::thread::sleep(Duration::from_millis(600));
+            };
+            open_scan(&ui);
+            ui.run(|window| window.window().set_size(LogicalSize::new(700.0, 360.0)));
+            ui.settle();
+            wheel(400.0, 280.0, -200.0);
+            assert!(!ui.shown("192.0.2.1"), "le tableau n'a pas défilé");
+            ui.run(|window| {
+                window.invoke_show_ports();
+                let found: Vec<SharedString> =
+                    (1..=30).map(|n| format!("Port {n}").into()).collect();
+                window.set_ports_found(ModelRc::from(Rc::new(VecModel::from(found))));
+            });
+            ui.settle();
+            ui.key("7");
+            let field = |typed: &'static str| {
+                ui.run(move |window| {
+                    ElementQuery::from_root(window)
+                        .match_accessible_role(AccessibleRole::TextInput)
+                        .find_all()
+                        .into_iter()
+                        .find(|field| field.accessible_value().is_some_and(|v| v == typed))
+                        .map(|field| field.absolute_position().y)
+                })
+            };
+            let before = field("7").expect("adresse");
+            wheel(350.0, 180.0, -12.0);
+            let after = field("7").expect("adresse");
+            assert!(
+                after < before,
+                "le dialogue n'a pas défilé : {before}, {after}"
+            );
+            ui.key("8");
+            assert!(
+                field("78").is_some(),
+                "clavier perdu, champ de {before} à {after}"
+            );
+        },
+    );
+}
+
 /// À 150 % dans une fenêtre de 1024 × 768 : les boutons du bas restent dans la fenêtre, et la
 /// tâche de fond, plus bas dans la colonne de droite, s'atteint à la molette.
 #[test]

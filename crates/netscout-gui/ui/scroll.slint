@@ -13,6 +13,8 @@ export global ScrollFocus {
     in-out property <Point> at;
     in-out property <length> height;
     in-out property <int> moves;
+    /// La commande vient de prendre le clavier : rien n'a encore bougé.
+    in-out property <bool> taken;
     in-out property <int> lost;
 }
 
@@ -22,12 +24,25 @@ export component FocusWatch inherits Rectangle {
 
     property <length> top: self.absolute-position.y;
 
-    changed top => {
+    function report(taken: bool) {
         if root.active {
             ScrollFocus.at = self.absolute-position;
             ScrollFocus.height = self.height;
+            ScrollFocus.taken = taken;
             ScrollFocus.moves += 1;
         }
+    }
+
+    init => {
+        root.report(true);
+    }
+
+    changed active => {
+        root.report(true);
+    }
+
+    changed top => {
+        root.report(false);
     }
 }
 
@@ -147,16 +162,22 @@ export component ScrollView {
 
     callback scrolled <=> flickable.flicked;
 
+    // Place de la commande dans le contenu, relevée à chaque fois : si elle n'a pas changé alors que
+    // le contenu a défilé, la commande fait partie de cette zone et non d'une autre, derrière ou à côté.
     property <length> seen-y;
+    property <length> seen-place;
     property <int> moves: ScrollFocus.moves;
 
-    changed moves => {
-        if flickable.content-y != root.seen-y {
-            root.seen-y = flickable.content-y;
-            if ScrollFocus.at.x >= flickable.absolute-position.x && ScrollFocus.at.x <= flickable.absolute-position.x + flickable.width && (ScrollFocus.at.y + ScrollFocus.height <= flickable.absolute-position.y || ScrollFocus.at.y >= flickable.absolute-position.y + flickable.height) {
-                ScrollFocus.lost += 1;
-            }
+    function follow(place: length) {
+        if !ScrollFocus.taken && flickable.content-y != root.seen-y && abs(place - root.seen-place) < 1px && (ScrollFocus.at.y + ScrollFocus.height <= flickable.absolute-position.y || ScrollFocus.at.y >= flickable.absolute-position.y + flickable.height) {
+            ScrollFocus.lost += 1;
         }
+        root.seen-y = flickable.content-y;
+        root.seen-place = place;
+    }
+
+    changed moves => {
+        root.follow(ScrollFocus.at.y - flickable.absolute-position.y - flickable.content-y);
     }
 
     min-width: 50px;
