@@ -623,7 +623,7 @@ fn a_slow_background_failure_shows_the_real_state() {
             // Écrit par un shell : ce processus ne garde pas le script ouvert en écriture.
             let written = Command::new("/bin/sh")
                 .current_dir(dir.join("bin"))
-                .args(["-c", "rm systemctl && printf '#!/bin/sh\\n/bin/sleep 1\\nexit 1\\n' > systemctl && chmod +x systemctl"])
+                .args(["-c", "rm systemctl && printf '#!/bin/sh\\n/bin/sleep 3\\nexit 1\\n' > systemctl && chmod +x systemctl"])
                 .status()
                 .unwrap();
             assert!(written.success());
@@ -1361,6 +1361,62 @@ fn a_long_recent_list_scrolls_in_a_small_window() {
                     .recent_ranges
                     .is_empty()
             );
+        },
+    );
+}
+
+/// Une petite liste trop haute se fait défiler à la souris sans se fermer ; un choix la ferme.
+#[test]
+fn scrolling_a_menu_keeps_it_open() {
+    play(
+        "scrolling_a_menu_keeps_it_open",
+        |paths| save_scan(paths, SCAN, vec![host(5)]),
+        |ui, _| {
+            // Flèche du bas, puis piste : `bottom` est le bas de la liste, `right` son bord droit.
+            let scroll = |first: &str, last: &str, right: f32, bottom: f32| {
+                assert!(!ui.shown(last), "{last} devrait dépasser");
+                let y = || ui.place(first).expect("la liste reste ouverte").0.y;
+                let start = y();
+                ui.click_at(LogicalPosition::new(right - 7.0, bottom - 7.0));
+                assert!((y() - start + 10.0).abs() < 1.0, "flèche");
+                for _ in 0..3 {
+                    ui.click_at(LogicalPosition::new(right - 7.0, bottom - 18.0));
+                }
+                ui.place(last).expect("la liste reste ouverte")
+            };
+
+            const LAST: &str = "Copier toutes les informations";
+            open_scan(&ui);
+            ui.run(|window| window.window().set_size(LogicalSize::new(880.0, 380.0)));
+            ui.settle();
+            let (corner, size) = ui.place("192.0.2.5").unwrap();
+            let position = LogicalPosition::new(corner.x + 5.0, corner.y + size.height / 2.0);
+            ui.run(move |window| {
+                let button = PointerEventButton::Right;
+                let window = window.window();
+                window.dispatch_event(WindowEvent::PointerMoved { position });
+                window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                window.dispatch_event(WindowEvent::PointerReleased { position, button });
+            });
+            ui.settle();
+            let (corner, size) = scroll("Détails", LAST, position.x + 290.0, 380.0 - 8.0);
+            let last = 8.0 + corner.y + size.height / 2.0;
+            assert!(last < 380.0 - 8.0, "dernière ligne visible : {last}");
+            ui.click_at(LogicalPosition::new(position.x + 60.0, last));
+            assert!(!ui.shown(LAST), "un choix ferme la liste");
+
+            ui.run(|window| window.window().set_size(LogicalSize::new(880.0, 300.0)));
+            ui.settle();
+            let (button, _) = ui.place("Niveau de zoom").unwrap();
+            let left = (button.x - 30.0).min(880.0 - 150.0 - 8.0);
+            ui.click("Niveau de zoom");
+            let (corner, size) = scroll("200 %", "50 %", left + 150.0, button.y - 6.0);
+            ui.click_at(LogicalPosition::new(
+                left + 40.0,
+                8.0 + corner.y + size.height / 2.0,
+            ));
+            assert_eq!(ui.run(|window| window.get_zoom_percent()), 50);
+            assert!(!ui.shown("67 %"), "un choix ferme la liste");
         },
     );
 }

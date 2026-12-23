@@ -1472,6 +1472,7 @@ export component AppWindow inherits Window {
 
     // Menu du clic droit sur un appareil.
     context-popup := PopupWindow {
+        close-policy: close-on-click-outside;
         x: min(root.context-x, root.width - self.width - 8px);
         y: max(8px, min(root.context-y, root.height - self.height - 8px));
         width: 290px;
@@ -1507,6 +1508,7 @@ export component AppWindow inherits Window {
                     text: @tr("Détails");
                     activated => {
                         root.select-host(root.context-row.ip);
+                        context-popup.close();
                     }
                 }
 
@@ -1517,6 +1519,7 @@ export component AppWindow inherits Window {
                     danger: offer.action == ActionKind.reboot || offer.action == ActionKind.shutdown;
                     activated => {
                         root.row-action(root.context-row.ip, offer.action);
+                        context-popup.close();
                     }
                 }
 
@@ -1527,6 +1530,7 @@ export component AppWindow inherits Window {
                     text: root.context-row.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
                     activated => {
                         root.toggle-favorite(root.context-row.ip);
+                        context-popup.close();
                     }
                 }
 
@@ -1537,6 +1541,7 @@ export component AppWindow inherits Window {
                     text: @tr("Copier l'adresse IP");
                     activated => {
                         root.copy-text(root.context-row.ip);
+                        context-popup.close();
                     }
                 }
 
@@ -1545,6 +1550,7 @@ export component AppWindow inherits Window {
                     text: @tr("Copier l'adresse MAC");
                     activated => {
                         root.copy-text(root.context-row.mac);
+                        context-popup.close();
                     }
                 }
 
@@ -1553,6 +1559,7 @@ export component AppWindow inherits Window {
                     text: @tr("Copier le nom");
                     activated => {
                         root.copy-text(root.context-row.name);
+                        context-popup.close();
                     }
                 }
 
@@ -1561,6 +1568,7 @@ export component AppWindow inherits Window {
                     text: root.context-row.nas-url != "" ? @tr("Copier le lien du NAS") : @tr("Copier l'adresse web");
                     activated => {
                         root.copy-text(root.context-row.nas-url != "" ? root.context-row.nas-url : root.context-row.web-url);
+                        context-popup.close();
                     }
                 }
 
@@ -1569,6 +1577,7 @@ export component AppWindow inherits Window {
                     text: @tr("Copier toutes les informations");
                     activated => {
                         root.copy-host-info(root.context-row.ip);
+                        context-popup.close();
                     }
                 }
             }
@@ -1577,6 +1586,7 @@ export component AppWindow inherits Window {
 
     // « Autres » : les actions de la fiche qui n'y ont pas de bouton. Flèches, Entrée et Échap.
     others-popup := PopupWindow {
+        close-policy: close-on-click-outside;
         x: root.width - root.margin - self.width - 16px;
         y: max(8px, min(root.others-y + 6px, root.height - self.height - 8px));
         width: 300px;
@@ -1695,6 +1705,7 @@ export component AppWindow inherits Window {
 
     // « Plus », dans la barre de gauche.
     more-popup := PopupWindow {
+        close-policy: close-on-click-outside;
         x: sidebar.width + 4px;
         y: max(8px, min(root.side-y, root.height - self.height - 8px));
         width: 210px;
@@ -1809,6 +1820,7 @@ export component AppWindow inherits Window {
 
     // Niveaux de zoom, au-dessus du bouton du pied de fenêtre.
     zoom-popup := PopupWindow {
+        close-policy: close-on-click-outside;
         x: min(zoom-button.absolute-position.x - content.absolute-position.x - 30px, root.width - self.width - 8px);
         y: zoom-button.absolute-position.y - content.absolute-position.y - self.height - 6px;
         width: 150px;
@@ -1861,6 +1873,7 @@ export component AppWindow inherits Window {
                 step-touch := TouchArea {
                     clicked => {
                         root.set-zoom(step);
+                        zoom-popup.close();
                     }
                 }
             }
