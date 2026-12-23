@@ -110,6 +110,7 @@ Licenses
 --------
 
 NetScout is free software under the GNU GPL, version 3 or later
-(LICENSE.txt). The Noto fonts are under the SIL Open Font License 1.1
-(OFL.txt). The licenses of the bundled libraries are listed in
+(LICENSE.txt). The Inter and Noto Sans Mono fonts are under the SIL Open Font
+License 1.1 (OFL.txt), the Phosphor icons under the MIT License
+(Phosphor-LICENSE.txt). The licenses of the bundled libraries are listed in
 LICENSE.dependencies.txt.

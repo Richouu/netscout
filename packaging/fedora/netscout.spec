@@ -12,7 +12,8 @@ Summary(fr):    Scanner réseau graphique, équivalent d'Advanced IP Scanner
 
 # NetScout est sous GPL-3.0-or-later. Licences des crates embarquées (détail par crate dans
 # LICENSE.dependencies) : quand une crate offre un choix « A OR B », MIT ou Apache-2.0 déjà
-# présents sont retenus ; Slint est pris sous GPL-3.0-only. Polices Noto embarquées : OFL-1.1.
+# présents sont retenus ; Slint est pris sous GPL-3.0-only. Polices embarquées (Inter,
+# Noto Sans Mono) : OFL-1.1 ; icônes Phosphor : MIT.
 License:        GPL-3.0-or-later AND GPL-3.0-only AND OFL-1.1 AND Apache-2.0 AND MIT AND Unicode-3.0 AND BSD-3-Clause AND BSD-2-Clause AND Zlib AND ISC AND BSL-1.0 AND MPL-2.0
 Source0:        %{name}-%{version}.tar.gz
 Source1:        %{name}-%{version}-vendor.tar.gz
@@ -90,6 +91,7 @@ install -Dpm 0644 packaging/org.netscout.NetScout.metainfo.xml \
     %{buildroot}%{_metainfodir}/org.netscout.NetScout.metainfo.xml
 install -Dpm 0644 vendor/LICENSE.dependencies LICENSE.dependencies
 install -Dpm 0644 crates/netscout-gui/ui/fonts/OFL.txt OFL.txt
+install -Dpm 0644 crates/netscout-gui/ui/icons/Phosphor-LICENSE.txt Phosphor-LICENSE.txt
 
 %check
 export RUSTFLAGS="%{?build_rustflags}%{!?build_rustflags:-Copt-level=3 -Cdebuginfo=2}"
@@ -98,7 +100,7 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/org.netscout.NetScout
 appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/org.netscout.NetScout.metainfo.xml
 
 %files
-%license LICENSE LICENSE.dependencies OFL.txt
+%license LICENSE LICENSE.dependencies OFL.txt Phosphor-LICENSE.txt
 %{_bindir}/netscout
 %{_bindir}/netscout-cli
 %dir %{_libexecdir}/netscout

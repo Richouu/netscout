@@ -42,6 +42,7 @@ crlf "$root/packaging/windows/LISEZMOI.txt" "$stage/LISEZMOI.txt"
 crlf "$root/packaging/windows/README.txt" "$stage/README.txt"
 crlf "$root/LICENSE" "$stage/LICENSE.txt"
 crlf "$root/crates/netscout-gui/ui/fonts/OFL.txt" "$stage/OFL.txt"
+crlf "$root/crates/netscout-gui/ui/icons/Phosphor-LICENSE.txt" "$stage/Phosphor-LICENSE.txt"
 # Le .zip est la version portable : réglages et historique dans son dossier.
 crlf "$root/packaging/windows/portable.txt" "$stage/portable.txt"
 (cd "$root" && cargo metadata --locked --format-version 1 --filter-platform "$target") | python3 -c '

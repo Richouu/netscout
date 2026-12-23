@@ -207,7 +207,7 @@ export struct ShareRow {
     printer: bool,
 }
 
-/// Ligne de Scan › Partages du réseau : un serveur (`share` vide), puis ses partages disque.
+/// Ligne des partages du réseau : un serveur (`share` vide), puis ses partages disque.
 export struct NetShareRow {
     ip: string,
     share: string,
@@ -357,35 +357,56 @@ export struct ReleaseNotes {
     items: [string],
 }
 
-/// Couleurs de l'application, déclinées en thème clair et sombre à partir de la palette du style.
+/// Couleurs de la charte commune, en clair et en sombre. Le thème suit le système.
 export global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
-    out property <brush> accent: Palette.accent-background;
-    /// Fond des barres (en-tête, pied) et des en-têtes de tableau.
-    out property <brush> surface: dark ? #1c2128 : #f4f6f9;
-    /// Fond des cartes : tableau, panneau, menus.
-    out property <brush> card: dark ? #22272e : #ffffff;
-    out property <brush> border: dark ? #373e47 : #dde1e6;
-    /// Contour d'un bouton posé sur un fond de barre.
-    out property <brush> button-border: dark ? #6e7781 : #8c959f;
-    out property <brush> row-alt: dark ? #262c34 : #f8f9fb;
-    out property <brush> hover: dark ? #2d3440 : #eef3fb;
-    out property <brush> selected: dark ? #1f3a5f : #dbe8fb;
-    out property <brush> muted: dark ? #9aa4b0 : #5f6b7a;
-    out property <brush> online: dark ? #3fb950 : #1f883d;
-    out property <brush> online-soft: dark ? #1f3a26 : #dcf5e3;
-    out property <brush> offline: dark ? #8b949e : #8c959f;
-    out property <brush> offline-soft: dark ? #2d333b : #eef0f2;
-    out property <brush> new-soft: dark ? #1f3a5f : #dbe8fb;
-    out property <brush> danger: dark ? #ff7b72 : #cf222e;
-    out property <brush> danger-soft: dark ? #3d1f22 : #ffebe9;
-    /// Texte posé sur un fond `danger`.
-    out property <brush> on-danger: dark ? #1c2128 : #ffffff;
-    out property <brush> link: dark ? #58a6ff : #0969da;
-    out property <length> radius: 8px;
+    /// Fond de la page.
+    out property <brush> page: dark ? #161a22 : #f5f6f9;
+    /// Fond des cartes, des boutons, des fenêtres internes et des listes.
+    out property <brush> card: dark ? #1f242e : #ffffff;
+    out property <brush> field: dark ? #161a22 : #ffffff;
+    out property <brush> border: dark ? #2e3542 : #e3e6ec;
+    /// Bordure des petites listes ouvertes, posées sur le contenu.
+    out property <brush> menu-border: dark ? #2e3542 : #c3cad6;
+    /// Trait entre deux lignes du tableau, plus léger que les bordures.
+    out property <brush> row-line: dark ? #2e3542 : #f0f2f7;
+    out property <brush> hover: dark ? #272d39 : #f0f2f7;
+    /// Fond de la ligne ou du filtre choisi.
+    out property <brush> selected: dark ? #26335c : #e8edfd;
+    out property <brush> text: dark ? #eef1f6 : #161b26;
+    out property <brush> muted: dark ? #a3aec0 : #5b6577;
+    out property <brush> link: dark ? #a9bbff : #2b46b5;
+    /// Bouton principal, cadre d'un choix.
+    out property <brush> accent: dark ? #4969ed : #3b5bdb;
+    out property <brush> accent-hover: dark ? #5878f7 : #314fc4;
+    out property <brush> on-accent: #ffffff;
+    out property <brush> progress: dark ? #5c7cfa : #3b5bdb;
+    out property <brush> progress-track: dark ? #2d3b69 : #cdd8fb;
+    out property <brush> neutral: dark ? #8491a8 : #7a869c;
+    out property <brush> neutral-soft: dark ? #363e4c : #dfe3ea;
+    out property <brush> online: dark ? #5fcf8b : #1d8348;
+    out property <brush> alert: dark ? #f5a940 : #a35700;
+    out property <brush> alert-soft: dark ? #2c2517 : #fff6e6;
+    out property <brush> alert-border: dark ? #574421 : #f3d6a3;
+    out property <brush> danger: dark ? #ff7b7b : #c42b2b;
+    out property <brush> danger-soft: dark ? #2d1c20 : #fdefef;
+    out property <brush> danger-border: dark ? #5c2d32 : #f0bcbc;
+    out property <brush> star: #d99a1c;
+    /// Fond assombri derrière une fenêtre interne.
+    out property <brush> veil: #0b122299;
+    /// Barre de gauche : la couleur propre à NetScout n'y colore que l'icône de la page ouverte.
+    out property <brush> side: dark ? #0e1626 : #14213d;
+    out property <brush> side-open: dark ? #1f2f52 : #22335a;
+    out property <brush> side-hover: #ffffff0d;
+    out property <brush> side-line: #ffffff1f;
+    out property <brush> side-text: dark ? #9fadc8 : #aebbd6;
+    out property <brush> side-muted: #93a2c4;
+    out property <brush> side-icon: #6fd0e6;
+    out property <brush> side-focus: #8fa8ff;
+    out property <length> radius: 12px;
 }
 
-/// Icônes au trait (24 × 24), à colorer avec `colorize`.
+/// Icônes Phosphor (24 × 24), à colorer avec `colorize`.
 export global Icons {
     out property <image> search: @image-url("icons/search.svg");
     out property <image> zoom-in: @image-url("icons/zoom-in.svg");
@@ -400,11 +421,36 @@ export global Icons {
     out property <image> external: @image-url("icons/external.svg");
     out property <image> chevron-down: @image-url("icons/chevron-down.svg");
     out property <image> chevron-right: @image-url("icons/chevron-right.svg");
-    out property <image> minus: @image-url("icons/minus.svg");
-    out property <image> plus: @image-url("icons/plus.svg");
     out property <image> close: @image-url("icons/x.svg");
     out property <image> link: @image-url("icons/link.svg");
     out property <image> server: @image-url("icons/server.svg");
+    out property <image> printer: @image-url("icons/printer.svg");
+    out property <image> check: @image-url("icons/check.svg");
+    out property <image> eye: @image-url("icons/eye.svg");
+    out property <image> eye-off: @image-url("icons/eye-off.svg");
+    out property <image> trash: @image-url("icons/trash.svg");
+    out property <image> update: @image-url("icons/update.svg");
+    out property <image> error: @image-url("icons/error.svg");
+    out property <image> devices: @image-url("icons/devices.svg");
+    out property <image> watch: @image-url("icons/binoculars.svg");
+    out property <image> history: @image-url("icons/history.svg");
+    out property <image> free: @image-url("icons/numbers.svg");
+    out property <image> shares: @image-url("icons/folder.svg");
+    out property <image> network: @image-url("icons/network.svg");
+    out property <image> dhcp: @image-url("icons/dhcp.svg");
+    out property <image> diagnose: @image-url("icons/diagnose.svg");
+    out property <image> ports: @image-url("icons/plug.svg");
+    out property <image> speed: @image-url("icons/gauge.svg");
+    out property <image> news: @image-url("icons/news.svg");
+    out property <image> settings: @image-url("icons/settings.svg");
+    out property <image> download: @image-url("icons/download.svg");
+    out property <image> export: @image-url("icons/export.svg");
+    out property <image> report: @image-url("icons/report.svg");
+    out property <image> files: @image-url("icons/files.svg");
+    out property <image> more: @image-url("icons/more.svg");
+    out property <image> quit: @image-url("icons/quit.svg");
+    out property <image> sidebar: @image-url("icons/sidebar.svg");
+
 
     public pure function action(kind: ActionKind) -> image {
         if kind == ActionKind.open-nas {
@@ -435,13 +481,13 @@ export global Icons {
             return @image-url("icons/activity.svg");
         }
         if kind == ActionKind.diagnose {
-            return @image-url("icons/chart.svg");
+            return @image-url("icons/diagnose.svg");
         }
         if kind == ActionKind.port-scan {
-            return @image-url("icons/search.svg");
+            return @image-url("icons/plug.svg");
         }
         if kind == ActionKind.printer-supplies {
-            return @image-url("icons/refresh.svg");
+            return @image-url("icons/drop.svg");
         }
         if kind == ActionKind.traceroute {
             return @image-url("icons/route.svg");
@@ -455,7 +501,7 @@ export global Icons {
 
 /// Icône colorée selon le thème.
 export component Icon inherits Image {
-    in property <brush> tint: Palette.foreground;
+    in property <brush> tint: Theme.text;
     width: 16px;
     height: 16px;
     colorize: root.tint;

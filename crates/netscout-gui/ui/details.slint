@@ -1,8 +1,10 @@
 // Panneau latéral : détails de l'hôte sélectionné, actions, partages et sortie des outils.
 
-import { Button, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { ListView, ScrollView } from "scroll.slint";
+import { Button, LineEdit } from "controls.slint";
 import { ActionKind, HostDetails, Icon, Icons, Labels, MonitorKind, ShareRow, SharesState, Theme } from "types.slint";
-import { Card, CompactButton, IconButton, LinkText } from "widgets.slint";
+import { HostState } from "table.slint";
+import { IconButton, LinkText, Part } from "widgets.slint";
 
 component Secondary inherits Text {
     color: Theme.muted;
@@ -26,10 +28,10 @@ component InfoLine inherits HorizontalLayout {
 
     Text {
         horizontal-stretch: 1;
-        color: Palette.foreground;
+        color: Theme.text;
         wrap: word-wrap;
         font-family: root.mono ? "Noto Sans Mono" : "";
-        font-size: root.mono ? 12px : 0px;
+        font-size: root.mono ? 12px : 13.5px;
         text: root.value;
     }
 }
@@ -66,34 +68,33 @@ export component DetailsPanel inherits Rectangle {
     callback toggle-favorite();
     callback save-favorite();
 
-    background: Theme.surface;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.card;
 
-    Rectangle {
-        x: 0;
-        width: 1px;
-        background: Theme.border;
-    }
-
+    // Le contenu ne suit pas les coins arrondis : il garde une marge en bas.
     VerticalLayout {
-        padding-left: 1px;
+        padding: 1px;
+        padding-bottom: 8px;
 
-        // En-tête : nom, IP et état.
+        // En-tête : nom, état et adresse.
         HorizontalLayout {
             padding: 16px;
             padding-bottom: 12px;
             spacing: 12px;
 
             Rectangle {
-                width: 40px;
-                height: 40px;
+                width: 42px;
+                height: 42px;
                 border-radius: 10px;
-                background: root.details.row.online ? Theme.online-soft : root.details.row.known ? Theme.danger-soft : Theme.offline-soft;
+                background: Theme.selected;
 
                 Icon {
-                    width: 20px;
-                    height: 20px;
+                    width: 22px;
+                    height: 22px;
                     source: root.details.row.nas != "" ? Icons.server : Icons.action(ActionKind.rdp);
-                    tint: root.details.row.online ? Theme.online : root.details.row.known ? Theme.danger : Theme.offline;
+                    tint: Theme.link;
                 }
             }
 
@@ -103,26 +104,25 @@ export component DetailsPanel inherits Rectangle {
                 alignment: center;
 
                 Text {
-                    color: Palette.foreground;
-                    font-size: 17px;
-                    font-weight: 700;
+                    color: Theme.text;
+                    font-size: 20px;
+                    font-weight: 600;
+                    letter-spacing: -0.3px;
                     overflow: elide;
                     text: root.details.row.name != "" ? root.details.row.name : root.details.row.ip;
                 }
 
                 HorizontalLayout {
-                    spacing: 0px;
-
-                    Text {
+                    HostState {
                         horizontal-stretch: 0;
-                        color: root.details.row.online ? Theme.muted : root.details.row.known ? Theme.danger : Theme.muted;
-                        font-weight: !root.details.row.online && root.details.row.known ? 600 : 400;
-                        text: root.details.row.online ? @tr("En ligne") : root.details.row.known ? @tr("Hors-ligne") : @tr("Libre");
+                        online: root.details.row.online;
+                        known: root.details.row.known;
                     }
 
                     Text {
                         horizontal-stretch: 1;
                         color: Theme.muted;
+                        font-size: 12.5px;
                         overflow: elide;
                         text: root.details.row.name != "" ? " · " + root.details.row.ip : "";
                     }
@@ -130,7 +130,6 @@ export component DetailsPanel inherits Rectangle {
             }
 
             IconButton {
-                y: 6px;
                 icon: Icons.close;
                 tooltip: @tr("Fermer");
                 clicked => {
@@ -141,13 +140,14 @@ export component DetailsPanel inherits Rectangle {
 
         // Trois actions au plus, selon les services trouvés ; toutes les autres sous « Autres ».
         HorizontalLayout {
-            padding-left: 16px;
-            padding-right: 16px;
-            padding-bottom: 12px;
-            spacing: 6px;
+            padding-left: 14px;
+            padding-right: 14px;
+            padding-bottom: 14px;
+            spacing: 4px;
 
-            for offer[index] in root.details.quick: CompactButton {
+            for offer[index] in root.details.quick: Button {
                 horizontal-stretch: index == 0 ? 1 : 0;
+                tight: true;
                 primary: index == 0;
                 text: Labels.short-action(offer.action);
                 name: Labels.action(offer.action);
@@ -156,8 +156,8 @@ export component DetailsPanel inherits Rectangle {
                 }
             }
 
-            others := CompactButton {
-                horizontal-stretch: 0;
+            others := Button {
+                tight: true;
                 menu: true;
                 text: @tr("Autres");
                 name: @tr("Autres actions");
@@ -181,20 +181,15 @@ export component DetailsPanel inherits Rectangle {
             vertical-stretch: 1;
 
             VerticalLayout {
-                padding-left: 16px;
-                padding-right: 16px;
-                padding-bottom: 16px;
-                spacing: 12px;
                 // Un texte sur plusieurs lignes ne doit pas écarter les autres.
                 alignment: start;
 
                 // Accès direct à l'interface du NAS ou au site de l'hôte.
-                if root.details.row.nas-url != "": Card {
-                    title: @tr("INTERFACE DU NAS");
+                if root.details.row.nas-url != "": Part {
+                    title: @tr("Interface du NAS");
 
                     Text {
-                        color: Palette.foreground;
-                        font-weight: 600;
+                        color: Theme.text;
                         text: root.details.row.nas;
                     }
 
@@ -206,8 +201,8 @@ export component DetailsPanel inherits Rectangle {
                     }
                 }
 
-                if root.details.row.nas-url == "" && root.details.row.web-url != "": Card {
-                    title: @tr("SITE WEB");
+                if root.details.row.nas-url == "" && root.details.row.web-url != "": Part {
+                    title: @tr("Site web");
 
                     LinkText {
                         text: root.details.row.web-url;
@@ -217,25 +212,27 @@ export component DetailsPanel inherits Rectangle {
                     }
                 }
 
-                if root.details.conflict != "": Rectangle {
-                    border-radius: 6px;
-                    border-width: 1px;
-                    border-color: Theme.danger;
-                    background: Theme.card;
+                if root.details.conflict != "": Part {
+                    Rectangle {
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Theme.danger-border;
+                        background: Theme.danger-soft;
 
-                    VerticalLayout {
-                        padding: 10px;
+                        VerticalLayout {
+                            padding: 10px;
 
-                        Text {
-                            color: Theme.danger;
-                            wrap: word-wrap;
-                            text: root.details.conflict;
+                            Text {
+                                color: Theme.danger;
+                                wrap: word-wrap;
+                                text: root.details.conflict;
+                            }
                         }
                     }
                 }
 
-                if root.shares-state != SharesState.idle: Card {
-                    title: @tr("PARTAGES SMB");
+                if root.shares-state != SharesState.idle: Part {
+                    title: @tr("Partages SMB");
 
                     if root.shares-state == SharesState.loading: Secondary {
                         text: @tr("Recherche des partages…");
@@ -260,7 +257,7 @@ export component DetailsPanel inherits Rectangle {
                                 alignment: center;
 
                                 Text {
-                                    color: Palette.foreground;
+                                    color: Theme.text;
                                     overflow: elide;
                                     text: share.printer ? @tr("{0} (imprimante)", share.name) : share.name;
                                 }
@@ -318,23 +315,22 @@ export component DetailsPanel inherits Rectangle {
                     }
                 }
 
-                if root.printer-loading || root.printer-lines != "": Card {
-                    title: @tr("ENCRE ET COMPTEUR");
+                if root.printer-loading || root.printer-lines != "": Part {
+                    title: @tr("Encre et compteur");
 
                     Text {
-                        color: root.printer-loading ? Theme.muted : Palette.foreground;
+                        color: root.printer-loading ? Theme.muted : Theme.text;
                         wrap: word-wrap;
                         text: root.printer-loading ? @tr("Lecture SNMP…") : root.printer-lines;
                     }
                 }
 
-                Card {
-                    title: @tr("INFORMATIONS");
+                Part {
+                    title: @tr("Informations");
 
                     InfoLine {
                         label: @tr("Adresse IP");
                         value: root.details.row.ip;
-                        mono: true;
                     }
 
                     if root.details.row.mac != "": InfoLine {
@@ -395,7 +391,6 @@ export component DetailsPanel inherits Rectangle {
                         Button {
                             text: @tr("Copier l'IP");
                             icon: Icons.copy;
-                            colorize-icon: true;
                             clicked => {
                                 root.copy(root.details.row.ip);
                             }
@@ -404,7 +399,6 @@ export component DetailsPanel inherits Rectangle {
                         Button {
                             text: @tr("Tout copier");
                             icon: Icons.copy;
-                            colorize-icon: true;
                             clicked => {
                                 root.copy-all();
                             }
@@ -412,11 +406,13 @@ export component DetailsPanel inherits Rectangle {
                     }
                 }
 
-                Card {
-                    title: @tr("FAVORI");
+                Part {
+                    title: @tr("Favori");
 
                     Button {
-                        text: root.details.row.favorite ? @tr("★ Retirer des favoris") : @tr("☆ Ajouter aux favoris");
+                        icon: root.details.row.favorite ? Icons.star-filled : Icons.star;
+                        text: root.details.row.favorite ? @tr("Retirer des favoris") : @tr("Ajouter aux favoris");
+                        tip: "Ctrl+D";
                         clicked => {
                             root.toggle-favorite();
                         }
@@ -469,7 +465,7 @@ export component DetailsPanel inherits Rectangle {
                     horizontal-stretch: 1;
                     vertical-alignment: center;
                     overflow: elide;
-                    color: Palette.foreground;
+                    color: Theme.text;
                     font-weight: 600;
                     text: root.monitor-kind == MonitorKind.ping ? @tr("Ping {0}", root.monitor-ip) : @tr("Traceroute {0}", root.monitor-ip);
                 }
@@ -490,7 +486,7 @@ export component DetailsPanel inherits Rectangle {
                     for line in root.monitor-lines: Text {
                         x: 16px;
                         width: parent.width - 32px;
-                        color: Palette.foreground;
+                        color: Theme.text;
                         // Embarquée (voir app.slint) : identique partout, sans dépendre des polices installées.
                         font-family: "Noto Sans Mono";
                         font-size: 12px;

@@ -1,24 +1,25 @@
 // Tableau des hôtes : en-tête triable et lignes. Le clic droit est remonté à la fenêtre, qui
 // affiche un seul menu contextuel (dessiné par Slint, identique sous Linux et Windows).
 
-import { Palette } from "std-widgets.slint";
 import { ColumnVisibility, HostRow, Icon, Icons, Labels, SortColumn, Theme } from "types.slint";
 
 export global Layout {
-    out property <length> status-width: 104px;
-    out property <length> ip-width: 124px;
-    out property <length> name-min-width: 130px;
-    out property <length> mac-width: 140px;
-    out property <length> vendor-min-width: 110px;
-    out property <length> rtt-width: 72px;
-    out property <length> detection-width: 96px;
+    out property <length> status-width: 78px;
+    out property <length> ip-width: 126px;
+    out property <length> name-min-width: 118px;
+    out property <length> mac-width: 138px;
+    out property <length> vendor-min-width: 88px;
+    out property <length> rtt-width: 62px;
+    out property <length> detection-width: 84px;
     /// Services et système s'étirent ; en dessous de ces largeurs, le texte est abrégé.
     out property <length> services-min-width: 110px;
-    out property <length> os-min-width: 150px;
+    out property <length> os-min-width: 140px;
     out property <length> row-height: 36px;
-    out property <length> gutter: 16px;
+    out property <length> gutter: 14px;
     /// Fiche d'un appareil, à droite du tableau.
-    out property <length> details-width: 380px;
+    out property <length> details-width: 362px;
+    /// Écart entre deux cartes.
+    out property <length> gap: 14px;
 }
 
 /// En-tête cliquable : un clic trie par la colonne, un second inverse le sens.
@@ -36,17 +37,17 @@ component HeaderCell inherits Rectangle {
         alignment: root.alignment == TextHorizontalAlignment.right ? end : start;
 
         Text {
-            color: root.sort-column == root.column ? Palette.foreground : Theme.muted;
-            font-weight: 600;
-            font-size: 12px;
+            color: root.sort-column == root.column ? Theme.text : Theme.muted;
+            font-weight: root.sort-column == root.column ? 600 : 500;
+            font-size: 12.5px;
             vertical-alignment: center;
             overflow: elide;
             text: root.text;
         }
 
         if root.sort-column == root.column: Text {
-            color: Theme.accent;
-            font-size: 10px;
+            color: Theme.link;
+            font-size: 9px;
             vertical-alignment: center;
             text: root.sort-descending ? "▼" : "▲";
         }
@@ -61,44 +62,35 @@ component HeaderCell inherits Rectangle {
 }
 
 component Cell inherits Text {
-    color: Palette.foreground;
+    color: Theme.text;
     vertical-alignment: center;
     overflow: elide;
 }
 
-/// Pastille d'état : « En ligne », « Nouveau », « Hors-ligne » (appareil connu, en rouge) ou
-/// « Libre » (adresse sans appareil, en gris).
-component StatusBadge inherits Rectangle {
+/// État : une pastille et un mot. « En ligne », « Nouveau », « Hors-ligne » (appareil connu, en
+/// rouge) ou « Libre » (adresse sans appareil, en gris).
+export component HostState inherits HorizontalLayout {
     in property <bool> online;
     in property <bool> is-new;
     in property <bool> known;
 
-    property <brush> ink: root.is-new ? Theme.accent : root.online ? Theme.online : root.known ? Theme.danger : Theme.offline;
+    property <brush> ink: root.is-new ? Theme.link : root.online ? Theme.online : root.known ? Theme.danger : Theme.neutral;
 
-    height: 22px;
-    border-radius: 11px;
-    background: root.is-new ? Theme.new-soft : root.online ? Theme.online-soft : root.known ? Theme.danger-soft : Theme.offline-soft;
+    spacing: 7px;
 
-    HorizontalLayout {
-        padding-left: 8px;
-        padding-right: 10px;
-        spacing: 6px;
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.ink;
+    }
 
-        Rectangle {
-            y: (parent.height - self.height) / 2;
-            width: 8px;
-            height: 8px;
-            border-radius: 4px;
-            background: root.ink;
-        }
-
-        Text {
-            vertical-alignment: center;
-            font-size: 12px;
-            font-weight: 600;
-            color: root.ink;
-            text: root.is-new ? @tr("Nouveau") : root.online ? @tr("En ligne") : root.known ? @tr("Hors-ligne") : @tr("Libre");
-        }
+    Text {
+        vertical-alignment: center;
+        font-size: 12.5px;
+        color: root.is-new ? Theme.link : !root.online && root.known ? Theme.danger : Theme.muted;
+        text: root.is-new ? @tr("Nouveau") : root.online ? @tr("En ligne") : root.known ? @tr("Hors-ligne") : @tr("Libre");
     }
 }
 
@@ -115,7 +107,6 @@ export component TableHeader inherits Rectangle {
     callback sort(SortColumn);
 
     height: Layout.row-height;
-    background: Theme.surface;
 
     cells := HorizontalLayout {
         padding-left: Layout.gutter;
@@ -245,7 +236,6 @@ export component TableHeader inherits Rectangle {
 
 export component HostRowView inherits Rectangle {
     in property <HostRow> host;
-    in property <bool> alternate;
     in property <bool> scanning;
     in property <bool> selected;
     /// Ligne choisie au clavier, le tableau ayant le focus.
@@ -267,12 +257,12 @@ export component HostRowView inherits Rectangle {
     accessible-action-default => {
         root.clicked();
     }
-    background: root.selected || root.current ? Theme.selected : touch.has-hover ? Theme.hover : root.alternate ? Theme.row-alt : transparent;
+    background: root.selected || root.current ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
 
-    if root.selected: Rectangle {
-        x: 0;
-        width: 3px;
-        background: Theme.accent;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.row-line;
     }
 
     HorizontalLayout {
@@ -284,8 +274,7 @@ export component HostRowView inherits Rectangle {
             width: Layout.status-width;
             alignment: start;
 
-            StatusBadge {
-                y: (parent.height - self.height) / 2;
+            HostState {
                 online: root.host.online;
                 is-new: root.host.is-new;
                 known: root.host.known;
@@ -294,21 +283,20 @@ export component HostRowView inherits Rectangle {
 
         HorizontalLayout {
             width: Layout.ip-width;
-            spacing: 6px;
+            spacing: 8px;
             alignment: start;
 
             Cell {
-                font-family: "Noto Sans Mono";
-                font-size: 13px;
+                font-weight: 500;
                 text: root.host.ip;
             }
 
             if root.host.favorite: Icon {
                 y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
+                width: 13px;
+                height: 13px;
                 source: Icons.star-filled;
-                tint: #d4a72c;
+                tint: Theme.star;
             }
         }
 
@@ -318,18 +306,16 @@ export component HostRowView inherits Rectangle {
             preferred-width: Layout.name-min-width;
             spacing: 6px;
 
-            if root.host.nas != "": Icon {
+            if root.host.nas != "" || (root.host.name == "" && root.host.hint != ""): Icon {
                 y: (parent.height - self.height) / 2;
-                width: 14px;
-                height: 14px;
-                source: Icons.server;
-                tint: Theme.accent;
+                source: root.host.nas != "" ? Icons.server : Icons.printer;
+                tint: Theme.muted;
             }
 
             Cell {
                 horizontal-stretch: 1;
                 font-weight: root.host.name != "" ? 600 : 400;
-                color: root.host.name != "" ? Palette.foreground : Theme.muted;
+                color: root.host.name != "" ? Theme.text : Theme.muted;
                 text: root.host.name != "" ? root.host.name : root.host.hint != "" ? root.host.hint : root.host.pending && root.scanning ? "…" : "";
             }
         }
@@ -337,7 +323,7 @@ export component HostRowView inherits Rectangle {
         if root.columns.mac: Cell {
             width: Layout.mac-width;
             font-family: "Noto Sans Mono";
-            font-size: 12px;
+            font-size: 11.5px;
             color: Theme.muted;
             text: root.host.mac;
         }
@@ -373,7 +359,7 @@ export component HostRowView inherits Rectangle {
             horizontal-stretch: 1;
             min-width: Layout.os-min-width;
             preferred-width: Layout.os-min-width;
-            color: root.host.os-short != "" ? Theme.muted : Palette.foreground;
+            color: root.host.os-short != "" ? Theme.muted : Theme.text;
             text: root.host.os-short != "" ? root.host.os-short : root.host.os;
         }
 

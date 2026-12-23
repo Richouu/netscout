@@ -78,6 +78,7 @@ Source: "{#StageDir}\LISEZMOI.txt"; DestDir: "{app}"; Flags: ignoreversion isrea
 Source: "{#StageDir}\LISEZMOI.txt"; DestDir: "{app}"; Flags: ignoreversion; Languages: english
 Source: "{#StageDir}\LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#StageDir}\Phosphor-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE.dependencies.txt"; DestDir: "{app}"; Flags: ignoreversion
 ; Le marqueur qui rend NetScout portable, seulement pour la version portable.
 Source: "{#StageDir}\portable.txt"; DestDir: "{app}"; Flags: ignoreversion; Check: IsPortable

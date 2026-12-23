@@ -2,7 +2,8 @@
 // notifications, tâche de fond et journal des arrivées et départs. Sous chaque réglage, une
 // ligne courte ; son explication complète s'ouvre avec le bouton « ? » à côté de son titre.
 
-import { Button, CheckBox, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { ListView, ScrollView } from "scroll.slint";
+import { Button, CheckBox, LineEdit } from "controls.slint";
 import { Theme, WatchEntry, WatchEntryKind, WatchForm, WatchStatus } from "types.slint";
 import { Overlay } from "dialogs.slint";
 
@@ -52,7 +53,7 @@ component Choice inherits Rectangle {
             spacing: 2px;
 
             Text {
-                color: Palette.foreground;
+                color: Theme.text;
                 font-weight: 600;
                 text: root.title;
             }
@@ -67,7 +68,7 @@ component Choice inherits Rectangle {
 }
 
 component Section inherits Text {
-    color: Palette.foreground;
+    color: Theme.text;
     font-weight: 600;
 }
 
@@ -167,7 +168,7 @@ component HelpPanel inherits Rectangle {
         padding: 10px;
 
         Text {
-            color: Palette.foreground;
+            color: Theme.text;
             wrap: word-wrap;
             text: root.text;
         }
@@ -181,7 +182,7 @@ component NumberField inherits HorizontalLayout {
     spacing: 12px;
 
     Text {
-        color: Palette.foreground;
+        color: Theme.text;
         vertical-alignment: center;
         text: root.label;
     }
@@ -209,7 +210,7 @@ component DurationField inherits VerticalLayout {
         spacing: 12px;
 
         Text {
-            color: Palette.foreground;
+            color: Theme.text;
             vertical-alignment: center;
             text: root.label;
         }
@@ -226,8 +227,7 @@ component DurationField inherits VerticalLayout {
     }
 
     Text {
-        color: Palette.foreground;
-        opacity: 0.75;
+        color: Theme.muted;
         wrap: word-wrap;
         text: root.reading;
     }
@@ -282,13 +282,13 @@ export component WatchDialog inherits Overlay {
             height: 12px;
             y: (parent.height - self.height) / 2;
             border-radius: 6px;
-            background: root.status == WatchStatus.stopped ? Theme.offline : Theme.online;
+            background: root.status == WatchStatus.stopped ? Theme.neutral : Theme.online;
         }
 
         Text {
             horizontal-stretch: 1;
             vertical-alignment: center;
-            color: Palette.foreground;
+            color: Theme.text;
             wrap: word-wrap;
             text: root.status == WatchStatus.running ? @tr("Surveillance en cours dans cette fenêtre : {0} {1}. Elle s'arrête quand NetScout se ferme, sauf si la tâche de fond est activée.", root.present, root.present > 1 ? @tr("appareils présents") : @tr("appareil présent")) : root.status == WatchStatus.elsewhere ? @tr("Une surveillance tourne déjà (tâche de fond, commande netscout-cli watch ou autre fenêtre) : son journal s'affiche ici et se met à jour tout seul.") : @tr("Surveillance arrêtée. Elle surveille le réseau de l'interface active.");
         }
@@ -516,12 +516,13 @@ export component WatchDialog inherits Overlay {
                     width: badge.preferred-width + 16px;
                     height: badge.preferred-height + 6px;
                     border-radius: self.height / 2;
-                    background: root.background-active ? Theme.online-soft : Theme.offline-soft;
+                    border-width: 1px;
+                    border-color: Theme.border;
 
                     badge := Text {
                         font-size: 12px;
                         font-weight: 600;
-                        color: root.background-active ? Theme.online : Theme.offline;
+                        color: root.background-active ? Theme.online : Theme.muted;
                         text: root.busy ? @tr("Changement…") : root.background-active ? @tr("Activée") : @tr("Désactivée");
                     }
                 }
@@ -555,7 +556,7 @@ export component WatchDialog inherits Overlay {
                     }
 
                     Text {
-                        color: entry.kind == WatchEntryKind.arrived ? Theme.online : entry.kind == WatchEntryKind.left ? Theme.danger : Palette.foreground;
+                        color: entry.kind == WatchEntryKind.arrived ? Theme.online : entry.kind == WatchEntryKind.left ? Theme.danger : Theme.text;
                         wrap: word-wrap;
                         text: entry.text;
                     }
@@ -579,6 +580,7 @@ export component WatchDialog inherits Overlay {
         alignment: end;
 
         Button {
+            large: true;
             text: @tr("Fermer");
             clicked => {
                 root.dismiss();
@@ -586,6 +588,7 @@ export component WatchDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Enregistrer");
             enabled: !root.busy;

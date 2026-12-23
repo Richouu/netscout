@@ -1,0 +1,628 @@
+// Boutons, champs, cases et listes de la charte commune, et la bulle qui les explique.
+
+import { ScrollView } from "scroll.slint";
+import { Icon, Icons, Theme } from "types.slint";
+
+/// Bulle affichée au survol ; la fenêtre la dessine par-dessus tout, sous l'élément ou à sa droite.
+export global Tip {
+    out property <string> text;
+    out property <length> x;
+    out property <length> y;
+    out property <length> width;
+    out property <length> height;
+    out property <bool> beside;
+
+    public function show(text: string, at: Point, width: length, height: length, beside: bool) {
+        self.x = at.x;
+        self.y = at.y;
+        self.width = width;
+        self.height = height;
+        self.beside = beside;
+        self.text = text;
+    }
+
+    /// L'élément suivant a pu montrer la sienne entre-temps.
+    public function hide(text: string) {
+        if self.text == text {
+            self.text = "";
+        }
+    }
+}
+
+/// Cadre de l'élément choisi au clavier.
+export component FocusRing inherits Rectangle {
+    in property <length> radius: 7px;
+    in property <brush> ink: Theme.accent;
+
+    border-radius: root.radius + 4px;
+    border-width: 2px;
+    border-color: root.ink;
+}
+
+/// Bouton, à la souris ou au clavier (Entrée ou Espace) ; un seul `primary` par zone.
+export component Button inherits Rectangle {
+    in property <string> text;
+    /// Nom complet, quand le libellé est abrégé ou absent.
+    in property <string> name: root.text;
+    in property <image> icon;
+    in property <bool> enabled: true;
+    in property <bool> primary;
+    /// Bouton d'un écran ou du bas d'une fenêtre.
+    in property <bool> large;
+    in property <bool> danger;
+    /// Bouton serré, là où plusieurs tiennent sur une ligne étroite.
+    in property <bool> tight;
+    /// Ouvre une liste : ajoute un chevron.
+    in property <bool> menu;
+    /// Bulle au survol.
+    in property <string> tip;
+
+    callback clicked();
+
+    property <brush> ink: root.primary ? Theme.on-accent : root.danger ? Theme.danger : Theme.text;
+
+    min-width: line.min-width;
+    preferred-width: line.preferred-width;
+    min-height: body.height;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    forward-focus: focus;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+
+    body := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.large ? 38px : 32px;
+        border-radius: root.large ? 8px : 7px;
+        border-width: root.primary ? 0px : 1px;
+        border-color: Theme.border;
+        background: root.primary ? (touch.pressed || touch.has-hover ? Theme.accent-hover : Theme.accent) : touch.pressed ? Theme.selected : touch.has-hover ? Theme.hover : Theme.card;
+        opacity: root.enabled ? 1 : 0.45;
+
+        line := HorizontalLayout {
+            alignment: center;
+            padding-left: root.text == "" ? 10px : root.large ? 18px : root.tight ? 9px : 12px;
+            padding-right: self.padding-left;
+            spacing: root.tight ? 4px : 8px;
+
+            if root.icon.width > 0: Icon {
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                tint: root.ink;
+            }
+
+            if root.text != "": Text {
+                vertical-alignment: center;
+                color: root.ink;
+                font-size: root.large ? 13.5px : 13px;
+                font-weight: root.large || (root.primary && !root.tight) ? 600 : 500;
+                accessible-role: none;
+                text: root.text;
+            }
+
+            if root.menu: Icon {
+                y: (parent.height - self.height) / 2;
+                width: 12px;
+                height: 12px;
+                source: Icons.chevron-down;
+                tint: root.ink;
+            }
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if focus.has-focus: FocusRing {
+        x: -4px;
+        y: body.y - 4px;
+        width: parent.width + 8px;
+        height: body.height + 8px;
+        radius: body.border-radius;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => {
+            Tip.hide(root.tip);
+            root.clicked();
+        }
+        changed has-hover => {
+            if self.has-hover && root.tip != "" {
+                Tip.show(root.tip, root.absolute-position, root.width, root.height, false);
+            } else {
+                Tip.hide(root.tip);
+            }
+        }
+    }
+}
+
+/// Champ de saisie d'une ligne. Clic droit : couper, copier, coller.
+export component LineEdit inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <bool> enabled: true;
+    in property <InputType> input-type: InputType.text;
+    in property <image> icon;
+    in property <length> box-height: 34px;
+    out property <bool> has-focus: input.has-focus;
+
+    callback edited(string);
+    callback accepted(string);
+
+    /// Mot de passe montré en clair, jusqu'à ce que le champ perde le focus.
+    property <bool> revealed;
+
+    public function select-all() {
+        input.select-all();
+    }
+
+    changed has-focus => {
+        if !self.has-focus {
+            self.revealed = false;
+        }
+    }
+
+    min-width: 60px;
+    preferred-width: 160px;
+    min-height: root.box-height;
+    preferred-height: root.box-height;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-value <=> root.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-action-set-value(value) => {
+        root.text = value;
+        root.edited(value);
+    }
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.box-height;
+        border-radius: 7px;
+        border-width: root.has-focus ? 2px : 1px;
+        border-color: root.has-focus ? Theme.accent : Theme.border;
+        background: Theme.field;
+
+        HorizontalLayout {
+            padding-left: 12px;
+            padding-right: 10px;
+            spacing: 8px;
+
+            if root.icon.width > 0: Icon {
+                y: (parent.height - self.height) / 2;
+                source: root.icon;
+                tint: Theme.muted;
+            }
+
+            frame := Rectangle {
+                horizontal-stretch: 1;
+                min-width: 1px;
+                clip: true;
+
+                Text {
+                    width: 100%;
+                    height: 100%;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    color: Theme.muted;
+                    accessible-role: none;
+                    text: root.text == "" && input.preedit-text == "" ? root.placeholder-text : "";
+                }
+
+                ContextMenuArea {
+                    enabled: root.enabled;
+
+                    Menu {
+                        MenuItem {
+                            title: @tr("Défaire");
+                            activated => {
+                                input.undo();
+                            }
+                        }
+                        MenuItem {
+                            title: @tr("Rétablir");
+                            activated => {
+                                input.redo();
+                            }
+                        }
+                        MenuSeparator { }
+                        MenuItem {
+                            title: @tr("Couper");
+                            enabled: root.text != "" && root.input-type != InputType.password;
+                            activated => {
+                                input.cut();
+                            }
+                        }
+                        MenuItem {
+                            title: @tr("Copier");
+                            enabled: root.text != "" && root.input-type != InputType.password;
+                            activated => {
+                                input.copy();
+                            }
+                        }
+                        MenuItem {
+                            title: @tr("Coller");
+                            activated => {
+                                input.paste();
+                            }
+                        }
+                        MenuItem {
+                            title: @tr("Tout sélectionner");
+                            enabled: root.text != "";
+                            activated => {
+                                input.select-all();
+                            }
+                        }
+                    }
+
+                    // Le texte suit le curseur quand il dépasse du champ.
+                    input := TextInput {
+                        property <length> shift;
+
+                        x: min(0px, max(frame.width - self.width - self.text-cursor-width, self.shift));
+                        width: max(frame.width - self.text-cursor-width, self.preferred-width);
+                        height: 100%;
+                        vertical-alignment: center;
+                        single-line: true;
+                        enabled: root.enabled;
+                        input-type: root.revealed ? InputType.text : root.input-type;
+                        color: root.enabled ? Theme.text : Theme.muted;
+                        selection-background-color: Theme.accent;
+                        selection-foreground-color: Theme.on-accent;
+                        accessible-role: none;
+                        cursor-position-changed(position) => {
+                            if position.x + self.shift < 0px {
+                                self.shift = -position.x;
+                            } else if position.x + self.shift > frame.width - self.text-cursor-width {
+                                self.shift = frame.width - position.x - self.text-cursor-width;
+                            }
+                        }
+                        edited => {
+                            root.edited(self.text);
+                        }
+                        accepted => {
+                            root.accepted(self.text);
+                        }
+                    }
+                }
+            }
+
+            if root.text != "" && root.has-focus && root.enabled: Icon {
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                source: root.input-type == InputType.password ? (root.revealed ? Icons.eye-off : Icons.eye) : Icons.close;
+                tint: Theme.muted;
+
+                TouchArea {
+                    clicked => {
+                        if root.input-type == InputType.password {
+                            root.revealed = !root.revealed;
+                        } else {
+                            root.text = "";
+                            root.edited("");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Case à cocher.
+export component CheckBox inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+
+    function toggle() {
+        if root.enabled {
+            root.checked = !root.checked;
+        }
+    }
+
+    min-width: line.min-width;
+    min-height: max(20px, line.min-height);
+    vertical-stretch: 0;
+    opacity: root.enabled ? 1 : 0.45;
+    forward-focus: focus;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        root.toggle();
+    }
+
+    line := HorizontalLayout {
+        spacing: 10px;
+
+        box := Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            border-radius: 5px;
+            border-width: root.checked ? 0px : 1.5px;
+            border-color: Theme.neutral;
+            background: root.checked ? Theme.accent : touch.has-hover ? Theme.hover : Theme.field;
+
+            if root.checked: Icon {
+                width: 12px;
+                height: 12px;
+                source: Icons.check;
+                tint: Theme.on-accent;
+            }
+
+            if focus.has-focus: FocusRing {
+                x: -4px;
+                y: -4px;
+                width: parent.width + 8px;
+                height: parent.height + 8px;
+                radius: 5px;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            color: Theme.text;
+            accessible-role: none;
+            text: root.text;
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                root.toggle();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.toggle();
+        }
+    }
+}
+
+/// Choix dans une courte liste : flèches pour changer, Entrée ou clic pour l'ouvrir.
+export component ComboBox inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current-index;
+
+    callback selected();
+
+    function select(index: int) {
+        if index >= 0 && index < root.model.length && index != root.current-index {
+            root.current-index = index;
+            root.selected();
+        }
+    }
+
+    height: 34px;
+    min-width: 160px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: touch.has-hover ? Theme.hover : Theme.field;
+    forward-focus: focus;
+    accessible-role: combobox;
+    accessible-value: root.model[root.current-index];
+    accessible-expandable: true;
+    accessible-expanded: list.is-open;
+    accessible-action-expand => {
+        list.show();
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+
+        Text {
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+            color: Theme.text;
+            accessible-role: none;
+            text: root.model[root.current-index];
+        }
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 12px;
+            height: 12px;
+            source: Icons.chevron-down;
+            tint: Theme.muted;
+        }
+    }
+
+    focus := FocusScope {
+        x: 0;
+        width: 0;
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                root.select(root.current-index - 1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                root.select(root.current-index + 1);
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                list.show();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if focus.has-focus: FocusRing {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
+    }
+
+    touch := TouchArea {
+        clicked => {
+            focus.focus();
+            list.show();
+        }
+    }
+
+    list := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        width: root.width;
+        height: root.model.length * 32px + 12px;
+
+        Rectangle {
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.menu-border;
+            background: Theme.card;
+
+            keys := FocusScope {
+                width: 0;
+                height: 0;
+                init => {
+                    self.focus();
+                }
+                key-pressed(event) => {
+                    if event.text == Key.UpArrow {
+                        root.select(root.current-index - 1);
+                        return accept;
+                    }
+                    if event.text == Key.DownArrow {
+                        root.select(root.current-index + 1);
+                        return accept;
+                    }
+                    if event.text == Key.Return || event.text == Key.Space || event.text == Key.Escape {
+                        list.close();
+                        return accept;
+                    }
+                    return reject;
+                }
+            }
+
+            VerticalLayout {
+                padding: 6px;
+
+                for value[index] in root.model: Rectangle {
+                    height: 32px;
+                    border-radius: 7px;
+                    background: index == root.current-index ? Theme.selected : choice.has-hover ? Theme.hover : transparent;
+
+                    Text {
+                        x: 10px;
+                        vertical-alignment: center;
+                        color: index == root.current-index ? Theme.link : Theme.text;
+                        font-weight: index == root.current-index ? 600 : 400;
+                        text: value;
+                    }
+
+                    choice := TouchArea {
+                        clicked => {
+                            root.select(index);
+                            list.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Texte à lire et à copier, qui défile dans son cadre.
+export component ReadOnlyText inherits Rectangle {
+    in property <string> text;
+
+    vertical-stretch: 1;
+    min-height: 60px;
+    border-radius: 7px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: Theme.field;
+    accessible-role: text-input;
+    accessible-value: root.text;
+    accessible-read-only: true;
+    forward-focus: input;
+
+    scroll := ScrollView {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        content-width: self.visible-width;
+        content-height: max(self.visible-height, input.preferred-height + 12px);
+
+        ContextMenuArea {
+            Menu {
+                MenuItem {
+                    title: @tr("Copier");
+                    activated => {
+                        input.copy();
+                    }
+                }
+                MenuItem {
+                    title: @tr("Tout sélectionner");
+                    activated => {
+                        input.select-all();
+                    }
+                }
+            }
+
+            input := TextInput {
+                x: 8px;
+                y: 6px;
+                width: scroll.visible-width - 20px;
+                height: max(scroll.visible-height - 12px, self.preferred-height);
+                single-line: false;
+                read-only: true;
+                wrap: word-wrap;
+                color: Theme.text;
+                selection-background-color: Theme.accent;
+                selection-foreground-color: Theme.on-accent;
+                accessible-role: none;
+                text: root.text;
+                cursor-position-changed(position) => {
+                    if position.y + scroll.content-y < 0px {
+                        scroll.content-y = -position.y;
+                    } else if position.y + scroll.content-y > scroll.visible-height - 28px {
+                        scroll.content-y = scroll.visible-height - 28px - position.y;
+                    }
+                }
+            }
+        }
+    }
+}

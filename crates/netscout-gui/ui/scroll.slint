@@ -1,0 +1,133 @@
+// Zones et listes qui défilent : une barre fine et discrète, plus foncée sous la souris.
+
+import { Theme } from "types.slint";
+
+component ScrollBar inherits Rectangle {
+    in property <bool> horizontal;
+    /// Ce qui dépasse, et ce qui se voit.
+    in property <length> maximum;
+    in property <length> page;
+    in-out property <length> value;
+
+    callback scrolled();
+
+    property <length> track: (root.horizontal ? root.width : root.height) - 8px;
+    property <length> size: max(min(24px, root.track), root.track * (root.page / max(1px, root.page + root.maximum)));
+    property <length> at: 4px + (root.track - root.size) * (-root.value / max(1px, root.maximum));
+    property <length> thickness: touch.has-hover || touch.pressed ? 6px : 4px;
+
+    function go(value: length) {
+        root.value = -max(0px, min(root.maximum, value));
+        root.scrolled();
+    }
+
+    visible: root.maximum > 0px;
+
+    Rectangle {
+        x: root.horizontal ? root.at : parent.width - 4px - self.width;
+        y: root.horizontal ? parent.height - 4px - self.height : root.at;
+        width: root.horizontal ? root.size : root.thickness;
+        height: root.horizontal ? root.thickness : root.size;
+        border-radius: root.thickness / 2;
+        background: touch.has-hover || touch.pressed ? Theme.neutral : Theme.neutral-soft;
+    }
+
+    touch := TouchArea {
+        /// Où la barre a été prise ; `held` faux si le clic est tombé à côté.
+        property <bool> held;
+        property <length> from;
+        property <length> before;
+        property <length> mouse: root.horizontal ? self.mouse-x : self.mouse-y;
+
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                self.held = self.mouse >= root.at && self.mouse <= root.at + root.size;
+                self.from = self.mouse;
+                self.before = -root.value;
+                if !self.held {
+                    root.go(-root.value + (self.mouse < root.at ? -root.page : root.page));
+                }
+            }
+        }
+        moved => {
+            if self.held && root.track > root.size {
+                root.go(self.before + (self.mouse - self.from) * (root.maximum / (root.track - root.size)));
+            }
+        }
+        scroll-event(event) => {
+            if root.horizontal && event.delta-x != 0 {
+                root.go(-root.value - event.delta-x);
+                return accept;
+            }
+            if !root.horizontal && event.delta-y != 0 {
+                root.go(-root.value - event.delta-y);
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+export component ScrollView {
+    /// Place gardée hors du contenu pour chaque barre ; sans elle, la barre passe par-dessus.
+    in property <length> gutter-right;
+    in property <length> gutter-bottom;
+    out property <length> visible-width <=> flickable.width;
+    out property <length> visible-height <=> flickable.height;
+    in-out property <length> content-width <=> flickable.content-width;
+    in-out property <length> content-height <=> flickable.content-height;
+    in-out property <length> content-x <=> flickable.content-x;
+    in-out property <length> content-y <=> flickable.content-y;
+
+    callback scrolled <=> flickable.flicked;
+
+    min-width: 50px;
+    min-height: 50px;
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    preferred-width: 100%;
+    preferred-height: 100%;
+
+    flickable := Flickable {
+        x: 0;
+        y: 0;
+        width: parent.width - root.gutter-right;
+        height: parent.height - root.gutter-bottom;
+        mouse-drag-pan-enabled: false;
+
+        @children
+    }
+
+    vertical := ScrollBar {
+        x: parent.width - self.width;
+        width: 14px;
+        height: parent.height - (across.visible ? across.height : 0px);
+        maximum: flickable.content-height - flickable.height;
+        page: flickable.height;
+        value <=> flickable.content-y;
+        scrolled => {
+            root.scrolled();
+        }
+    }
+
+    across := ScrollBar {
+        horizontal: true;
+        y: parent.height - self.height;
+        width: parent.width - (vertical.visible ? vertical.width : 0px);
+        height: 14px;
+        maximum: flickable.content-width - flickable.width;
+        page: flickable.width;
+        value <=> flickable.content-x;
+        scrolled => {
+            root.scrolled();
+        }
+    }
+}
+
+/// Le compilateur de Slint reconnaît ce nom : seules les lignes visibles sont créées.
+export component ListView inherits ScrollView {
+    accessible-role: list;
+    accessible-orientation: Orientation.vertical;
+
+    @children
+}

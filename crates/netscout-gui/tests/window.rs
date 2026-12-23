@@ -1030,8 +1030,262 @@ fn the_watch_button_opens_from_the_keyboard() {
                 }
                 ui.key(Key::Tab);
                 ui.key(Key::Space);
+                if !ui.run(|window| window.get_watch_open()) {
+                    // « Récents », sur le chemin, a ouvert sa liste.
+                    ui.key(Key::Escape);
+                }
             }
             panic!("la surveillance ne s'ouvre pas au clavier");
+        },
+    );
+}
+
+/// Ce que proposaient les menus, sous le nom affiché dans la barre de gauche.
+const PLACES: [&str; 17] = [
+    "Appareils",
+    "Surveillance",
+    "Historique",
+    "Adresses libres",
+    "Partages",
+    "Réseau du client",
+    "Serveurs DHCP",
+    "Diagnostic",
+    "Scan de ports",
+    "Test de débit",
+    "Importer une liste d'adresses",
+    "Exporter le tableau",
+    "Rapport de réseau (PDF, HTML, CSV)",
+    "Nouveautés",
+    "À propos",
+    "Réglages",
+    "Quitter",
+];
+
+/// Aucune entrée n'a disparu avec les menus : toutes sont à l'écran, ou à un clic quand la place
+/// manque.
+#[test]
+fn every_menu_entry_is_in_the_sidebar() {
+    play(
+        "every_menu_entry_is_in_the_sidebar",
+        |_| {},
+        |ui, _| {
+            let seen = |ui: &Ui, label: &'static str, size: LogicalSize| {
+                ui.run(move |window| {
+                    ElementHandle::find_by_accessible_label(window, label).any(|element| {
+                        let (corner, area) = (element.absolute_position(), element.size());
+                        corner.x < 204.0 && corner.y >= 0.0 && corner.y + area.height <= size.height
+                    })
+                })
+            };
+            for (width, height, grouped, more) in [
+                (1100.0, 700.0, false, false),
+                (1100.0, 510.0, false, true),
+                (1100.0, 460.0, true, true),
+                (1024.0, 700.0, false, true),
+                (645.0, 425.0, true, true),
+            ] {
+                let size = LogicalSize::new(width, height);
+                ui.run(move |window| window.window().set_size(size));
+                ui.settle();
+                for (rank, label) in PLACES.into_iter().enumerate() {
+                    let hidden =
+                        grouped && (10..13).contains(&rank) || more && [13, 14, 16].contains(&rank);
+                    assert_eq!(
+                        seen(&ui, label, size),
+                        !hidden,
+                        "{label}, {width} × {height}"
+                    );
+                }
+                let lists = [
+                    (
+                        grouped,
+                        "Importer / Exporter",
+                        [
+                            "Importer une liste…",
+                            "Exporter le tableau…",
+                            "Rapport de réseau…",
+                        ],
+                    ),
+                    (more, "Plus", ["Nouveautés", "À propos", "Quitter"]),
+                ];
+                for (_, button, entries) in lists.into_iter().filter(|(shown, ..)| *shown) {
+                    ui.click(button);
+                    for entry in entries {
+                        let (corner, element) = ui.place(entry).expect(entry);
+                        assert!(
+                            corner.y >= 0.0 && corner.y + element.height <= height,
+                            "{entry}, {width} × {height}"
+                        );
+                    }
+                    ui.key(Key::Escape);
+                    assert!(!ui.shown(entries[2]), "Échap ferme la liste");
+                }
+            }
+        },
+    );
+}
+
+/// F10 va à la barre, les flèches la parcourent, Entrée ouvre et Échap revient au tableau, sans
+/// arrêter le scan.
+#[test]
+fn the_sidebar_works_from_the_keyboard() {
+    play(
+        "the_sidebar_works_from_the_keyboard",
+        |paths| save_scan(paths, SCAN, vec![host(5), host(6)]),
+        |ui, _| {
+            open_scan(&ui);
+            ui.click("192.0.2.5");
+            ui.key(Key::Escape);
+            ui.key(Key::F10);
+            ui.run(|window| window.set_phase(Phase::Scanning));
+            ui.key(Key::Escape);
+            assert_eq!(ui.run(|window| window.get_phase()), Phase::Scanning);
+            ui.run(|window| window.set_phase(Phase::Idle));
+            ui.key(Key::DownArrow);
+            assert_eq!(ui.run(|window| window.get_current_ip()), "192.0.2.6");
+
+            ui.key(Key::F10);
+            ui.key(Key::DownArrow);
+            ui.key(Key::Return);
+            assert!(ui.run(|window| window.get_watch_open()));
+            ui.key(Key::Escape);
+            assert!(!ui.run(|window| window.get_watch_open()));
+
+            ui.key(Key::F10);
+            ui.key(Key::End);
+            ui.key(Key::Return);
+            assert!(ui.run(|window| window.get_settings_open()));
+            ui.key(Key::Escape);
+
+            // « Plus », juste au-dessus des réglages, au clavier aussi.
+            ui.key(Key::F10);
+            ui.key(Key::End);
+            ui.key(Key::UpArrow);
+            ui.key(Key::Return);
+            ui.key(Key::DownArrow);
+            ui.key(Key::DownArrow);
+            ui.key(Key::Return);
+            assert!(ui.run(|window| window.get_about_open()));
+        },
+    );
+}
+
+#[test]
+fn the_reduced_sidebar_is_remembered() {
+    play(
+        "the_reduced_sidebar_is_remembered",
+        |_| {},
+        |ui, paths| {
+            let saved = || {
+                Settings::load(&paths.settings_file())
+                    .unwrap()
+                    .sidebar_reduced
+            };
+            assert!(!ui.shown("Réduire la barre"), "pas la place de l'ouvrir");
+            ui.run(|window| window.window().set_size(LogicalSize::new(1200.0, 760.0)));
+            ui.settle();
+            ui.click("Réduire la barre");
+            assert!(saved());
+            assert!(ui.place("Réglages").unwrap().1.width < 64.0);
+            ui.click("Agrandir la barre");
+            assert!(!saved());
+        },
+    );
+}
+
+/// Les raccourcis des anciens menus répondent toujours, le clavier dans un champ ou non.
+#[test]
+fn shortcuts_work_without_a_visible_menu() {
+    play(
+        "shortcuts_work_without_a_visible_menu",
+        |paths| save_scan(paths, SCAN, vec![host(5)]),
+        |ui, _| {
+            let control = |ui: &Ui, key: &'static str| {
+                ui.run(move |window| {
+                    let window = window.window();
+                    let (control, text) =
+                        (SharedString::from(Key::Control), SharedString::from(key));
+                    for event in [
+                        WindowEvent::KeyPressed {
+                            text: control.clone(),
+                        },
+                        WindowEvent::KeyPressed { text: text.clone() },
+                        WindowEvent::KeyReleased { text },
+                        WindowEvent::KeyReleased { text: control },
+                    ] {
+                        window.dispatch_event(event);
+                    }
+                });
+                ui.settle();
+            };
+            let zoom = |ui: &Ui| ui.run(|window| window.get_zoom_percent());
+            open_scan(&ui);
+            for table in [false, true] {
+                if table {
+                    ui.click("192.0.2.5");
+                    ui.key(Key::Escape);
+                }
+                control(&ui, "+");
+                assert_eq!(zoom(&ui), 110);
+                control(&ui, "-");
+                assert_eq!(zoom(&ui), 100);
+                control(&ui, "+");
+                control(&ui, "0");
+                assert_eq!(zoom(&ui), 100);
+                control(&ui, "h");
+                assert!(ui.run(|window| window.get_history_open()));
+                ui.key(Key::Escape);
+            }
+            ui.click("192.0.2.5");
+            control(&ui, "d");
+            assert!(ui.run(|window| window.get_details().row.favorite));
+            control(&ui, "f");
+            ui.key("z");
+            assert_eq!(ui.run(|window| window.get_search_text()), "z");
+            ui.run(|window| window.set_range_text("x".into()));
+            control(&ui, "r");
+            assert_ne!(ui.run(|window| window.get_error()), "", "la plage est lue");
+        },
+    );
+}
+
+/// La liste des scans récents s'ouvre toujours, et s'efface même pendant un scan.
+#[test]
+fn recent_scans_stay_within_reach_during_a_scan() {
+    play(
+        "recent_scans_stay_within_reach_during_a_scan",
+        |paths| {
+            let mut settings = Settings::load(&paths.settings_file()).unwrap();
+            settings.recent_ranges = vec!["192.0.2.0/24".into(), "198.51.100.0/24".into()];
+            settings.save(&paths.settings_file()).unwrap();
+        },
+        |ui, paths| {
+            let kept = move || {
+                Settings::load(&paths.settings_file())
+                    .unwrap()
+                    .recent_ranges
+                    .len()
+            };
+            // Les éléments de la liste sont placés par rapport à elle, sous le bouton.
+            let choose = |label: &str| {
+                ui.click("Récents");
+                let (button, size) = ui.place("Récents").unwrap();
+                let (corner, element) = ui.place(label).expect(label);
+                ui.click_at(LogicalPosition::new(
+                    button.x + size.width - 260.0 + corner.x + element.width / 2.0,
+                    button.y + size.height + 6.0 + corner.y + element.height / 2.0,
+                ));
+            };
+            ui.run(|window| window.set_phase(Phase::Scanning));
+            choose("198.51.100.0/24");
+            assert_ne!(ui.run(|window| window.get_range_text()), "198.51.100.0/24");
+            ui.key(Key::Escape);
+            assert_eq!(ui.run(|window| window.get_phase()), Phase::Scanning);
+            assert!(!ui.shown("Effacer la liste"), "Échap ferme la liste");
+            choose("Effacer la liste");
+            assert_eq!(kept(), 0);
+            ui.click("Récents");
+            assert!(ui.shown("Aucun scan récent"));
         },
     );
 }

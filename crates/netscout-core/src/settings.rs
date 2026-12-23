@@ -104,6 +104,8 @@ pub struct Settings {
     /// Barre de progression bleue en bas de la fenêtre, au-dessus de la barre d'état, plutôt
     /// que sous l'en-tête.
     pub progress_at_bottom: bool,
+    /// Barre de gauche réduite à ses icônes.
+    pub sidebar_reduced: bool,
     /// Cherche une fois par jour si une version plus récente est annoncée, sur internet.
     pub update_check: bool,
     /// Dernière version dont l'utilisateur a vu les nouveautés.
@@ -141,6 +143,7 @@ impl Default for Settings {
             recent_ranges: Vec::new(),
             zoom_percent: 100,
             progress_at_bottom: false,
+            sidebar_reduced: false,
             update_check: true,
             seen_version: None,
             language: None,

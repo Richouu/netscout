@@ -1,8 +1,9 @@
 // Dialogues superposés à la fenêtre : historique des scans, réglages, nouveautés et à propos.
 
-import { Button, CheckBox, ComboBox, LineEdit, ListView, Palette, ScrollView, TextEdit } from "std-widgets.slint";
+import { ListView, ScrollView } from "scroll.slint";
+import { Button, CheckBox, ComboBox, LineEdit, ReadOnlyText } from "controls.slint";
 import { HistoryEntry, NetShareRow, ReleaseNotes, SettingsForm, Theme } from "types.slint";
-import { DangerButton, Disclosure } from "widgets.slint";
+import { Disclosure } from "widgets.slint";
 
 /// Fond assombri et carte centrée ; Échap ou un clic hors de la carte ferme le dialogue. Tab
 /// reste dans la carte.
@@ -25,7 +26,7 @@ export component Overlay inherits Rectangle {
         root.close();
     }
 
-    background: #00000080;
+    background: Theme.veil;
 
     changed covered => {
         if !root.covered {
@@ -62,24 +63,25 @@ export component Overlay inherits Rectangle {
         card := Rectangle {
             width: min(root.card-width, root.width - 32px);
             height: min(root.card-height, root.height - 32px);
-            border-radius: 12px;
+            border-radius: 14px;
             background: Theme.card;
             border-width: 1px;
             border-color: Theme.border;
             drop-shadow-blur: 24px;
             drop-shadow-offset-y: 4px;
-            drop-shadow-color: #00000050;
+            drop-shadow-color: #0b122250;
 
             // Absorbe les clics pour qu'ils ne ferment pas le dialogue.
             TouchArea { }
 
             body := VerticalLayout {
-                padding: 20px;
+                padding: 24px;
                 spacing: 12px;
 
                 Text {
-                    color: Palette.foreground;
-                    font-size: 18px;
+                    color: Theme.text;
+                    font-size: 20px;
+                    letter-spacing: -0.3px;
                     font-weight: 600;
                     wrap: word-wrap;
                     text: root.title;
@@ -112,7 +114,7 @@ export component QuestionDialog inherits Overlay {
     card-height: self.natural-height;
 
     Text {
-        color: Palette.foreground;
+        color: Theme.text;
         wrap: word-wrap;
         text: root.text;
     }
@@ -123,6 +125,7 @@ export component QuestionDialog inherits Overlay {
         alignment: end;
 
         Button {
+            large: true;
             text: @tr("Annuler");
             init => {
                 self.focus();
@@ -132,7 +135,9 @@ export component QuestionDialog inherits Overlay {
             }
         }
 
-        DangerButton {
+        Button {
+            large: true;
+            danger: true;
             text: root.accept-label;
             clicked => {
                 root.accepted();
@@ -157,6 +162,7 @@ export component SaveQuestionDialog inherits Overlay {
         alignment: end;
 
         Button {
+            large: true;
             text: @tr("Ne pas enregistrer");
             clicked => {
                 root.discard();
@@ -164,6 +170,7 @@ export component SaveQuestionDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             text: @tr("Revenir aux modifications");
             clicked => {
                 root.close();
@@ -171,6 +178,7 @@ export component SaveQuestionDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Enregistrer");
             init => {
@@ -199,8 +207,7 @@ export component HistoryDialog inherits Overlay {
 
     if root.loading || root.entries.length == 0: Text {
         vertical-stretch: 1;
-        color: Palette.foreground;
-        opacity: 0.7;
+        color: Theme.muted;
         text: root.loading ? @tr("Chargement de l'historique…") : @tr("Aucun scan enregistré pour l'instant.");
     }
 
@@ -216,14 +223,13 @@ export component HistoryDialog inherits Overlay {
                 horizontal-stretch: 1;
 
                 Text {
-                    color: Palette.foreground;
+                    color: Theme.text;
                     font-weight: 600;
                     text: entry.date;
                 }
 
                 Text {
-                    color: Palette.foreground;
-                    opacity: 0.7;
+                    color: Theme.muted;
                     overflow: elide;
                     text: entry.cancelled ? @tr("{0} — {1} en ligne (interrompu)", entry.range, entry.online) : @tr("{0} — {1} en ligne", entry.range, entry.online);
                 }
@@ -251,6 +257,7 @@ export component HistoryDialog inherits Overlay {
         spacing: 8px;
 
         Button {
+            large: true;
             text: @tr("Effacer l'historique");
             enabled: !root.loading && root.entries.length > 0;
             clicked => {
@@ -263,11 +270,39 @@ export component HistoryDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             text: @tr("Fermer");
             clicked => {
                 root.close();
             }
         }
+    }
+}
+
+/// Groupe de réglages, sous un trait fin, avec un titre facultatif.
+component Group inherits Rectangle {
+    in property <string> title;
+
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
+
+    VerticalLayout {
+        padding: 14px;
+        padding-left: 24px;
+        padding-right: 24px;
+        spacing: 9px;
+
+        if root.title != "": Text {
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
+            text: root.title;
+        }
+
+        @children
     }
 }
 
@@ -282,7 +317,7 @@ component Field inherits HorizontalLayout {
 
     Text {
         width: 200px;
-        color: Palette.foreground;
+        color: Theme.text;
         vertical-alignment: center;
         wrap: word-wrap;
         text: root.label;
@@ -324,289 +359,303 @@ export component SettingsDialog inherits Overlay {
     property <bool> advanced-open;
 
     title: @tr("Réglages");
-    card-width: 640px;
-    card-height: 760px;
+    card-width: 660px;
+    // La fenêtre s'arrête au contenu tant que « Avancé » est replié.
+    card-height: root.advanced-open || root.error != "" ? 760px : settings-list.preferred-height + 152px;
 
-    settings-scroll := ScrollView {
+    // Les traits vont d'un bord à l'autre de la fenêtre.
+    Rectangle {
         vertical-stretch: 1;
 
-        VerticalLayout {
-            alignment: start;
-            spacing: 10px;
-            padding-right: 12px;
+        settings-scroll := ScrollView {
+            x: -24px;
+            width: parent.width + 48px;
 
-            Text {
-                color: Palette.foreground;
-                font-weight: 600;
-                text: @tr("Langue");
-            }
-
-            HorizontalLayout {
+            settings-list := VerticalLayout {
                 alignment: start;
 
-                ComboBox {
-                    min-width: 220px;
-                    // Chaque langue garde son nom dans sa propre langue.
-                    model: [@tr("Langue du système"), @tr("Français"), @tr("English")];
-                    current-index: root.language;
-                    selected => {
-                        root.choose-language(self.current-index);
-                    }
-                }
-            }
+                Group {
+                    title: @tr("Langue");
 
-            Text {
-                color: Palette.foreground;
-                opacity: 0.7;
-                wrap: word-wrap;
-                text: @tr("Langue du système : français si le système est en français, anglais sinon.");
-            }
+                    HorizontalLayout {
+                        spacing: 14px;
 
-            Text {
-                color: Palette.foreground;
-                font-weight: 600;
-                text: @tr("Pendant un scan");
-            }
+                        ComboBox {
+                            width: 200px;
+                            // Chaque langue garde son nom dans sa propre langue.
+                            model: [@tr("Langue du système"), @tr("Français"), @tr("English")];
+                            current-index: root.language;
+                            selected => {
+                                root.choose-language(self.current-index);
+                            }
+                        }
 
-            CheckBox {
-                text: @tr("Chercher les noms (DNS, mDNS, NetBIOS)");
-                checked <=> root.form.resolve-names;
-            }
-
-            CheckBox {
-                text: @tr("Deviner le système (connexions SSH, SMB, RDP et web vers chaque hôte)");
-                checked <=> root.form.detect-os;
-            }
-
-            CheckBox {
-                text: @tr("Lire le titre de la page des appareils web (une requête, sans identifiant)");
-                checked <=> root.form.web-titles;
-            }
-
-            CheckBox {
-                text: @tr("Afficher l'IP publique dans la fiche du réseau (une requête DNS à OpenDNS, sur internet)");
-                checked <=> root.form.public-ip;
-            }
-
-            Text {
-                color: Palette.foreground;
-                font-weight: 600;
-                text: @tr("Colonnes affichées");
-            }
-
-            HorizontalLayout {
-                spacing: 16px;
-
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: start;
-                    spacing: 8px;
-
-                    CheckBox {
-                        text: @tr("Nom");
-                        checked <=> root.form.columns.name;
-                    }
-
-                    CheckBox {
-                        text: @tr("Adresse MAC");
-                        checked <=> root.form.columns.mac;
-                    }
-
-                    CheckBox {
-                        text: @tr("Fabricant");
-                        checked <=> root.form.columns.vendor;
-                    }
-
-                    CheckBox {
-                        text: @tr("Système");
-                        checked <=> root.form.columns.os;
+                        Text {
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            color: Theme.muted;
+                            font-size: 12.5px;
+                            wrap: word-wrap;
+                            text: @tr("Langue du système : français si le système est en français, anglais sinon.");
+                        }
                     }
                 }
 
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: start;
-                    spacing: 8px;
+                Group {
+                    title: @tr("Pendant un scan");
 
                     CheckBox {
-                        text: @tr("Temps");
-                        checked <=> root.form.columns.rtt;
+                        text: @tr("Chercher les noms (DNS, mDNS, NetBIOS)");
+                        checked <=> root.form.resolve-names;
                     }
 
                     CheckBox {
-                        text: @tr("Détection");
-                        checked <=> root.form.columns.detection;
+                        text: @tr("Deviner le système (connexions SSH, SMB, RDP et web vers chaque hôte)");
+                        checked <=> root.form.detect-os;
                     }
 
                     CheckBox {
-                        text: @tr("Services");
-                        checked <=> root.form.columns.services;
+                        text: @tr("Lire le titre de la page des appareils web (une requête, sans identifiant)");
+                        checked <=> root.form.web-titles;
+                    }
+
+                    CheckBox {
+                        text: @tr("Afficher l'IP publique dans la fiche du réseau (une requête DNS à OpenDNS, sur internet)");
+                        checked <=> root.form.public-ip;
                     }
                 }
-            }
 
-            Text {
-                color: Palette.foreground;
-                font-weight: 600;
-                text: @tr("Barre de progression bleue");
-            }
+                Group {
+                    title: @tr("Colonnes affichées");
 
-            CheckBox {
-                text: @tr("En bas de la fenêtre, au-dessus de la barre d'état");
-                checked <=> root.form.progress-at-bottom;
-            }
+                    HorizontalLayout {
+                        spacing: 12px;
 
-            if root.update-active: VerticalLayout {
-                spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            alignment: start;
+                            spacing: 8px;
 
-                Text {
-                    color: Palette.foreground;
-                    font-weight: 600;
-                    text: @tr("Nouvelles versions");
+                            CheckBox {
+                                text: @tr("Nom");
+                                checked <=> root.form.columns.name;
+                            }
+
+                            CheckBox {
+                                text: @tr("Fabricant");
+                                checked <=> root.form.columns.vendor;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            alignment: start;
+                            spacing: 8px;
+
+                            CheckBox {
+                                text: @tr("Temps");
+                                checked <=> root.form.columns.rtt;
+                            }
+
+                            CheckBox {
+                                text: @tr("Services");
+                                checked <=> root.form.columns.services;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            alignment: start;
+                            spacing: 8px;
+
+                            CheckBox {
+                                text: @tr("Adresse MAC");
+                                checked <=> root.form.columns.mac;
+                            }
+
+                            CheckBox {
+                                text: @tr("Système");
+                                checked <=> root.form.columns.os;
+                            }
+                        }
+
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            alignment: start;
+                            spacing: 8px;
+
+                            CheckBox {
+                                text: @tr("Détection");
+                                checked <=> root.form.columns.detection;
+                            }
+                        }
+                    }
                 }
 
-                CheckBox {
-                    text: @tr("Vérifier automatiquement");
-                    checked <=> root.form.update-check;
+                Group {
+                    title: @tr("Barre de progression bleue");
+
+                    CheckBox {
+                        text: @tr("En bas de la fenêtre, au-dessus de la barre d'état");
+                        checked <=> root.form.progress-at-bottom;
+                    }
                 }
 
-                HorizontalLayout {
-                    spacing: 12px;
+                if root.update-active: Group {
+                    title: @tr("Nouvelles versions");
 
-                    Button {
-                        text: root.update-checking ? @tr("Vérification…") : @tr("Vérifier maintenant");
-                        enabled: !root.update-checking;
-                        clicked => {
-                            root.check-update();
+                    HorizontalLayout {
+                        spacing: 12px;
+
+                        CheckBox {
+                            horizontal-stretch: 1;
+                            text: @tr("Vérifier automatiquement");
+                            checked <=> root.form.update-check;
+                        }
+
+                        Button {
+                            text: root.update-checking ? @tr("Vérification…") : @tr("Vérifier maintenant");
+                            enabled: !root.update-checking;
+                            clicked => {
+                                root.check-update();
+                            }
                         }
                     }
 
-                    Text {
-                        horizontal-stretch: 1;
-                        vertical-alignment: center;
-                        color: Palette.foreground;
+                    if root.update-status != "": Text {
+                        color: Theme.muted;
                         wrap: word-wrap;
                         text: root.update-status;
                     }
                 }
-            }
 
-            Rectangle {
-                height: 1px;
-                background: Theme.border;
-            }
-
-            advanced := Disclosure {
-                title: @tr("Avancé");
-                content: @tr("sondes, ports, ARP, Wake-on-LAN, imprimantes");
-                open: root.advanced-open || root.error != "";
-                clicked => {
-                    root.advanced-open = !root.advanced-open;
-                }
-                // Le contenu s'ouvre dessous : on l'amène à l'écran.
-                changed open => {
-                    if self.open {
-                        settings-scroll.content-y = -self.y;
-                    }
-                }
-            }
-
-            if advanced.open: VerticalLayout {
-                spacing: 10px;
-
-                Text {
-                    color: Palette.foreground;
-                    font-weight: 600;
-                    text: @tr("Sondes et ports");
-                }
-
-                Field {
-                    label: @tr("Délai par sonde (ms)");
-                    value <=> root.form.timeout-ms;
-                    first: true;
-                }
-
-                Field {
-                    label: @tr("Sondes simultanées");
-                    value <=> root.form.concurrency;
-                }
-
-                Field {
-                    label: @tr("Pings par hôte (0 : TCP seul)");
-                    value <=> root.form.icmp-attempts;
-                }
-
-                Field {
-                    label: @tr("Ports du repli TCP");
-                    hint: @tr("Ex. : {0}", "22, 80, 443");
-                    value <=> root.form.tcp-ports;
-                }
-
-                Field {
-                    label: @tr("Ports des services");
-                    hint: @tr("vide : ne pas chercher");
-                    value <=> root.form.service-ports;
-                }
-
-                CheckBox {
-                    text: @tr("Balayage ARP quand il est disponible");
-                    checked <=> root.form.arp;
-                }
-
-                Text {
-                    color: Palette.foreground;
-                    opacity: 0.7;
-                    // Le chemin du helper n'a pas d'espace : on coupe où il faut.
-                    wrap: char-wrap;
-                    text: root.arp-status;
-                }
-
-                if root.arp-command != "": HorizontalLayout {
-                    alignment: start;
-
-                    Button {
-                        text: @tr("Copier la commande setcap");
+                advanced-group := Group {
+                    advanced := Disclosure {
+                        title: @tr("Avancé");
+                        content: @tr("sondes, ports, ARP, Wake-on-LAN, imprimantes");
+                        open: root.advanced-open || root.error != "";
                         clicked => {
-                            root.copy(root.arp-command);
+                            root.advanced-open = !root.advanced-open;
+                        }
+                        // Le contenu s'ouvre dessous : on l'amène à l'écran.
+                        changed open => {
+                            if self.open {
+                                settings-scroll.content-y = -advanced-group.y;
+                            }
                         }
                     }
-                }
 
-                Text {
-                    color: Palette.foreground;
-                    font-weight: 600;
-                    text: @tr("Wake-on-LAN");
-                }
+                    if advanced.open: VerticalLayout {
+                        spacing: 10px;
 
-                Field {
-                    label: @tr("Port");
-                    hint: @tr("Ex. : {0}", "9");
-                    value <=> root.form.wol-port;
-                }
+                        Text {
+                            color: Theme.text;
+                            font-weight: 600;
+                            text: @tr("Sondes et ports");
+                        }
 
-                Field {
-                    label: @tr("Adresse de diffusion");
-                    hint: @tr("automatique");
-                    value <=> root.form.wol-broadcast;
-                }
+                        Field {
+                            label: @tr("Délai par sonde (ms)");
+                            value <=> root.form.timeout-ms;
+                            first: true;
+                        }
 
-                Text {
-                    color: Palette.foreground;
-                    font-weight: 600;
-                    text: @tr("Imprimantes");
-                }
+                        Field {
+                            label: @tr("Sondes simultanées");
+                            value <=> root.form.concurrency;
+                        }
 
-                Field {
-                    label: @tr("Communauté SNMP (encre, lecture seule)");
-                    hint: @tr("vide : public");
-                    value <=> root.form.snmp-community;
+                        Field {
+                            label: @tr("Pings par hôte (0 : TCP seul)");
+                            value <=> root.form.icmp-attempts;
+                        }
+
+                        Field {
+                            label: @tr("Ports du repli TCP");
+                            hint: @tr("Ex. : {0}", "22, 80, 443");
+                            value <=> root.form.tcp-ports;
+                        }
+
+                        Field {
+                            label: @tr("Ports des services");
+                            hint: @tr("vide : ne pas chercher");
+                            value <=> root.form.service-ports;
+                        }
+
+                        CheckBox {
+                            text: @tr("Balayage ARP quand il est disponible");
+                            checked <=> root.form.arp;
+                        }
+
+                        Text {
+                            color: Theme.muted;
+                            // Le chemin du helper n'a pas d'espace : on coupe où il faut.
+                            wrap: char-wrap;
+                            text: root.arp-status;
+                        }
+
+                        if root.arp-command != "": HorizontalLayout {
+                            alignment: start;
+
+                            Button {
+                                text: @tr("Copier la commande setcap");
+                                clicked => {
+                                    root.copy(root.arp-command);
+                                }
+                            }
+                        }
+
+                        Text {
+                            color: Theme.text;
+                            font-weight: 600;
+                            text: @tr("Wake-on-LAN");
+                        }
+
+                        Field {
+                            label: @tr("Port");
+                            hint: @tr("Ex. : {0}", "9");
+                            value <=> root.form.wol-port;
+                        }
+
+                        Field {
+                            label: @tr("Adresse de diffusion");
+                            hint: @tr("automatique");
+                            value <=> root.form.wol-broadcast;
+                        }
+
+                        Text {
+                            color: Theme.text;
+                            font-weight: 600;
+                            text: @tr("Imprimantes");
+                        }
+
+                        Field {
+                            label: @tr("Communauté SNMP (encre, lecture seule)");
+                            hint: @tr("vide : public");
+                            value <=> root.form.snmp-community;
+                        }
+                    }
                 }
             }
         }
     }
 
+    Rectangle {
+        height: 1px;
+
+        Rectangle {
+            x: -24px;
+            width: parent.width + 48px;
+            background: Theme.border;
+        }
+    }
+
     if root.error != "": Text {
-        color: Palette.color-scheme == ColorScheme.dark ? #ff7b72 : #cf222e;
+        color: Theme.danger;
         wrap: word-wrap;
         text: root.error;
     }
@@ -616,6 +665,7 @@ export component SettingsDialog inherits Overlay {
         alignment: end;
 
         Button {
+            large: true;
             text: @tr("Annuler");
             clicked => {
                 root.close();
@@ -623,6 +673,7 @@ export component SettingsDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Enregistrer");
             clicked => {
@@ -632,7 +683,7 @@ export component SettingsDialog inherits Overlay {
     }
 }
 
-/// Aide › Nouveautés : le journal des versions, la plus récente en haut.
+/// Nouveautés : le journal des versions, la plus récente en haut.
 export component ChangelogDialog inherits Overlay {
     in property <[ReleaseNotes]> releases;
     in property <string> intro;
@@ -650,7 +701,7 @@ export component ChangelogDialog inherits Overlay {
             alignment: start;
 
             if root.intro != "": Text {
-                color: Palette.foreground;
+                color: Theme.text;
                 wrap: word-wrap;
                 text: root.intro;
             }
@@ -660,7 +711,7 @@ export component ChangelogDialog inherits Overlay {
                 spacing: 6px;
 
                 Text {
-                    color: Palette.foreground;
+                    color: Theme.text;
                     font-weight: 600;
                     font-size: 15px;
                     wrap: word-wrap;
@@ -671,14 +722,14 @@ export component ChangelogDialog inherits Overlay {
                     spacing: 8px;
 
                     Text {
-                        color: Palette.foreground;
+                        color: Theme.text;
                         vertical-alignment: top;
                         text: "•";
                     }
 
                     Text {
                         horizontal-stretch: 1;
-                        color: Palette.foreground;
+                        color: Theme.text;
                         wrap: word-wrap;
                         text: item;
                     }
@@ -691,6 +742,7 @@ export component ChangelogDialog inherits Overlay {
         alignment: end;
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Fermer");
             clicked => {
@@ -700,7 +752,7 @@ export component ChangelogDialog inherits Overlay {
     }
 }
 
-/// Aide › À propos de NetScout.
+/// À propos de NetScout.
 /// Adresses libres de la plage scannée, avec ce qu'elles valent vraiment.
 export component FreeDialog inherits Overlay {
     in property <string> summary;
@@ -715,16 +767,13 @@ export component FreeDialog inherits Overlay {
     card-height: 440px;
 
     Text {
-        color: Palette.foreground;
+        color: Theme.text;
         font-weight: 600;
         wrap: word-wrap;
         text: root.summary;
     }
 
-    if root.ranges != "": TextEdit {
-        vertical-stretch: 1;
-        read-only: true;
-        wrap: word-wrap;
+    if root.ranges != "": ReadOnlyText {
         text: root.ranges;
     }
 
@@ -739,6 +788,7 @@ export component FreeDialog inherits Overlay {
         spacing: 8px;
 
         Button {
+            large: true;
             text: @tr("Copier");
             enabled: root.ranges != "";
             clicked => {
@@ -747,6 +797,7 @@ export component FreeDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Fermer");
             clicked => {
@@ -756,7 +807,7 @@ export component FreeDialog inherits Overlay {
     }
 }
 
-/// Scan › Partages du réseau… : partages disque des serveurs SMB du scan, à ouvrir ou à analyser
+/// Partages du réseau : partages disque des serveurs SMB du scan, à ouvrir ou à analyser
 /// avec ScanDisk.
 export component NetSharesDialog inherits Overlay {
     in property <[NetShareRow]> rows;
@@ -775,7 +826,7 @@ export component NetSharesDialog inherits Overlay {
     card-height: 560px;
 
     Text {
-        color: Palette.foreground;
+        color: Theme.text;
         font-weight: 600;
         wrap: word-wrap;
         text: root.summary;
@@ -795,7 +846,7 @@ export component NetSharesDialog inherits Overlay {
                 alignment: center;
 
                 Text {
-                    color: Palette.foreground;
+                    color: Theme.text;
                     font-weight: row.share != "" ? 400 : 600;
                     overflow: elide;
                     text: row.title;
@@ -826,7 +877,7 @@ export component NetSharesDialog inherits Overlay {
     }
 
     if root.status != "": Text {
-        color: Palette.foreground;
+        color: Theme.text;
         wrap: word-wrap;
         text: root.status;
     }
@@ -836,6 +887,7 @@ export component NetSharesDialog inherits Overlay {
         spacing: 8px;
 
         Button {
+            large: true;
             text: @tr("Copier le tableau");
             enabled: root.table != "";
             clicked => {
@@ -844,6 +896,7 @@ export component NetSharesDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Fermer");
             clicked => {
@@ -853,7 +906,7 @@ export component NetSharesDialog inherits Overlay {
     }
 }
 
-/// Outils › Test de débit… : attendre un test (code affiché) ou en lancer un vers un autre PC.
+/// Test de débit : attendre un test (code affiché) ou en lancer un vers un autre PC.
 export component SpeedDialog inherits Overlay {
     in property <string> intro;
     /// Code à donner à l'autre PC, pendant l'attente ; vide sinon.
@@ -891,7 +944,7 @@ export component SpeedDialog inherits Overlay {
 
         if root.code != "": Text {
             vertical-alignment: center;
-            color: Palette.foreground;
+            color: Theme.text;
             font-size: 22px;
             font-weight: 700;
             text: @tr("Code : {0}", root.code);
@@ -899,7 +952,7 @@ export component SpeedDialog inherits Overlay {
     }
 
     Text {
-        color: Palette.foreground;
+        color: Theme.text;
         font-weight: 600;
         text: @tr("Ou lancer un test vers un PC qui attend");
     }
@@ -918,7 +971,7 @@ export component SpeedDialog inherits Overlay {
 
     Text {
         vertical-stretch: 1;
-        color: Palette.foreground;
+        color: Theme.text;
         wrap: word-wrap;
         text: root.status;
     }
@@ -928,6 +981,7 @@ export component SpeedDialog inherits Overlay {
         spacing: 8px;
 
         if root.running: Button {
+            large: true;
             text: @tr("Arrêter");
             clicked => {
                 root.stop();
@@ -935,6 +989,7 @@ export component SpeedDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             text: @tr("Fermer");
             clicked => {
                 root.close();
@@ -942,6 +997,7 @@ export component SpeedDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Lancer le test");
             enabled: !root.running;
@@ -952,7 +1008,7 @@ export component SpeedDialog inherits Overlay {
     }
 }
 
-/// Scan › Réseau du client… : nom et note du réseau reconnu par sa passerelle, et le carnet.
+/// Réseau du client : nom et note du réseau reconnu par sa passerelle, et le carnet.
 export component NetworkDialog inherits Overlay {
     in-out property <string> name;
     in-out property <string> note;
@@ -1001,15 +1057,12 @@ export component NetworkDialog inherits Overlay {
     }
 
     Text {
-        color: Palette.foreground;
+        color: Theme.text;
         font-weight: 600;
         text: @tr("Carnet des réseaux");
     }
 
-    TextEdit {
-        vertical-stretch: 1;
-        read-only: true;
-        wrap: word-wrap;
+    ReadOnlyText {
         text: root.known;
     }
 
@@ -1018,6 +1071,7 @@ export component NetworkDialog inherits Overlay {
         spacing: 8px;
 
         Button {
+            large: true;
             text: @tr("Oublier ce réseau");
             enabled: root.can-name;
             clicked => {
@@ -1026,6 +1080,7 @@ export component NetworkDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             text: @tr("Fermer");
             clicked => {
                 root.dismiss();
@@ -1033,6 +1088,7 @@ export component NetworkDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Enregistrer");
             enabled: root.can-name;
@@ -1043,7 +1099,7 @@ export component NetworkDialog inherits Overlay {
     }
 }
 
-/// Scan › Serveurs DHCP… : ce qui sera envoyé, puis le bilan de la recherche.
+/// Serveurs DHCP : ce qui sera envoyé, puis le bilan de la recherche.
 export component DhcpDialog inherits Overlay {
     in property <string> explanation;
     /// Bilan (« Un seul serveur DHCP… », « Attention : 2 serveurs… ») ; vide avant la recherche.
@@ -1066,7 +1122,7 @@ export component DhcpDialog inherits Overlay {
 
     Text {
         vertical-stretch: 1;
-        color: root.alert && !root.searching ? Theme.danger : Palette.foreground;
+        color: root.alert && !root.searching ? Theme.danger : Theme.text;
         font-weight: 600;
         wrap: word-wrap;
         text: root.searching ? @tr("Recherche en cours (3 secondes)…") : root.result;
@@ -1077,6 +1133,7 @@ export component DhcpDialog inherits Overlay {
         spacing: 8px;
 
         Button {
+            large: true;
             text: @tr("Fermer");
             clicked => {
                 root.close();
@@ -1084,6 +1141,7 @@ export component DhcpDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Chercher");
             enabled: !root.searching;
@@ -1112,7 +1170,7 @@ export component AboutDialog inherits Overlay {
     }
 
     Text {
-        color: Palette.foreground;
+        color: Theme.text;
         font-weight: 600;
         text: root.portable ? @tr("Version {0} (portable)", root.version) : @tr("Version {0}", root.version);
     }
@@ -1125,15 +1183,16 @@ export component AboutDialog inherits Overlay {
 
     Text {
         vertical-stretch: 1;
-        color: Palette.foreground;
+        color: Theme.text;
         wrap: word-wrap;
-        text: @tr("Scanner réseau graphique : appareils, noms, fabricants, services et systèmes de votre réseau local.\n\nLogiciel libre sous licence GPL 3.0 ou ultérieure. Polices Noto sous licence OFL.");
+        text: @tr("Scanner réseau graphique : appareils, noms, fabricants, services et systèmes de votre réseau local.\n\nLogiciel libre sous licence GPL 3.0 ou ultérieure. Polices Inter et Noto Sans Mono sous licence OFL, icônes Phosphor sous licence MIT.");
     }
 
     HorizontalLayout {
         alignment: end;
 
         Button {
+            large: true;
             primary: true;
             text: @tr("Fermer");
             clicked => {

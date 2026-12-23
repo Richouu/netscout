@@ -1,7 +1,8 @@
 // Diagnostic d'un appareil : une sonde à intervalle fixe, graphique de latence et de pertes,
 // coupures, disponibilité et export CSV.
 
-import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { ListView } from "scroll.slint";
+import { Button, LineEdit } from "controls.slint";
 import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, Theme } from "types.slint";
 import { Overlay } from "dialogs.slint";
 
@@ -11,7 +12,7 @@ component Note inherits Text {
 }
 
 component Section inherits Text {
-    color: Palette.foreground;
+    color: Theme.text;
     font-weight: 600;
 }
 
@@ -19,11 +20,11 @@ component Section inherits Text {
 component Figure inherits Rectangle {
     in property <string> label;
     in property <string> value;
-    in property <brush> value-color: Palette.foreground;
+    in property <brush> value-color: Theme.text;
 
     horizontal-stretch: 1;
     border-radius: Theme.radius;
-    background: Theme.surface;
+    background: Theme.page;
 
     VerticalLayout {
         padding: 10px;
@@ -73,7 +74,7 @@ export component DiagnoseDialog inherits Overlay {
 
         Text {
             vertical-alignment: center;
-            color: Palette.foreground;
+            color: Theme.text;
             text: @tr("Adresse");
         }
 
@@ -93,7 +94,7 @@ export component DiagnoseDialog inherits Overlay {
 
         Text {
             vertical-alignment: center;
-            color: Palette.foreground;
+            color: Theme.text;
             text: @tr("Une sonde toutes les");
         }
 
@@ -162,7 +163,7 @@ export component DiagnoseDialog inherits Overlay {
         Figure {
             label: @tr("Coupures");
             value: root.stats.outages;
-            value-color: root.stats.outages > 0 ? Theme.danger : Palette.foreground;
+            value-color: root.stats.outages > 0 ? Theme.danger : Theme.text;
         }
     }
 
@@ -217,7 +218,7 @@ export component DiagnoseDialog inherits Overlay {
         border-radius: Theme.radius;
         border-width: 1px;
         border-color: Theme.border;
-        background: Theme.surface;
+        background: Theme.page;
         clip: true;
 
         property <length> plot-height: self.height - 24px;
@@ -305,19 +306,19 @@ export component DiagnoseDialog inherits Overlay {
 
                 Text {
                     width: 120px;
-                    color: Palette.foreground;
+                    color: Theme.text;
                     text: outage.start;
                 }
 
                 Text {
                     width: 160px;
-                    color: outage.ongoing ? Theme.danger : Palette.foreground;
+                    color: outage.ongoing ? Theme.danger : Theme.text;
                     text: outage.length;
                 }
 
                 Text {
                     horizontal-stretch: 1;
-                    color: Palette.foreground;
+                    color: Theme.text;
                     text: outage.lost;
                 }
             }
@@ -339,6 +340,7 @@ export component DiagnoseDialog inherits Overlay {
         alignment: end;
 
         Button {
+            large: true;
             text: @tr("Exporter en CSV…");
             enabled: root.can-export;
             clicked => {
@@ -347,6 +349,7 @@ export component DiagnoseDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             text: @tr("Fermer");
             clicked => {
                 root.close();

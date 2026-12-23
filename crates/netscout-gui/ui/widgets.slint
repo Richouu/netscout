@@ -1,26 +1,27 @@
-// Petits composants communs : cartes, boutons d'action, entrées de menu, liens.
+// Petits composants communs : parties de fiche, lignes d'action, filtres, petites listes, liens.
 
-import { Palette } from "std-widgets.slint";
+import { FocusRing, Tip } from "controls.slint";
 import { Icon, Icons, Theme } from "types.slint";
 
-/// Bloc encadré, avec un titre de section facultatif.
-export component Card inherits Rectangle {
+/// Partie d'une fiche, sous un trait fin, avec un titre facultatif.
+export component Part inherits Rectangle {
     in property <string> title;
 
-    border-radius: Theme.radius;
-    border-width: 1px;
-    border-color: Theme.border;
-    background: Theme.card;
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.border;
+    }
 
     VerticalLayout {
-        padding: 12px;
+        padding: 16px;
+        padding-top: 14px;
         spacing: 8px;
 
         if root.title != "": Text {
-            color: Theme.muted;
-            font-size: 11px;
-            font-weight: 700;
-            letter-spacing: 0.6px;
+            color: Theme.text;
+            font-size: 14px;
+            font-weight: 600;
             text: root.title;
         }
 
@@ -41,7 +42,7 @@ export component ActionButton inherits Rectangle {
     callback clicked();
 
     min-height: max(34px, line.min-height);
-    border-radius: 6px;
+    border-radius: 7px;
     border-width: root.current ? 2px : 0px;
     border-color: Theme.accent;
     background: !root.enabled ? transparent : touch.pressed ? Theme.selected : touch.has-hover || root.current ? Theme.hover : transparent;
@@ -65,14 +66,14 @@ export component ActionButton inherits Rectangle {
         Icon {
             y: root.hint != "" ? 6px : (parent.height - self.height) / 2;
             source: root.icon;
-            tint: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Theme.accent;
+            tint: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Theme.text;
         }
 
         VerticalLayout {
             horizontal-stretch: 1;
 
             Text {
-                color: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Palette.foreground;
+                color: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Theme.text;
                 vertical-alignment: center;
                 overflow: elide;
                 text: root.text;
@@ -80,7 +81,7 @@ export component ActionButton inherits Rectangle {
 
             if root.hint != "": Text {
                 color: Theme.muted;
-                font-size: 11px;
+                font-size: 12px;
                 wrap: word-wrap;
                 text: root.hint;
             }
@@ -96,151 +97,17 @@ export component ActionButton inherits Rectangle {
     }
 }
 
-/// Bouton serré de la fiche, à la souris ou au clavier (Entrée ou Espace) ; `menu` ajoute un
-/// chevron.
-export component CompactButton inherits Rectangle {
-    in property <string> text;
-    /// Nom complet, quand le libellé est abrégé.
-    in property <string> name: root.text;
-    in property <bool> primary;
-    in property <bool> menu;
-
-    callback clicked();
-
-    property <brush> ink: root.primary ? Palette.accent-foreground : Palette.foreground;
-
-    height: 34px;
-    border-radius: 4px;
-    border-width: root.primary ? 0px : 1px;
-    border-color: Theme.button-border;
-    background: root.primary ? (touch.pressed || touch.has-hover ? Theme.accent.darker(0.1) : Theme.accent) : touch.pressed ? Theme.selected : touch.has-hover ? Theme.hover : Theme.card;
-    accessible-role: button;
-    accessible-label: root.name;
-    accessible-action-default => {
-        root.clicked();
-    }
-
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        spacing: 4px;
-
-        Text {
-            horizontal-stretch: 1;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            color: root.ink;
-            font-size: 13px;
-            accessible-role: none;
-            text: root.text;
-        }
-
-        if root.menu: Icon {
-            y: (parent.height - self.height) / 2;
-            width: 12px;
-            height: 12px;
-            source: @image-url("icons/chevron-down.svg");
-            tint: root.ink;
-        }
-    }
-
-    focus := FocusScope {
-        x: 0;
-        width: 0;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.clicked();
-                return accept;
-            }
-            return reject;
-        }
-    }
-
-    if focus.has-focus: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: 7px;
-        border-width: 2px;
-        border-color: Palette.foreground;
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-/// Bouton rouge d'un geste définitif, à la souris ou au clavier (Entrée ou Espace).
-export component DangerButton inherits Rectangle {
-    in property <string> text;
-
-    callback clicked();
-
-    min-width: label.min-width + 24px;
-    min-height: 32px;
-    horizontal-stretch: 0;
-    border-radius: 4px;
-    background: touch.pressed ? Theme.danger.darker(0.2) : touch.has-hover ? Theme.danger.darker(0.1) : Theme.danger;
-    forward-focus: focus;
-    accessible-role: button;
-    accessible-label: root.text;
-    accessible-action-default => {
-        root.clicked();
-    }
-
-    if focus.has-focus: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: 7px;
-        border-width: 2px;
-        border-color: Palette.foreground;
-    }
-
-    label := Text {
-        horizontal-alignment: center;
-        vertical-alignment: center;
-        color: Theme.on-danger;
-        accessible-role: none;
-        text: root.text;
-    }
-
-    focus := FocusScope {
-        x: 0;
-        width: 0;
-        key-pressed(event) => {
-            if event.text == Key.Return || event.text == Key.Space {
-                root.clicked();
-                return accept;
-            }
-            return reject;
-        }
-    }
-
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-}
-
-component Segment inherits Rectangle {
+component Chip inherits Rectangle {
     in property <string> text;
     in property <bool> checked;
-    in property <bool> first;
-    in property <bool> last;
 
     callback clicked();
 
-    background: root.checked ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
-    border-top-left-radius: root.first ? 3px : 0px;
-    border-bottom-left-radius: root.first ? 3px : 0px;
-    border-top-right-radius: root.last ? 3px : 0px;
-    border-bottom-right-radius: root.last ? 3px : 0px;
+    height: 32px;
+    border-radius: 7px;
+    border-width: root.checked ? 2px : 1px;
+    border-color: root.checked ? Theme.accent : Theme.border;
+    background: root.checked ? Theme.selected : touch.has-hover ? Theme.hover : Theme.card;
     accessible-role: radio-button;
     accessible-label: root.text;
     accessible-checkable: true;
@@ -256,8 +123,9 @@ component Segment inherits Rectangle {
         Text {
             vertical-alignment: center;
             horizontal-alignment: center;
-            color: Palette.foreground;
-            font-weight: root.checked ? 700 : 400;
+            color: root.checked ? Theme.link : Theme.text;
+            font-size: 13px;
+            font-weight: root.checked ? 600 : 500;
             accessible-role: none;
             text: root.text;
         }
@@ -270,36 +138,31 @@ component Segment inherits Rectangle {
     }
 }
 
-/// Choix unique entre trois segments accolés ; au clavier, gauche et droite le changent.
-export component SegmentedChoice inherits Rectangle {
+/// Choix unique entre des filtres côte à côte ; au clavier, gauche et droite le changent.
+export component FilterChoice inherits Rectangle {
     in property <[string]> choices;
     in property <int> current;
 
     callback chosen(int);
 
     height: 32px;
-    border-radius: 4px;
-    border-width: 1px;
-    border-color: Theme.border;
-    background: Theme.card;
     accessible-role: radio-group;
 
     HorizontalLayout {
-        padding: 1px;
+        spacing: 8px;
 
-        for choice[index] in root.choices: Segment {
+        for choice[index] in root.choices: Chip {
             text: choice;
             checked: index == root.current;
-            first: index == 0;
-            last: index == root.choices.length - 1;
             clicked => {
                 root.chosen(index);
             }
 
-            if index > 0: Rectangle {
-                x: 0;
-                width: 1px;
-                background: Theme.border;
+            if self.checked && focus.has-focus: FocusRing {
+                x: -4px;
+                y: -4px;
+                width: parent.width + 8px;
+                height: parent.height + 8px;
             }
         }
     }
@@ -319,16 +182,6 @@ export component SegmentedChoice inherits Rectangle {
             return reject;
         }
     }
-
-    if focus.has-focus: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: 7px;
-        border-width: 2px;
-        border-color: Theme.accent;
-    }
 }
 
 /// Ligne qui déplie ou replie ce qui suit, et dit ce qu'elle contient.
@@ -340,7 +193,7 @@ export component Disclosure inherits Rectangle {
     callback clicked();
 
     height: 32px;
-    border-radius: 6px;
+    border-radius: 7px;
     border-width: focus.has-focus ? 2px : 0px;
     border-color: Theme.accent;
     background: touch.has-hover ? Theme.hover : transparent;
@@ -367,7 +220,8 @@ export component Disclosure inherits Rectangle {
 
         Text {
             vertical-alignment: center;
-            color: Palette.foreground;
+            color: Theme.text;
+            font-size: 14px;
             font-weight: 600;
             accessible-role: none;
             text: root.title;
@@ -401,38 +255,60 @@ export component Disclosure inherits Rectangle {
     }
 }
 
-/// Entrée d'un menu contextuel.
+/// Entrée d'une petite liste, avec son raccourci à droite.
 export component MenuEntry inherits Rectangle {
     in property <image> icon;
     in property <string> text;
+    in property <string> keys;
     in property <bool> enabled: true;
     in property <bool> danger;
+    /// Ligne choisie au clavier.
+    in property <bool> current;
 
     callback activated();
 
-    height: 30px;
-    border-radius: 5px;
-    background: root.enabled && touch.has-hover ? Theme.hover : transparent;
+    height: 32px;
+    border-radius: 7px;
+    background: root.enabled && (touch.has-hover || root.current) ? Theme.hover : transparent;
+    border-width: root.current ? 2px : 0px;
+    border-color: Theme.accent;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-description: root.keys;
+    accessible-enabled: root.enabled;
+    accessible-action-default => {
+        if root.enabled {
+            root.activated();
+        }
+    }
 
     HorizontalLayout {
-        padding-left: 8px;
+        padding-left: 10px;
         padding-right: 10px;
         spacing: 10px;
 
         Icon {
             y: (parent.height - self.height) / 2;
-            width: 15px;
-            height: 15px;
             source: root.icon;
-            tint: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Theme.accent;
+            tint: root.danger ? Theme.danger : Theme.text;
         }
 
         Text {
             horizontal-stretch: 1;
             vertical-alignment: center;
             overflow: elide;
-            color: !root.enabled ? Theme.muted : root.danger ? Theme.danger : Palette.foreground;
+            color: root.danger ? Theme.danger : Theme.text;
+            accessible-role: none;
             text: root.text;
+        }
+
+        if root.keys != "": Text {
+            vertical-alignment: center;
+            color: Theme.muted;
+            font-size: 12.5px;
+            accessible-role: none;
+            text: root.keys;
         }
     }
 
@@ -454,6 +330,57 @@ export component MenuSeparatorLine inherits Rectangle {
     }
 }
 
+/// Petite liste posée par-dessus la fenêtre.
+export component MenuBox inherits Rectangle {
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.menu-border;
+    background: Theme.card;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #0b122233;
+
+    VerticalLayout {
+        padding: 6px;
+
+        @children
+    }
+}
+
+/// Clavier d'une petite liste ouverte : flèches, Entrée ou Espace, Échap.
+export component MenuKeys inherits FocusScope {
+    in property <int> count;
+    out property <int> current: -1;
+
+    callback chosen(int);
+    callback leave();
+
+    width: 0;
+    height: 0;
+    init => {
+        self.focus();
+    }
+    key-pressed(event) => {
+        if event.text == Key.DownArrow {
+            root.current = min(root.count - 1, root.current + 1);
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            root.current = max(0, root.current - 1);
+            return accept;
+        }
+        if event.text == Key.Escape {
+            root.leave();
+            return accept;
+        }
+        if (event.text == Key.Return || event.text == Key.Space) && root.current >= 0 {
+            root.chosen(root.current);
+            return accept;
+        }
+        return reject;
+    }
+}
+
 /// Bouton carré à icône seule (barre de zoom, fermeture).
 export component IconButton inherits Rectangle {
     in property <image> icon;
@@ -464,21 +391,29 @@ export component IconButton inherits Rectangle {
 
     width: 28px;
     height: 28px;
-    border-radius: 6px;
+    border-radius: 7px;
     background: !root.enabled ? transparent : touch.pressed ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
     accessible-role: button;
     accessible-label: root.tooltip;
 
     Icon {
         source: root.icon;
-        tint: root.enabled ? Palette.foreground : Theme.muted;
+        tint: root.enabled ? Theme.text : Theme.muted;
     }
 
     touch := TouchArea {
         enabled: root.enabled;
         mouse-cursor: root.enabled ? pointer : default;
         clicked => {
+            Tip.hide(root.tooltip);
             root.clicked();
+        }
+        changed has-hover => {
+            if self.has-hover {
+                Tip.show(root.tooltip, root.absolute-position, root.width, root.height, false);
+            } else {
+                Tip.hide(root.tooltip);
+            }
         }
     }
 }

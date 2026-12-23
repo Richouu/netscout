@@ -126,9 +126,6 @@ msgstr "What's new…"
 msgid "À propos de NetScout…"
 msgstr "About NetScout…"
 
-msgid "Scanner réseau"
-msgstr "Network scanner"
-
 msgid "Plage à scanner, par exemple 192.168.1.0/24, 10.0.0.1-50"
 msgstr "Range to scan, for example 192.168.1.0/24, 10.0.0.1-50"
 
@@ -191,6 +188,9 @@ msgstr "Ready to scan"
 
 msgid "Indiquez une plage en haut, puis lancez le scan (Ctrl+R)."
 msgstr "Enter a range at the top, then start the scan (Ctrl+R)."
+
+msgid "Historique : {0}, {1} en ligne"
+msgstr "History: {0}, {1} online"
 
 msgid "Historique : scan du {0} ({1}), {2} en ligne"
 msgstr "History: scan on {0} ({1}), {2} online"
@@ -255,8 +255,8 @@ msgstr "Copy the web address"
 msgid "Copier toutes les informations"
 msgstr "Copy all information"
 
-msgid "RELANCER UN SCAN RÉCENT"
-msgstr "RERUN A RECENT SCAN"
+msgid "Relancer un scan récent"
+msgstr "Rerun a recent scan"
 
 msgid "{0} % (normal)"
 msgstr "{0}% (normal)"
@@ -273,14 +273,8 @@ msgstr "Available"
 msgid "Fermer"
 msgstr "Close"
 
-msgid "INTERFACE DU NAS"
-msgstr "NAS INTERFACE"
-
-msgid "SITE WEB"
-msgstr "WEBSITE"
-
-msgid "INFORMATIONS"
-msgstr "INFORMATION"
+msgid "Informations"
+msgstr "Information"
 
 msgid "Adresse IP"
 msgstr "IP address"
@@ -321,8 +315,8 @@ msgstr "Copy IP"
 msgid "Tout copier"
 msgstr "Copy all"
 
-msgid "ENCRE ET COMPTEUR"
-msgstr "INK AND PAGE COUNT"
+msgid "Encre et compteur"
+msgstr "Ink and page count"
 
 msgid "Lecture SNMP…"
 msgstr "Reading printer data via SNMP…"
@@ -426,8 +420,8 @@ msgstr "Restart"
 msgid "Éteindre"
 msgstr "Shut down"
 
-msgid "PARTAGES SMB"
-msgstr "SMB SHARES"
+msgid "Partages SMB"
+msgstr "SMB shares"
 
 msgid "Recherche des partages…"
 msgstr "Looking for shares…"
@@ -456,14 +450,8 @@ msgstr "Password"
 msgid "Se connecter"
 msgstr "Connect"
 
-msgid "FAVORI"
-msgstr "FAVORITE"
-
-msgid "★ Retirer des favoris"
-msgstr "★ Remove from favorites"
-
-msgid "☆ Ajouter aux favoris"
-msgstr "☆ Add to favorites"
+msgid "Favori"
+msgstr "Favorite"
 
 msgid "Nom personnalisé"
 msgstr "Custom name"
@@ -664,7 +652,7 @@ msgid "Nouveautés de NetScout"
 msgstr "What's new in NetScout"
 
 msgid "Adresses libres"
-msgstr "Available IP addresses"
+msgstr "Available IPs"
 
 msgid "Copier"
 msgstr "Copy"
@@ -738,8 +726,8 @@ msgstr "Version {0}"
 msgid "Réglages et historique : {0}"
 msgstr "Settings and history: {0}"
 
-msgid "Scanner réseau graphique : appareils, noms, fabricants, services et systèmes de votre réseau local.\n\nLogiciel libre sous licence GPL 3.0 ou ultérieure. Polices Noto sous licence OFL."
-msgstr "Graphical network scanner: devices, names, vendors, services and operating systems on your local network.\n\nFree software under the GPL 3.0 or later. Noto fonts under the OFL."
+msgid "Scanner réseau graphique : appareils, noms, fabricants, services et systèmes de votre réseau local.\n\nLogiciel libre sous licence GPL 3.0 ou ultérieure. Polices Inter et Noto Sans Mono sous licence OFL, icônes Phosphor sous licence MIT."
+msgstr "Graphical network scanner: devices, names, vendors, services and operating systems on your local network.\n\nFree software under the GPL 3.0 or later. Inter and Noto Sans Mono fonts under the OFL, Phosphor icons under the MIT license."
 
 msgid "Scan de ports d'un appareil"
 msgstr "Device port scan"
@@ -1007,3 +995,66 @@ msgstr "View version"
 
 msgid "Ignorer cette version"
 msgstr "Skip this version"
+
+msgid "Historique"
+msgstr "History"
+
+msgid "Surveillance"
+msgstr "Monitoring"
+
+msgid "Scan de ports"
+msgstr "Port scan"
+
+msgid "Importer / Exporter"
+msgstr "Import / Export"
+
+msgid "Importer une liste…"
+msgstr "Import a list…"
+
+msgid "Importer une liste d'adresses"
+msgstr "Import an address list"
+
+msgid "Exporter le tableau"
+msgstr "Export the table"
+
+msgid "Rapport de réseau…"
+msgstr "Network report…"
+
+msgid "Rapport de réseau (PDF, HTML, CSV)"
+msgstr "Network report (PDF, HTML, CSV)"
+
+msgid "Nouveautés"
+msgstr "What's new"
+
+msgid "À propos"
+msgstr "About"
+
+msgid "Plus"
+msgstr "More"
+
+msgid "Réduire la barre"
+msgstr "Collapse the sidebar"
+
+msgid "Agrandir la barre"
+msgstr "Expand the sidebar"
+
+msgid "Aller à la barre de gauche"
+msgstr "Go to the sidebar"
+
+msgid "Échap"
+msgstr "Esc"
+
+msgid "Défaire"
+msgstr "Undo"
+
+msgid "Rétablir"
+msgstr "Redo"
+
+msgid "Couper"
+msgstr "Cut"
+
+msgid "Coller"
+msgstr "Paste"
+
+msgid "Tout sélectionner"
+msgstr "Select all"

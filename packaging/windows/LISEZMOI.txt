@@ -112,6 +112,7 @@ Licences
 --------
 
 NetScout est un logiciel libre sous licence GPL version 3 ou ultérieure
-(LICENSE.txt). Les polices Noto sont sous licence SIL Open Font License 1.1
-(OFL.txt). Les licences des bibliothèques intégrées sont listées dans
+(LICENSE.txt). Les polices Inter et Noto Sans Mono sont sous licence SIL Open
+Font License 1.1 (OFL.txt), les icônes Phosphor sous licence MIT
+(Phosphor-LICENSE.txt). Les licences des bibliothèques intégrées sont listées dans
 LICENSE.dependencies.txt.

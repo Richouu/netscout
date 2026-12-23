@@ -8,7 +8,7 @@ pkgver=0.9.0
 pkgrel=1
 pkgdesc="Scanner réseau graphique pour Linux, équivalent d'Advanced IP Scanner"
 arch=('x86_64' 'aarch64')
-license=('GPL-3.0-or-later' 'OFL-1.1')
+license=('GPL-3.0-or-later' 'OFL-1.1' 'MIT')
 depends=('gcc-libs' 'glibc' 'fontconfig' 'freetype2' 'libxkbcommon' 'libxkbcommon-x11' 'libx11' 'libxcursor' 'libxi' 'libxrandr' 'wayland' 'libglvnd' 'libcap' 'curl')
 makedepends=('cargo')
 optdepends=(
@@ -66,7 +66,9 @@ package() {
         "$pkgdir/usr/share/icons/hicolor/scalable/apps/org.netscout.NetScout.svg"
     install -Dm644 packaging/org.netscout.NetScout.metainfo.xml \
         "$pkgdir/usr/share/metainfo/org.netscout.NetScout.metainfo.xml"
-    # Polices Noto embarquées dans le binaire.
+    # Polices Inter et Noto Sans Mono, icônes Phosphor, embarquées dans le binaire.
     install -Dm644 crates/netscout-gui/ui/fonts/OFL.txt \
         "$pkgdir/usr/share/licenses/$pkgname/OFL.txt"
+    install -Dm644 crates/netscout-gui/ui/icons/Phosphor-LICENSE.txt \
+        "$pkgdir/usr/share/licenses/$pkgname/Phosphor-LICENSE.txt"
 }

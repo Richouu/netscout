@@ -1,7 +1,8 @@
 // Scan de ports à la demande sur un seul appareil : connexions TCP, ports ouverts au fil de
 // l'eau, avec le nom du service habituel.
 
-import { Button, LineEdit, ListView, Palette } from "std-widgets.slint";
+import { ListView } from "scroll.slint";
+import { Button, LineEdit } from "controls.slint";
 import { Theme } from "types.slint";
 import { Overlay } from "dialogs.slint";
 
@@ -38,7 +39,7 @@ export component PortsDialog inherits Overlay {
 
         Text {
             vertical-alignment: center;
-            color: Palette.foreground;
+            color: Theme.text;
             text: @tr("Adresse");
         }
 
@@ -58,7 +59,7 @@ export component PortsDialog inherits Overlay {
 
         Text {
             vertical-alignment: center;
-            color: Palette.foreground;
+            color: Theme.text;
             text: @tr("Ports");
         }
 
@@ -118,7 +119,7 @@ export component PortsDialog inherits Overlay {
         for line in root.found: Text {
             height: 26px;
             vertical-alignment: center;
-            color: Palette.foreground;
+            color: Theme.text;
             text: line;
         }
     }
@@ -128,6 +129,7 @@ export component PortsDialog inherits Overlay {
         spacing: 8px;
 
         Button {
+            large: true;
             text: @tr("Copier la liste");
             enabled: root.found.length > 0;
             clicked => {
@@ -136,6 +138,7 @@ export component PortsDialog inherits Overlay {
         }
 
         Button {
+            large: true;
             text: @tr("Fermer");
             clicked => {
                 root.close();

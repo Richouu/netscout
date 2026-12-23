@@ -1,11 +1,16 @@
-import { Button, LineEdit, ListView, Palette, ProgressIndicator, ScrollView } from "std-widgets.slint";
+import { Palette } from "std-widgets.slint";
+import { ListView, ScrollView } from "scroll.slint";
 import { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, HistoryEntry, HostDetails, HostRow, Icon, Icons, Labels, MonitorKind, NameRow, NameSourceKind, Phase, Question, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, Theme } from "types.slint";
 import { HostRowView, Layout, TableHeader } from "table.slint";
 import { DetailsPanel } from "details.slint";
-import { ActionButton, IconButton, MenuEntry, MenuSeparatorLine, SegmentedChoice } from "widgets.slint";
-// Police embarquée : sous Windows, le rendu logiciel ne doit dépendre d'aucune police installée.
-import "fonts/NotoSans-Regular.ttf";
-import "fonts/NotoSans-Bold.ttf";
+import { Button, FocusRing, LineEdit, Tip } from "controls.slint";
+import { ActionButton, FilterChoice, IconButton, MenuBox, MenuEntry, MenuKeys, MenuSeparatorLine } from "widgets.slint";
+import { Place, Sidebar } from "sidebar.slint";
+// Polices embarquées : le même texte partout, sans dépendre des polices installées. Dans ces
+// fichiers Inter, les chiffres ont tous la même largeur, pour les colonnes du tableau.
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
 import "fonts/NotoSansMono-Regular.ttf";
 import { AboutDialog, ChangelogDialog, DhcpDialog, FreeDialog, HistoryDialog, NetSharesDialog, NetworkDialog, QuestionDialog, SaveQuestionDialog, SettingsDialog, SpeedDialog } from "dialogs.slint";
 import { WatchDialog } from "watch.slint";
@@ -15,49 +20,65 @@ import { DiagnoseOutage, DiagnosePoint, DiagnoseStats, NetShareRow, WatchEntry, 
 
 export { ActionKind, ActionOffer, ColumnVisibility, DetectionKind, DiagnoseOutage, DiagnosePoint, DiagnoseStats, HistoryEntry, HostDetails, HostRow, MonitorKind, NameRow, NameSourceKind, NetShareRow, Phase, Question, ReleaseNotes, SettingsForm, ShareRow, SharesState, SortColumn, WatchEntry, WatchEntryKind, WatchForm, WatchStatus }
 
-/// Bandeau d'erreur ou de confirmation sous la barre d'en-tête.
+enum BannerTone { info, alert, danger }
+
+/// Bandeau sous l'en-tête : nouvelle version, question ou erreur, avec ses boutons.
 component Banner inherits Rectangle {
-    in property <brush> accent;
+    in property <BannerTone> tone;
+    in property <image> icon;
+    in property <string> text;
 
-    border-radius: 6px;
-    border-width: 1px;
-    border-color: root.accent;
-    background: Theme.card;
+    property <brush> ink: root.tone == BannerTone.danger ? Theme.danger : root.tone == BannerTone.alert ? Theme.alert : Theme.link;
 
-    Rectangle {
-        x: 0;
-        width: 4px;
-        border-top-left-radius: 6px;
-        border-bottom-left-radius: 6px;
-        background: root.accent;
-    }
+    border-radius: 10px;
+    border-width: root.tone == BannerTone.info ? 0px : 1px;
+    border-color: root.tone == BannerTone.danger ? Theme.danger-border : Theme.alert-border;
+    background: root.tone == BannerTone.danger ? Theme.danger-soft : root.tone == BannerTone.alert ? Theme.alert-soft : Theme.selected;
 
     HorizontalLayout {
-        padding: 10px;
-        padding-left: 16px;
-        spacing: 12px;
+        padding: 6px;
+        padding-left: 14px;
+        spacing: 8px;
+
+        VerticalLayout {
+            alignment: center;
+
+            Icon {
+                width: 18px;
+                height: 18px;
+                source: root.icon;
+                tint: root.ink;
+            }
+        }
+
+        Text {
+            horizontal-stretch: 1;
+            min-height: 32px;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            color: root.tone == BannerTone.info ? Theme.text : root.ink;
+            font-weight: 500;
+            text: root.text;
+        }
 
         @children
     }
 }
 
-/// Fine barre de progression bleue du scan, sous l'en-tête ou au-dessus de la barre d'état.
+/// Fine barre de progression du scan, en haut de la page ou au-dessus de la barre d'état.
 component ProgressLine inherits Rectangle {
     in property <float> progress;
     in property <bool> stopping;
 
     height: 3px;
-    background: Theme.border;
+    clip: true;
+    background: Theme.progress-track;
 
     Rectangle {
-        x: 0;
-        width: parent.width * clamp(root.progress, 0, 1);
-        background: Theme.accent;
+        x: root.stopping ? (parent.width + self.width) * mod(animation-tick() / 1.6s, 1) - self.width : 0px;
+        width: root.stopping ? parent.width * 0.3 : parent.width * clamp(root.progress, 0, 1);
+        background: Theme.progress;
         animate width { duration: 150ms; }
-    }
-
-    if root.stopping: ProgressIndicator {
-        indeterminate: true;
     }
 }
 
@@ -68,10 +89,10 @@ component WatchBadge inherits Rectangle {
     callback clicked();
 
     height: 32px;
-    border-radius: 16px;
+    border-radius: 7px;
     background: touch.pressed ? Theme.selected : touch.has-hover ? Theme.hover : Theme.card;
     border-width: 1px;
-    border-color: touch.has-hover ? Theme.accent : Theme.button-border;
+    border-color: Theme.border;
     accessible-role: button;
     accessible-label: root.status == WatchStatus.elsewhere ? @tr("Surveillance active (tâche de fond)") : badge-text.text;
     accessible-action-default => {
@@ -81,20 +102,21 @@ component WatchBadge inherits Rectangle {
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 10px;
-        spacing: 6px;
+        spacing: 7px;
 
         Rectangle {
             y: (parent.height - self.height) / 2;
             width: 8px;
             height: 8px;
             border-radius: 4px;
-            background: root.status != WatchStatus.stopped ? Theme.online : Theme.offline;
+            background: root.status != WatchStatus.stopped ? Theme.online : Theme.neutral;
         }
 
         badge-text := Text {
             vertical-alignment: center;
-            font-weight: 600;
-            color: Palette.foreground;
+            font-size: 13px;
+            font-weight: 500;
+            color: root.status != WatchStatus.stopped ? Theme.text : Theme.muted;
             text: root.status != WatchStatus.stopped ? @tr("Surveillance active") : @tr("Surveillance arrêtée");
         }
 
@@ -103,6 +125,7 @@ component WatchBadge inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
             min-width: 0px;
+            font-size: 13px;
             color: Theme.muted;
             text: @tr("(tâche de fond)");
         }
@@ -112,7 +135,7 @@ component WatchBadge inherits Rectangle {
             width: 12px;
             height: 12px;
             source: Icons.chevron-right;
-            tint: Palette.foreground;
+            tint: Theme.text;
         }
     }
 
@@ -128,14 +151,11 @@ component WatchBadge inherits Rectangle {
         }
     }
 
-    if focus.has-focus: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: self.height / 2;
-        border-width: 2px;
-        border-color: Theme.accent;
+    if focus.has-focus: FocusRing {
+        x: -4px;
+        y: -4px;
+        width: parent.width + 8px;
+        height: parent.height + 8px;
     }
 
     touch := TouchArea {
@@ -300,11 +320,24 @@ export component AppWindow inherits Window {
     /// Bas du bouton « Autres » de la fiche.
     property <length> others-y;
     property <length> context-y;
+    /// Barre de gauche réduite à ses icônes : par choix (réglage enregistré) ou faute de place.
+    in-out property <bool> sidebar-reduced;
+    callback toggle-sidebar();
+    property <bool> side-room: root.width >= 1060px;
+    property <bool> side-reduced: root.sidebar-reduced || !root.side-room;
+    /// Hauteur de l'entrée de la barre qui ouvre une petite liste.
+    property <length> side-y;
+    /// Champ qui avait le clavier avant F10 : 1 la plage, 2 la recherche, 0 le tableau.
+    property <int> before-sidebar;
+    /// Largeur du contenu de la page, à droite de la barre ; elle seule décide des colonnes.
+    property <length> room: root.width - sidebar.width - 2 * root.margin;
+    property <bool> compact: root.width - sidebar.width < 800px;
+    property <length> margin: root.compact ? 16px : 24px;
     /// Colonnes affichées : celles des réglages, moins ce qui ne tient pas. Avec le panneau de
-    /// détails ouvert, il montre déjà le reste ; fenêtre étroite : sans Détection ni Temps.
-    property <bool> narrow: root.width < 1250px;
+    /// détails ouvert, il montre déjà le reste ; page étroite : sans Détection ni Temps.
+    property <bool> narrow: root.room < 1090px;
     /// Le tableau et la fiche ne tiennent pas côte à côte : la fiche prend sa place.
-    property <bool> details-cover: root.details-open && root.width < 720px;
+    property <bool> details-cover: root.details-open && root.room < 640px;
     property <ColumnVisibility> shown-columns: {
         name: root.columns.name,
         mac: root.columns.mac && !root.details-open,
@@ -327,9 +360,9 @@ export component AppWindow inherits Window {
         zoom-popup.show();
     }
 
-    /// Déplace la ligne choisie et la garde à l'écran, au-dessus de la barre de défilement.
+    /// Déplace la ligne choisie et la garde à l'écran.
     function move-row(delta: int) {
-        reveal-row(root.move-current(delta), rows.visible-height - (rows.content-width > rows.visible-width ? 14px : 0px));
+        reveal-row(root.move-current(delta), rows.visible-height);
     }
 
     pure function offer-ready(offer: ActionOffer) -> bool {
@@ -340,6 +373,90 @@ export component AppWindow inherits Window {
         if root.offer-ready(offer) {
             others-popup.close();
             root.details-action(offer.action);
+        }
+    }
+
+    function choose-recent(index: int) {
+        if index == root.recent-ranges.length {
+            if index > 0 {
+                recent-popup.close();
+                root.clear-recent();
+            }
+        } else if root.phase == Phase.idle {
+            recent-popup.close();
+            root.rescan(root.recent-ranges[index]);
+        }
+    }
+
+    function choose-more(index: int) {
+        more-popup.close();
+        root.open-place(index == 0 ? Place.news : index == 1 ? Place.about : Place.quit);
+    }
+
+    function choose-file(index: int) {
+        if index != 2 || root.phase == Phase.idle {
+            files-popup.close();
+            root.open-place(index == 0 ? Place.import : index == 1 ? Place.export : Place.report);
+        }
+    }
+
+    /// Entrée de la barre de gauche.
+    function open-place(place: Place) {
+        if place == Place.devices {
+            root.leave-sidebar();
+        } else if place == Place.watch {
+            root.show-watch();
+        } else if place == Place.history {
+            root.show-history();
+        } else if place == Place.free {
+            root.show-free();
+        } else if place == Place.shares {
+            root.show-net-shares();
+        } else if place == Place.network {
+            root.show-network();
+        } else if place == Place.dhcp {
+            root.show-dhcp();
+        } else if place == Place.diagnose {
+            root.show-diagnose();
+        } else if place == Place.ports {
+            root.show-ports();
+        } else if place == Place.speed {
+            root.show-speed();
+        } else if place == Place.import {
+            root.import-list();
+        } else if place == Place.export {
+            root.export-hosts();
+        } else if place == Place.report {
+            root.export-report();
+        } else if place == Place.files {
+            files-popup.show();
+        } else if place == Place.more {
+            more-popup.show();
+        } else if place == Place.news {
+            root.changelog-open = true;
+        } else if place == Place.about {
+            root.about-open = true;
+        } else if place == Place.settings {
+            root.show-settings();
+        } else if place == Place.quit {
+            root.quit();
+        }
+    }
+
+    function enter-sidebar() {
+        if !sidebar.has-keyboard {
+            root.before-sidebar = range-input.has-focus ? 1 : search-input.has-focus ? 2 : 0;
+            sidebar.take-keyboard();
+        }
+    }
+
+    function leave-sidebar() {
+        if root.before-sidebar == 2 {
+            search-input.focus();
+        } else if root.before-sidebar == 1 || root.hosts.length == 0 {
+            range-input.focus();
+        } else {
+            table-keys.focus();
         }
     }
 
@@ -443,7 +560,7 @@ export component AppWindow inherits Window {
     in property <string> question-target;
     property <bool> save-question: root.question == Question.save-settings || root.question == Question.save-watch || root.question == Question.save-network;
     /// Un dialogue ou un menu est ouvert par-dessus la fenêtre : Échap ne ferme que lui.
-    property <bool> covered: root.question != Question.none || root.history-open || root.settings-open || root.watch-open || root.diagnose-open || root.changelog-open || root.ports-open || root.free-open || root.speed-open || root.network-open || root.net-shares-open || root.dhcp-open || root.about-open || context-popup.is-open || others-popup.is-open || recent-popup.is-open || zoom-popup.is-open;
+    property <bool> covered: root.question != Question.none || root.history-open || root.settings-open || root.watch-open || root.diagnose-open || root.changelog-open || root.ports-open || root.free-open || root.speed-open || root.network-open || root.net-shares-open || root.dhcp-open || root.about-open || context-popup.is-open || others-popup.is-open || recent-popup.is-open || more-popup.is-open || files-popup.is-open || zoom-popup.is-open;
     in property <MonitorKind> monitor-kind: MonitorKind.none;
     in property <string> monitor-ip;
     in property <bool> monitor-running;
@@ -454,6 +571,14 @@ export component AppWindow inherits Window {
     in property <string> printer-lines;
     in property <bool> printer-loading;
 
+    property <string> tip-text;
+    property <string> tip-wanted: Tip.text;
+    changed tip-wanted => {
+        if Tip.text == "" {
+            root.tip-text = "";
+        }
+    }
+
     /// Copie via le presse-papiers de Slint, qui gère Wayland et X11.
     public function copy-text(text: string) {
         clipboard.text = text;
@@ -461,11 +586,6 @@ export component AppWindow inherits Window {
         clipboard.copy();
         clipboard.text = "";
     }
-
-    /// Police par défaut. Noto Sans, embarquée, dès la création de la fenêtre : sous Windows
-    /// le rendu logiciel mesure le texte avant que Rust ne puisse rien régler. Rust la vide
-    /// sous Linux pour revenir à la police du système.
-    in property <string> font-family: "Noto Sans";
 
     // La fiche fermée, le clavier retrouve la ligne de son appareil.
     changed details-open => {
@@ -482,7 +602,8 @@ export component AppWindow inherits Window {
     }
 
     title: root.watch-status == WatchStatus.stopped ? @tr("NetScout") : @tr("NetScout — surveillance active");
-    default-font-family: root.font-family;
+    default-font-family: "Inter";
+    default-font-size: 13.5px;
     // Sous Wayland, l'icône vient du .desktop via l'identifiant d'application ; celle-ci sert à X11.
     icon: @image-url("../../../packaging/org.netscout.NetScout.svg");
     preferred-width: 1560px;
@@ -490,10 +611,14 @@ export component AppWindow inherits Window {
     // Taille minimale constante à l'écran : le zoom agrandit le contenu, pas la fenêtre.
     min-width: 880px * 100 / root.zoom-percent;
     min-height: 460px * 100 / root.zoom-percent;
-    background: Theme.surface;
+    background: Theme.page;
     forward-focus: range-input;
 
+    // Menu jamais affiché : il porte les raccourcis, qui répondent où que soit le clavier. Ce qu'il
+    // propose se trouve à l'écran, surtout dans la barre de gauche.
     MenuBar {
+        visible: false;
+
         Menu {
             title: @tr("Fichier");
             MenuItem {
@@ -539,7 +664,7 @@ export component AppWindow inherits Window {
             }
             MenuItem {
                 title: @tr("Arrêter");
-                shortcut: root.covered || root.details-open ? @keys() : @keys(Escape);
+                shortcut: root.covered || root.details-open || sidebar.has-keyboard ? @keys() : @keys(Escape);
                 enabled: root.phase == Phase.scanning;
                 activated => {
                     root.stop-scan();
@@ -612,6 +737,13 @@ export component AppWindow inherits Window {
         Menu {
             title: @tr("Affichage");
             MenuItem {
+                title: @tr("Aller à la barre de gauche");
+                shortcut: root.covered ? @keys() : @keys(F10);
+                activated => {
+                    root.enter-sidebar();
+                }
+            }
+            MenuItem {
                 title: @tr("Rechercher");
                 shortcut: @keys(Control + F);
                 activated => {
@@ -629,7 +761,7 @@ export component AppWindow inherits Window {
             }
             MenuItem {
                 title: @tr("Fermer le panneau de détails");
-                shortcut: root.details-open && !root.covered && !root.favorite-edited ? @keys(Escape) : @keys();
+                shortcut: root.details-open && !root.covered && !root.favorite-edited && !sidebar.has-keyboard ? @keys(Escape) : @keys();
                 enabled: root.details-open;
                 activated => {
                     root.close-details();
@@ -708,62 +840,63 @@ export component AppWindow inherits Window {
         }
     }
 
-    // `absolute-position` compte la barre de menus quand Slint la dessine (Linux), alors que
-    // les fenêtres surgissantes se placent sous elle : on retranche l'origine de ce contenu.
-    content := VerticalLayout {
-        // En-tête : marque, plage à scanner, scans récents, lancement.
-        Rectangle {
-            background: Theme.card;
+    // Origine des fenêtres surgissantes, qui se placent par rapport à elle.
+    content := Rectangle {
+        sidebar := Sidebar {
+            x: 0;
+            y: 0;
+            height: 100%;
+            reduced: root.side-reduced;
+            room: root.side-room;
+            idle: root.phase == Phase.idle;
+            scanned: root.phase == Phase.idle && root.finished;
+            toggle => {
+                root.toggle-sidebar();
+            }
+            choose(place, y) => {
+                root.side-y = y;
+                root.open-place(place);
+            }
+            leave => {
+                root.leave-sidebar();
+            }
+        }
 
+        page := VerticalLayout {
+            x: sidebar.width;
+            y: 0;
+            width: root.width - sidebar.width;
+            height: 100%;
+
+            // Titre de la page, plage à scanner, scans récents, lancement.
             HorizontalLayout {
-                padding-left: Layout.gutter;
-                padding-right: Layout.gutter;
-                padding-top: 12px;
-                padding-bottom: 12px;
-                spacing: 12px;
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: root.margin - 6px;
+                spacing: root.compact ? 10px : 12px;
 
-                HorizontalLayout {
-                    spacing: 10px;
-
-                    Image {
-                        y: (parent.height - self.height) / 2;
-                        width: 30px;
-                        height: 30px;
-                        source: @image-url("../../../packaging/org.netscout.NetScout.svg");
-                    }
-
-                    VerticalLayout {
-                        alignment: center;
-
-                        Text {
-                            color: Palette.foreground;
-                            font-size: 16px;
-                            font-weight: 700;
-                            text: "NetScout";
-                        }
-
-                        Text {
-                            color: Theme.muted;
-                            font-size: 11px;
-                            text: @tr("Scanner réseau");
-                        }
-                    }
+                if root.room > 420px: Text {
+                    vertical-alignment: center;
+                    color: Theme.text;
+                    font-size: 24px;
+                    font-weight: 600;
+                    letter-spacing: -0.5px;
+                    text: @tr("Appareils");
                 }
 
-                Rectangle {
-                    width: 8px;
+                if root.room > 700px: Rectangle {
+                    width: 0px;
                 }
 
                 // L'exemple dépend de la largeur du champ, qui ne doit pas dépendre de lui.
                 Rectangle {
                     horizontal-stretch: 1;
-                    min-width: 160px;
-                    min-height: range-input.preferred-height;
+                    min-width: 110px;
+                    height: 38px;
 
                     range-input := LineEdit {
-                        x: 0;
-                        y: (parent.height - self.height) / 2;
                         width: parent.width;
+                        box-height: 38px;
                         placeholder-text: self.width < 430px ? @tr("Ex. : {0}", "192.168.1.0/24") : @tr("Plage à scanner, par exemple 192.168.1.0/24, 10.0.0.1-50");
                         text <=> root.range-text;
                         enabled: root.phase == Phase.idle;
@@ -777,267 +910,222 @@ export component AppWindow inherits Window {
                 }
 
                 recent-button := Button {
-                    text: @tr("Récents");
-                    icon: Icons.clock;
-                    colorize-icon: true;
-                    enabled: root.phase == Phase.idle && root.recent-ranges.length > 0;
+                    large: true;
+                    text: root.room > 480px ? @tr("Récents") : "";
+                    name: @tr("Récents");
+                    tip: root.room > 480px ? "" : @tr("Récents");
+                    icon: Icons.history;
                     clicked => {
                         recent-popup.show();
                     }
                 }
 
-                if root.phase == Phase.idle: Button {
-                    text: @tr("Scanner");
-                    icon: Icons.play;
-                    colorize-icon: true;
-                    primary: true;
-                    min-width: 140px;
-                    clicked => {
-                        root.start-scan(root.range-text);
-                    }
-                }
-                if root.phase != Phase.idle: Button {
-                    text: root.phase == Phase.stopping ? @tr("Arrêt en cours…") : @tr("Arrêter");
-                    icon: Icons.stop;
-                    colorize-icon: true;
-                    enabled: root.phase == Phase.scanning;
-                    min-width: 140px;
-                    clicked => {
-                        root.stop-scan();
-                    }
-                }
-            }
-        }
-
-        // Fine barre de progression, à la jonction de l'en-tête (sinon en bas, Réglages).
-        if !root.progress-at-bottom: ProgressLine {
-            progress: root.progress;
-            stopping: root.phase == Phase.stopping;
-        }
-
-        // Sans la barre de progression en haut, un trait sépare l'en-tête du reste.
-        if root.progress-at-bottom: Rectangle {
-            height: 1px;
-            background: Theme.border;
-        }
-
-        if root.network-line != "": HorizontalLayout {
-            padding-left: Layout.gutter;
-            padding-right: Layout.gutter;
-            padding-top: 8px;
-
-            Text {
-                horizontal-stretch: 1;
-                text: root.network-line;
-                color: Theme.muted;
-                font-size: 12px;
-                wrap: word-wrap;
-            }
-        }
-
-        if root.update-banner != "": HorizontalLayout {
-            padding-left: Layout.gutter;
-            padding-right: Layout.gutter;
-            padding-top: 12px;
-
-            Banner {
-                accent: Theme.accent;
-
-                Text {
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    color: Palette.foreground;
-                    text: root.update-banner;
-                }
-
                 Button {
-                    text: @tr("Voir la version");
-                    primary: true;
+                    large: true;
+                    min-width: root.compact ? 104px : 130px;
+                    primary: root.phase == Phase.idle;
+                    enabled: root.phase != Phase.stopping;
+                    text: root.phase == Phase.idle ? @tr("Scanner") : root.phase == Phase.stopping ? @tr("Arrêt en cours…") : @tr("Arrêter");
+                    tip: root.phase == Phase.idle ? @tr("Scanner") + " · Ctrl+R" : @tr("Arrêter") + " · " + @tr("Échap");
+                    icon: root.phase == Phase.idle ? Icons.play : Icons.stop;
                     clicked => {
-                        root.open-update();
-                    }
-                }
-
-                Button {
-                    text: @tr("Ignorer cette version");
-                    clicked => {
-                        root.ignore-update();
-                    }
-                }
-            }
-        }
-
-        if root.error != "": HorizontalLayout {
-            padding-left: Layout.gutter;
-            padding-right: Layout.gutter;
-            padding-top: 12px;
-
-            Banner {
-                accent: Theme.danger;
-
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.error;
-                    color: Theme.danger;
-                    wrap: word-wrap;
-                }
-            }
-        }
-
-        if root.pending-large-count != "": HorizontalLayout {
-            padding-left: Layout.gutter;
-            padding-right: Layout.gutter;
-            padding-top: 12px;
-
-            Banner {
-                accent: Theme.accent;
-
-                Text {
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                    wrap: word-wrap;
-                    color: Palette.foreground;
-                    text: @tr("{0} adresses à scanner : cela peut être très long.", root.pending-large-count);
-                }
-
-                Button {
-                    text: @tr("Scanner quand même");
-                    primary: true;
-                    clicked => {
-                        root.confirm-large-scan();
-                    }
-                }
-
-                Button {
-                    text: @tr("Annuler");
-                    clicked => {
-                        root.dismiss-large-scan();
-                    }
-                }
-            }
-        }
-
-        // Filtres, puis surveillance et compteur : à droite, ou dessous si la place manque.
-        filters := Rectangle {
-            property <length> line: max(32px, search-input.preferred-height);
-            property <length> room: root.width - 2 * Layout.gutter;
-            property <bool> wrapped: 200px + 16px + view-choice.preferred-width + 16px + status-line.preferred-width > self.room;
-
-            height: self.wrapped ? 2 * self.line + 34px : self.line + 24px;
-
-            search-input := LineEdit {
-                x: Layout.gutter;
-                y: 12px + (filters.line - self.height) / 2;
-                width: min(440px, filters.room - 16px - view-choice.width - (filters.wrapped ? 0px : 16px + status-line.width));
-                placeholder-text: self.width < 290px ? @tr("Rechercher (Ctrl+F)") : @tr("Rechercher : nom, IP, MAC… (Ctrl+F)");
-                text <=> root.search-text;
-                edited => {
-                    root.view-changed();
-                }
-            }
-
-            // Un favori éteint reste visible dans « Favoris », qui passe avant « En ligne ».
-            view-choice := SegmentedChoice {
-                x: search-input.x + search-input.width + 16px;
-                y: 12px + (filters.line - self.height) / 2;
-                width: self.preferred-width;
-                choices: [@tr("Tous"), @tr("En ligne"), @tr("Favoris")];
-                current: root.favorites-only ? 2 : root.online-only ? 1 : 0;
-                chosen(index) => {
-                    root.favorites-only = index == 2;
-                    if index != 2 {
-                        root.online-only = index == 1;
-                    }
-                    root.view-changed();
-                }
-            }
-
-            status-line := HorizontalLayout {
-                x: filters.wrapped ? Layout.gutter : root.width - Layout.gutter - self.width;
-                y: filters.wrapped ? 12px + filters.line + 10px : 12px;
-                width: min(self.preferred-width, filters.room);
-                height: filters.line;
-                spacing: 16px;
-
-                WatchBadge {
-                    y: (parent.height - self.height) / 2;
-                    status: root.watch-status;
-                    clicked => {
-                        root.show-watch();
-                    }
-                }
-
-                // Compteur d'appareils en ligne, une fois un scan lancé ou ouvert.
-                if root.scan-shown: VerticalLayout {
-                    horizontal-stretch: 0;
-                    alignment: center;
-
-                    Rectangle {
-                        height: 26px;
-                        border-radius: 13px;
-                        background: Theme.online-soft;
-
-                        HorizontalLayout {
-                            padding-left: 10px;
-                            padding-right: 12px;
-                            spacing: 6px;
-
-                            Rectangle {
-                                y: (parent.height - self.height) / 2;
-                                width: 8px;
-                                height: 8px;
-                                border-radius: 4px;
-                                background: Theme.online;
-                            }
-
-                            Text {
-                                vertical-alignment: center;
-                                font-weight: 600;
-                                color: Theme.online;
-                                text: @tr("{0} en ligne", root.online);
-                            }
+                        if root.phase == Phase.idle {
+                            root.start-scan(root.range-text);
+                        } else {
+                            root.stop-scan();
                         }
                     }
                 }
             }
-        }
 
-        // Places calculées ici : la largeur de la fenêtre ne doit pas dépendre d'elles.
-        Rectangle {
-            vertical-stretch: 1;
+            if root.network-line != "": HorizontalLayout {
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: 8px;
 
-            // Tableau dans une carte.
-            HorizontalLayout {
-                x: 0;
-                y: 0;
-                width: root.details-open && !root.details-cover ? parent.width - Layout.details-width : parent.width;
-                height: parent.height;
-                visible: !root.details-cover;
-                padding-left: Layout.gutter;
-                padding-right: Layout.gutter;
-                padding-bottom: 12px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.network-line;
+                    color: Theme.muted;
+                    font-size: 12.5px;
+                    wrap: word-wrap;
+                }
+            }
 
+            if root.update-banner != "": HorizontalLayout {
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: 12px;
+
+                Banner {
+                    icon: Icons.update;
+                    text: root.update-banner;
+
+                    Button {
+                        text: @tr("Ignorer cette version");
+                        clicked => {
+                            root.ignore-update();
+                        }
+                    }
+
+                    Button {
+                        text: @tr("Voir la version");
+                        clicked => {
+                            root.open-update();
+                        }
+                    }
+                }
+            }
+
+            if root.error != "": HorizontalLayout {
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: 12px;
+
+                Banner {
+                    tone: BannerTone.danger;
+                    icon: Icons.error;
+                    text: root.error;
+                }
+            }
+
+            if root.pending-large-count != "": HorizontalLayout {
+                padding-left: root.margin;
+                padding-right: root.margin;
+                padding-top: 12px;
+
+                Banner {
+                    tone: BannerTone.alert;
+                    icon: Icons.error;
+                    text: @tr("{0} adresses à scanner : cela peut être très long.", root.pending-large-count);
+
+                    Button {
+                        text: @tr("Annuler");
+                        clicked => {
+                            root.dismiss-large-scan();
+                        }
+                    }
+
+                    Button {
+                        text: @tr("Scanner quand même");
+                        primary: true;
+                        clicked => {
+                            root.confirm-large-scan();
+                        }
+                    }
+                }
+            }
+
+            // Filtres, puis surveillance et compteur : à droite, ou dessous si la place manque.
+            filters := Rectangle {
+                property <bool> wrapped: 180px + 12px + view-choice.preferred-width + 16px + status-line.preferred-width > root.room;
+
+                height: self.wrapped ? 12px + 32px + 8px + 32px + 12px : 12px + 32px + 12px;
+
+                search-input := LineEdit {
+                    x: root.margin;
+                    y: 12px;
+                    width: filters.wrapped ? root.room - 12px - view-choice.width : min(320px, root.room - 12px - view-choice.width - 16px - status-line.width);
+                    height: 32px;
+                    box-height: 32px;
+                    icon: Icons.search;
+                    placeholder-text: self.width < 290px ? @tr("Rechercher (Ctrl+F)") : @tr("Rechercher : nom, IP, MAC… (Ctrl+F)");
+                    text <=> root.search-text;
+                    edited => {
+                        root.view-changed();
+                    }
+                }
+
+                // Un favori éteint reste visible dans « Favoris », qui passe avant « En ligne ».
+                view-choice := FilterChoice {
+                    x: search-input.x + search-input.width + 12px;
+                    y: 12px;
+                    width: self.preferred-width;
+                    choices: [@tr("Tous"), @tr("En ligne"), @tr("Favoris")];
+                    current: root.favorites-only ? 2 : root.online-only ? 1 : 0;
+                    chosen(index) => {
+                        root.favorites-only = index == 2;
+                        if index != 2 {
+                            root.online-only = index == 1;
+                        }
+                        root.view-changed();
+                    }
+                }
+
+                status-line := HorizontalLayout {
+                    x: filters.wrapped ? root.margin : root.margin + root.room - self.width;
+                    y: filters.wrapped ? 52px : 12px;
+                    width: min(self.preferred-width, root.room);
+                    height: 32px;
+                    spacing: 12px;
+
+                    WatchBadge {
+                        status: root.watch-status;
+                        clicked => {
+                            root.show-watch();
+                        }
+                    }
+
+                    // Compteur d'appareils en ligne, une fois un scan lancé ou ouvert.
+                    if root.scan-shown: HorizontalLayout {
+                        horizontal-stretch: 0;
+                        spacing: 7px;
+
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            width: 8px;
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Theme.online;
+                        }
+
+                        Text {
+                            vertical-alignment: center;
+                            font-size: 13px;
+                            color: Theme.muted;
+                            text: @tr("{0} en ligne", root.online);
+                        }
+                    }
+                }
+            }
+
+            // Places calculées ici : la largeur de la fenêtre ne doit pas dépendre d'elles.
+            Rectangle {
+                vertical-stretch: 1;
+
+                // Tableau dans une carte.
                 Rectangle {
+                    x: root.margin;
+                    y: 0;
+                    width: root.details-open && !root.details-cover ? root.room - Layout.details-width - Layout.gap : root.room;
+                    height: parent.height - 14px;
+                    visible: !root.details-cover;
                     border-radius: Theme.radius;
                     border-width: 1px;
                     border-color: Theme.border;
                     background: Theme.card;
-                    clip: true;
+
+                    // Le contenu ne suit pas les coins arrondis : il garde une marge en bas.
                     VerticalLayout {
-                        x: 0;
-                        y: 0;
-                        width: parent.width;
-                        height: parent.height;
+                        x: 1px;
+                        y: 1px;
+                        width: parent.width - 2px;
+                        height: parent.height - 7px;
 
                         // Les titres suivent le défilement horizontal des lignes.
                         Rectangle {
                             height: Layout.row-height;
                             clip: true;
 
+                            Rectangle {
+                                y: parent.height - 1px;
+                                height: 1px;
+                                background: Theme.border;
+                            }
+
                             table-header := TableHeader {
                                 x: rows.content-x;
-                                width: max(parent.width, rows.content-width);
+                                width: max(rows.visible-width, rows.content-width);
                                 compact: false;
                                 columns: root.shown-columns;
                                 sort-column: root.sort-column;
@@ -1048,7 +1136,10 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        Rectangle {
+                        rows-area := Rectangle {
+                            property <bool> tall: root.hosts.length * Layout.row-height > self.height;
+                            property <bool> wide: table-header.needed-width > self.width;
+
                             vertical-stretch: 1;
 
                             // Le tableau au clavier : flèches, Page, Début et Fin choisissent une
@@ -1108,10 +1199,13 @@ export component AppWindow inherits Window {
                             }
 
                             rows := ListView {
+                                // Une barre prend de la place, et peut rendre l'autre nécessaire.
+                                gutter-right: root.hosts.length * Layout.row-height > rows-area.height - (rows-area.wide ? 12px : 0px) ? 12px : 0px;
+                                gutter-bottom: table-header.needed-width > rows-area.width - (rows-area.tall ? 12px : 0px) ? 12px : 0px;
+
                                 for entry[index] in root.hosts: HostRowView {
                                     width: max(rows.visible-width, table-header.needed-width);
                                     host: entry;
-                                    alternate: mod(index, 2) == 1;
                                     scanning: root.phase != Phase.idle;
                                     selected: root.details-open && entry.ip == root.details.row.ip;
                                     current: table-keys.has-focus && entry.ip == root.current-ip;
@@ -1139,15 +1233,14 @@ export component AppWindow inherits Window {
                                 spacing: 12px;
 
                                 Image {
-                                    height: 72px;
+                                    height: 60px;
                                     source: @image-url("../../../packaging/org.netscout.NetScout.svg");
                                     image-fit: contain;
-                                    opacity: root.phase != Phase.idle ? 1 : 0.35;
                                 }
 
                                 Text {
-                                    color: Palette.foreground;
-                                    font-size: 15px;
+                                    color: Theme.text;
+                                    font-size: 16px;
                                     font-weight: 600;
                                     horizontal-alignment: center;
                                     wrap: word-wrap;
@@ -1177,174 +1270,199 @@ export component AppWindow inherits Window {
                         }
                     }
                 }
+
+                if root.details-open: DetailsPanel {
+                    x: parent.width - root.margin - self.width;
+                    y: 0;
+                    width: root.details-cover ? root.room : Layout.details-width;
+                    height: parent.height - 14px;
+                    details: root.details;
+                    status: root.action-status;
+                    monitor-kind: root.monitor-kind;
+                    monitor-ip: root.monitor-ip;
+                    monitor-running: root.monitor-running;
+                    monitor-lines: root.monitor-lines;
+                    shares-state: root.shares-state;
+                    shares-error: root.shares-error;
+                    shares: root.shares;
+                    printer-lines: root.printer-lines;
+                    printer-loading: root.printer-loading;
+                    close => {
+                        root.close-details();
+                    }
+                    action(kind) => {
+                        root.details-action(kind);
+                    }
+                    show-others(y) => {
+                        root.others-y = y - content.absolute-position.y;
+                        others-popup.show();
+                    }
+                    stop-monitor => {
+                        root.stop-monitor();
+                    }
+                    open-share(name) => {
+                        root.open-share(name);
+                    }
+                    analyse-share(name) => {
+                        root.analyse-share(root.details.row.ip, name);
+                    }
+                    smb-login(user, password) => {
+                        root.smb-login(user, password);
+                    }
+                    copy(text) => {
+                        root.copy-text(text);
+                    }
+                    copy-all => {
+                        root.copy-host-info(root.details.row.ip);
+                    }
+                    favorite-label <=> root.favorite-label;
+                    favorite-note <=> root.favorite-note;
+                    toggle-favorite => {
+                        root.toggle-favorite(root.details.row.ip);
+                    }
+                    save-favorite => {
+                        root.save-favorite();
+                    }
+                }
             }
 
-            if root.details-open: DetailsPanel {
-                x: parent.width - self.width;
-                y: 0;
-                width: root.details-cover ? parent.width : Layout.details-width;
-                height: parent.height;
-                details: root.details;
-                status: root.action-status;
-                monitor-kind: root.monitor-kind;
-                monitor-ip: root.monitor-ip;
-                monitor-running: root.monitor-running;
-                monitor-lines: root.monitor-lines;
-                shares-state: root.shares-state;
-                shares-error: root.shares-error;
-                shares: root.shares;
-                printer-lines: root.printer-lines;
-                printer-loading: root.printer-loading;
-                close => {
-                    root.close-details();
+            // Barre d'état : résumé du scan à gauche, zoom à droite.
+            Rectangle {
+                height: 40px;
+                background: Theme.card;
+
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.border;
                 }
-                action(kind) => {
-                    root.details-action(kind);
+
+                if root.progress-at-bottom && root.phase != Phase.idle: ProgressLine {
+                    y: 0;
+                    progress: root.progress;
+                    stopping: root.phase == Phase.stopping;
                 }
-                show-others(y) => {
-                    root.others-y = y - content.absolute-position.y;
-                    others-popup.show();
-                }
-                stop-monitor => {
-                    root.stop-monitor();
-                }
-                open-share(name) => {
-                    root.open-share(name);
-                }
-                analyse-share(name) => {
-                    root.analyse-share(root.details.row.ip, name);
-                }
-                smb-login(user, password) => {
-                    root.smb-login(user, password);
-                }
-                copy(text) => {
-                    root.copy-text(text);
-                }
-                copy-all => {
-                    root.copy-host-info(root.details.row.ip);
-                }
-                favorite-label <=> root.favorite-label;
-                favorite-note <=> root.favorite-note;
-                toggle-favorite => {
-                    root.toggle-favorite(root.details.row.ip);
-                }
-                save-favorite => {
-                    root.save-favorite();
+
+                HorizontalLayout {
+                    padding-left: root.margin - 4px;
+                    padding-right: 12px;
+                    spacing: 16px;
+
+                    if root.history-date != "": Text {
+                        property <string> full: @tr("Historique : scan du {0} ({1}), {2} en ligne", root.history-date, root.history-range, root.online);
+                        property <bool> short: root.room < 640px;
+
+                        vertical-alignment: center;
+                        color: Theme.muted;
+                        overflow: elide;
+                        text: self.short ? @tr("Historique : {0}, {1} en ligne", root.history-date, root.online) : self.full;
+
+                        TouchArea {
+                            enabled: parent.short;
+                            changed has-hover => {
+                                if self.has-hover {
+                                    Tip.show(parent.full, parent.absolute-position, parent.width, parent.height, false);
+                                } else {
+                                    Tip.hide(parent.full);
+                                }
+                            }
+                        }
+                    }
+
+                    if root.history-date == "": Text {
+                        property <string> probed: root.total > 1 ? @tr("adresses sondées") : @tr("adresse sondée");
+                        vertical-alignment: center;
+                        color: Theme.muted;
+                        overflow: elide;
+                        text: root.interrupted ? @tr("Scan interrompu : {0} en ligne, {1}/{2} {3}", root.online, root.done, root.total, self.probed) : root.finished ? @tr("{0} en ligne, {1} {2} en {3} s", root.online, root.done, self.probed, root.duration) : root.phase != Phase.idle ? @tr("{0} en ligne, {1}/{2} {3}", root.online, root.done, root.total, self.probed) : @tr("Prêt");
+                    }
+
+                    if root.has-baseline && root.history-date == "": Text {
+                        vertical-alignment: center;
+                        color: root.new-count > 0 ? Theme.link : Theme.muted;
+                        overflow: elide;
+                        text: root.gone-count == 0 ? @tr("{0} nouveau(x) depuis le dernier scan", root.new-count) : @tr("{0} nouveau(x), {1} disparu(s) : {2}", root.new-count, root.gone-count, root.gone-list);
+                    }
+
+                    Text {
+                        horizontal-stretch: 1;
+                        vertical-alignment: center;
+                        color: Theme.muted;
+                        overflow: elide;
+                        text: root.notice;
+                    }
+
+                    // Zoom : loupe moins, niveau (liste au clic), loupe plus.
+                    HorizontalLayout {
+                        padding-top: 6px;
+                        padding-bottom: 6px;
+                        spacing: 2px;
+
+                        IconButton {
+                            icon: Icons.zoom-out;
+                            tooltip: @tr("Zoom arrière (Ctrl + -)");
+                            enabled: root.zoom-percent > 50;
+                            clicked => {
+                                root.zoom(-1);
+                            }
+                        }
+
+                        zoom-button := Rectangle {
+                            width: 70px;
+                            height: 28px;
+                            border-radius: 7px;
+                            background: zoom-touch.has-hover ? Theme.hover : transparent;
+                            accessible-role: button;
+                            accessible-label: @tr("Niveau de zoom");
+
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 6px;
+
+                                Text {
+                                    vertical-alignment: center;
+                                    color: root.zoom-percent == 100 ? Theme.text : Theme.link;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    text: @tr("{0} %", root.zoom-percent);
+                                }
+
+                                Icon {
+                                    y: (parent.height - self.height) / 2;
+                                    width: 12px;
+                                    height: 12px;
+                                    source: Icons.chevron-down;
+                                    tint: Theme.muted;
+                                }
+                            }
+
+                            zoom-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    zoom-popup.show();
+                                }
+                            }
+                        }
+
+                        IconButton {
+                            icon: Icons.zoom-in;
+                            tooltip: @tr("Zoom avant (Ctrl + +)");
+                            enabled: root.zoom-percent < 200;
+                            clicked => {
+                                root.zoom(1);
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        if root.progress-at-bottom: ProgressLine {
+        if !root.progress-at-bottom && root.phase != Phase.idle: ProgressLine {
+            x: page.x;
+            y: 0;
+            width: page.width;
             progress: root.progress;
             stopping: root.phase == Phase.stopping;
-        }
-
-        // Barre d'état : résumé du scan à gauche, zoom à droite.
-        Rectangle {
-            background: Theme.card;
-
-            Rectangle {
-                y: 0;
-                height: 1px;
-                background: Theme.border;
-            }
-
-            HorizontalLayout {
-                padding-left: Layout.gutter;
-                padding-right: 8px;
-                padding-top: 4px;
-                padding-bottom: 4px;
-                spacing: 16px;
-
-                if root.history-date != "": Text {
-                    vertical-alignment: center;
-                    color: Palette.foreground;
-                    overflow: elide;
-                    text: @tr("Historique : scan du {0} ({1}), {2} en ligne", root.history-date, root.history-range, root.online);
-                }
-
-                if root.history-date == "": Text {
-                    property <string> probed: root.total > 1 ? @tr("adresses sondées") : @tr("adresse sondée");
-                    vertical-alignment: center;
-                    color: Palette.foreground;
-                    overflow: elide;
-                    text: root.interrupted ? @tr("Scan interrompu : {0} en ligne, {1}/{2} {3}", root.online, root.done, root.total, self.probed) : root.finished ? @tr("{0} en ligne, {1} {2} en {3} s", root.online, root.done, self.probed, root.duration) : root.phase != Phase.idle ? @tr("{0} en ligne, {1}/{2} {3}", root.online, root.done, root.total, self.probed) : @tr("Prêt");
-                }
-
-                if root.has-baseline && root.history-date == "": Text {
-                    vertical-alignment: center;
-                    color: root.new-count > 0 ? Theme.accent : Theme.muted;
-                    overflow: elide;
-                    text: root.gone-count == 0 ? @tr("{0} nouveau(x) depuis le dernier scan", root.new-count) : @tr("{0} nouveau(x), {1} disparu(s) : {2}", root.new-count, root.gone-count, root.gone-list);
-                }
-
-                Text {
-                    horizontal-stretch: 1;
-                    vertical-alignment: center;
-                    color: Theme.muted;
-                    overflow: elide;
-                    text: root.notice;
-                }
-
-                // Zoom : loupe moins, niveau (liste au clic), loupe plus.
-                HorizontalLayout {
-                    spacing: 2px;
-
-                    IconButton {
-                        icon: Icons.zoom-out;
-                        tooltip: @tr("Zoom arrière (Ctrl + -)");
-                        enabled: root.zoom-percent > 50;
-                        clicked => {
-                            root.zoom(-1);
-                        }
-                    }
-
-                    zoom-button := Rectangle {
-                        width: 72px;
-                        height: 28px;
-                        border-radius: 6px;
-                        background: zoom-touch.has-hover ? Theme.hover : transparent;
-                        accessible-role: button;
-                        accessible-label: @tr("Niveau de zoom");
-
-                        HorizontalLayout {
-                            alignment: center;
-                            spacing: 4px;
-
-                            Text {
-                                vertical-alignment: center;
-                                color: root.zoom-percent == 100 ? Palette.foreground : Theme.accent;
-                                font-weight: 600;
-                                text: @tr("{0} %", root.zoom-percent);
-                            }
-
-                            Icon {
-                                y: (parent.height - self.height) / 2;
-                                width: 12px;
-                                height: 12px;
-                                source: Icons.chevron-down;
-                                tint: Theme.muted;
-                            }
-                        }
-
-                        zoom-touch := TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                zoom-popup.show();
-                            }
-                        }
-                    }
-
-                    IconButton {
-                        icon: Icons.zoom-in;
-                        tooltip: @tr("Zoom avant (Ctrl + +)");
-                        enabled: root.zoom-percent < 200;
-                        clicked => {
-                            root.zoom(1);
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -1355,33 +1473,24 @@ export component AppWindow inherits Window {
         width: 290px;
         height: context-box.preferred-height;
 
-        context-box := Rectangle {
-            background: Theme.card;
-            border-width: 1px;
-            border-color: Theme.border;
-            border-radius: Theme.radius;
-            drop-shadow-blur: 12px;
-            drop-shadow-offset-y: 2px;
-            drop-shadow-color: #00000040;
-
+        context-box := MenuBox {
             VerticalLayout {
-                padding: 6px;
-
                 // Rappel de l'appareil visé.
                 VerticalLayout {
-                    padding: 6px;
+                    padding: 10px;
+                    padding-top: 6px;
                     padding-bottom: 4px;
 
                     Text {
-                        color: Palette.foreground;
-                        font-weight: 700;
+                        color: Theme.text;
+                        font-weight: 600;
                         overflow: elide;
                         text: root.context-row.name != "" ? root.context-row.name : root.context-row.ip;
                     }
 
                     Text {
                         color: Theme.muted;
-                        font-size: 11px;
+                        font-size: 12.5px;
                         overflow: elide;
                         text: root.context-row.name != "" ? root.context-row.ip + (root.context-row.nas != "" ? " · " + root.context-row.nas : "") : (root.context-row.nas != "" ? root.context-row.nas : Labels.vendor(root.context-row));
                     }
@@ -1464,7 +1573,7 @@ export component AppWindow inherits Window {
 
     // « Autres » : les actions de la fiche qui n'y ont pas de bouton. Flèches, Entrée et Échap.
     others-popup := PopupWindow {
-        x: root.width - self.width - 16px;
+        x: root.width - root.margin - self.width - 16px;
         y: max(8px, min(root.others-y + 6px, root.height - self.height - 8px));
         width: 300px;
         height: min(others-list.preferred-height, root.height - 16px);
@@ -1472,38 +1581,19 @@ export component AppWindow inherits Window {
         Rectangle {
             background: Theme.card;
             border-width: 1px;
-            border-color: Theme.border;
-            border-radius: Theme.radius;
-            drop-shadow-blur: 12px;
-            drop-shadow-offset-y: 2px;
-            drop-shadow-color: #00000040;
+            border-color: Theme.menu-border;
+            border-radius: 10px;
+            drop-shadow-blur: 14px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #0b122233;
 
-            others-keys := FocusScope {
-                property <int> current: -1;
-
-                width: 0;
-                height: 0;
-                init => {
-                    self.focus();
+            others-keys := MenuKeys {
+                count: root.details.others.length;
+                chosen(index) => {
+                    root.choose-other(root.details.others[index]);
                 }
-                key-pressed(event) => {
-                    if event.text == Key.DownArrow {
-                        self.current = min(root.details.others.length - 1, self.current + 1);
-                        return accept;
-                    }
-                    if event.text == Key.UpArrow {
-                        self.current = max(0, self.current - 1);
-                        return accept;
-                    }
-                    if event.text == Key.Escape {
-                        others-popup.close();
-                        return accept;
-                    }
-                    if (event.text == Key.Return || event.text == Key.Space) && self.current >= 0 {
-                        root.choose-other(root.details.others[self.current]);
-                        return accept;
-                    }
-                    return reject;
+                leave => {
+                    others-popup.close();
                 }
             }
 
@@ -1533,41 +1623,171 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Scans récents, sous le bouton « Récents ».
+    // Scans récents, sous le bouton « Récents » : utiles même pendant un scan, pour les effacer.
     recent-popup := PopupWindow {
-        x: min(recent-button.absolute-position.x - content.absolute-position.x, root.width - self.width - 8px);
+        close-policy: close-on-click-outside;
+        x: max(8px, recent-button.absolute-position.x - content.absolute-position.x + recent-button.width - self.width);
         y: recent-button.absolute-position.y - content.absolute-position.y + recent-button.height + 6px;
-        width: 320px;
-        height: recent-box.preferred-height;
+        width: 260px;
+        height: min(recent-box.preferred-height, root.height - self.y - 8px);
 
-        recent-box := Rectangle {
-            background: Theme.card;
-            border-width: 1px;
-            border-color: Theme.border;
-            border-radius: Theme.radius;
-            drop-shadow-blur: 12px;
-            drop-shadow-offset-y: 2px;
-            drop-shadow-color: #00000040;
+        recent-box := MenuBox {
+            recent-keys := MenuKeys {
+                count: root.recent-ranges.length + 1;
+                chosen(index) => {
+                    root.choose-recent(index);
+                }
+                leave => {
+                    recent-popup.close();
+                }
+            }
 
-            VerticalLayout {
-                padding: 6px;
+            HorizontalLayout {
+                height: 28px;
+                padding-left: 10px;
 
                 Text {
-                    x: 8px;
-                    height: 26px;
                     vertical-alignment: center;
                     color: Theme.muted;
-                    font-size: 11px;
-                    font-weight: 700;
-                    text: @tr("RELANCER UN SCAN RÉCENT");
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    text: root.recent-ranges.length > 0 ? @tr("Relancer un scan récent") : @tr("Aucun scan récent");
                 }
+            }
 
-                for range in root.recent-ranges: MenuEntry {
-                    icon: Icons.clock;
-                    text: range;
-                    activated => {
-                        root.rescan(range);
-                    }
+            for range[index] in root.recent-ranges: MenuEntry {
+                icon: Icons.clock;
+                text: range;
+                enabled: root.phase == Phase.idle;
+                current: index == recent-keys.current;
+                activated => {
+                    root.choose-recent(index);
+                }
+            }
+
+            MenuSeparatorLine { }
+
+            MenuEntry {
+                icon: Icons.trash;
+                text: @tr("Effacer la liste");
+                enabled: root.recent-ranges.length > 0;
+                current: recent-keys.current == root.recent-ranges.length;
+                activated => {
+                    root.choose-recent(root.recent-ranges.length);
+                }
+            }
+        }
+    }
+
+    // « Plus », dans la barre de gauche.
+    more-popup := PopupWindow {
+        x: sidebar.width + 4px;
+        y: max(8px, min(root.side-y, root.height - self.height - 8px));
+        width: 210px;
+        height: more-box.preferred-height;
+
+        more-box := MenuBox {
+            more-keys := MenuKeys {
+                count: 3;
+                chosen(index) => {
+                    root.choose-more(index);
+                }
+                leave => {
+                    more-popup.close();
+                }
+            }
+
+            MenuEntry {
+                icon: Icons.news;
+                text: @tr("Nouveautés");
+                current: more-keys.current == 0;
+                activated => {
+                    root.choose-more(0);
+                }
+            }
+
+            MenuEntry {
+                icon: Icons.info;
+                text: @tr("À propos");
+                current: more-keys.current == 1;
+                activated => {
+                    root.choose-more(1);
+                }
+            }
+
+            MenuSeparatorLine { }
+
+            MenuEntry {
+                icon: Icons.quit;
+                text: @tr("Quitter");
+                keys: "Ctrl+Q";
+                current: more-keys.current == 2;
+                activated => {
+                    root.choose-more(2);
+                }
+            }
+        }
+    }
+
+    // « Importer / Exporter », quand la barre de gauche n'a pas la hauteur de trois entrées.
+    files-popup := PopupWindow {
+        close-policy: close-on-click-outside;
+        x: sidebar.width + 4px;
+        y: max(8px, min(root.side-y, root.height - self.height - 8px));
+        width: 290px;
+        height: files-box.preferred-height;
+
+        files-box := MenuBox {
+            files-keys := MenuKeys {
+                count: 3;
+                chosen(index) => {
+                    root.choose-file(index);
+                }
+                leave => {
+                    files-popup.close();
+                }
+            }
+
+            HorizontalLayout {
+                height: 28px;
+                padding-left: 10px;
+
+                Text {
+                    vertical-alignment: center;
+                    color: Theme.muted;
+                    font-size: 12.5px;
+                    font-weight: 500;
+                    text: @tr("Importer / Exporter");
+                }
+            }
+
+            MenuEntry {
+                icon: Icons.download;
+                text: @tr("Importer une liste…");
+                keys: "Ctrl+O";
+                current: files-keys.current == 0;
+                activated => {
+                    root.choose-file(0);
+                }
+            }
+
+            MenuEntry {
+                icon: Icons.export;
+                text: @tr("Exporter le tableau…");
+                keys: "Ctrl+E";
+                current: files-keys.current == 1;
+                activated => {
+                    root.choose-file(1);
+                }
+            }
+
+            MenuEntry {
+                icon: Icons.report;
+                text: @tr("Rapport de réseau…");
+                enabled: root.phase == Phase.idle;
+                current: files-keys.current == 2;
+                activated => {
+                    root.choose-file(2);
                 }
             }
         }
@@ -1580,35 +1800,23 @@ export component AppWindow inherits Window {
         width: 150px;
         height: zoom-box.preferred-height;
 
-        zoom-box := Rectangle {
-            background: Theme.card;
-            border-width: 1px;
-            border-color: Theme.border;
-            border-radius: Theme.radius;
-            drop-shadow-blur: 12px;
-            drop-shadow-offset-y: 2px;
-            drop-shadow-color: #00000040;
+        zoom-box := MenuBox {
+            for step in root.zoom-steps: Rectangle {
+                height: 27px;
+                border-radius: 7px;
+                background: step == root.zoom-percent ? Theme.selected : step-touch.has-hover ? Theme.hover : transparent;
 
-            VerticalLayout {
-                padding: 6px;
+                Text {
+                    x: 12px;
+                    vertical-alignment: center;
+                    color: step == root.zoom-percent ? Theme.link : Theme.text;
+                    font-weight: step == root.zoom-percent || step == 100 ? 600 : 400;
+                    text: step == 100 ? @tr("{0} % (normal)", step) : @tr("{0} %", step);
+                }
 
-                for step in root.zoom-steps: Rectangle {
-                    height: 26px;
-                    border-radius: 5px;
-                    background: step == root.zoom-percent ? Theme.selected : step-touch.has-hover ? Theme.hover : transparent;
-
-                    Text {
-                        x: 12px;
-                        vertical-alignment: center;
-                        color: step == root.zoom-percent ? Theme.accent : Palette.foreground;
-                        font-weight: step == root.zoom-percent || step == 100 ? 600 : 400;
-                        text: step == 100 ? @tr("{0} % (normal)", step) : @tr("{0} %", step);
-                    }
-
-                    step-touch := TouchArea {
-                        clicked => {
-                            root.set-zoom(step);
-                        }
+                step-touch := TouchArea {
+                    clicked => {
+                        root.set-zoom(step);
                     }
                 }
             }
@@ -1881,6 +2089,32 @@ export component AppWindow inherits Window {
         }
         close => {
             root.question-cancelled();
+        }
+    }
+
+    // Bulle de l'élément survolé, après un court instant ; elle reste dans la fenêtre.
+    Timer {
+        interval: 450ms;
+        running: Tip.text != "" && root.tip-text != Tip.text;
+        triggered => {
+            root.tip-text = Tip.text;
+        }
+    }
+
+    if root.tip-text != "" && root.tip-text == Tip.text: Rectangle {
+        x: max(4px, min(Tip.beside ? Tip.x + Tip.width + 6px : Tip.x + (Tip.width - self.width) / 2, root.width - self.width - 4px)) - content.absolute-position.x;
+        y: (Tip.beside ? max(4px, min(Tip.y + (Tip.height - self.height) / 2, root.height - self.height - 4px)) : Tip.y + Tip.height + 6px + self.height > root.height ? Tip.y - self.height - 6px : Tip.y + Tip.height + 6px) - content.absolute-position.y;
+        width: tip-label.preferred-width + 20px;
+        height: 28px;
+        border-radius: 7px;
+        border-width: 1px;
+        border-color: Theme.dark ? #2e3a5c : #0b1222;
+        background: #0b1222;
+
+        tip-label := Text {
+            color: #ffffff;
+            font-size: 12.5px;
+            text: Tip.text;
         }
     }
 

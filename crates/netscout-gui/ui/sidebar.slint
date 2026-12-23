@@ -1,0 +1,401 @@
+// Barre de gauche de la suite : logo, page ouverte, outils, fichiers, puis nouveautés, à propos,
+// réglages et quitter. Réduite, elle ne garde que les icônes ; le nom s'affiche au survol et au
+// clavier. Les menus d'une fenêtre classique sont ici : aucune entrée n'est ailleurs qu'à l'écran.
+
+import { FocusRing, Tip } from "controls.slint";
+import { Icon, Icons, Theme } from "types.slint";
+
+export enum Place { devices, watch, history, free, shares, network, dhcp, diagnose, ports, speed, import, export, report, files, news, about, settings, quit, more }
+
+struct SideItem {
+    place: Place,
+    icon: image,
+    text: string,
+    /// Nom complet, quand le texte est abrégé.
+    name: string,
+    /// Raccourci, montré dans la bulle.
+    keys: string,
+    /// Indisponible pour l'instant : grisé.
+    closed: bool,
+    /// Ouvre une petite liste.
+    menu: bool,
+}
+
+component SideEntry inherits Rectangle {
+    in property <SideItem> item;
+    /// Page ouverte.
+    in property <bool> open;
+    in property <bool> reduced;
+    /// Choisi au clavier.
+    in property <bool> current;
+
+    callback clicked();
+
+    property <string> name: root.item.name != "" ? root.item.name : root.item.text;
+    property <string> tip: root.item.keys != "" ? root.name + " · " + root.item.keys : root.reduced || root.item.name != "" ? root.name : "";
+    property <brush> ink: root.open ? #ffffff : Theme.side-text;
+
+    border-radius: 8px;
+    background: root.open ? Theme.side-open : touch.has-hover && !root.item.closed ? Theme.side-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-description: root.item.keys;
+    accessible-enabled: !root.item.closed;
+    accessible-action-default => {
+        if !root.item.closed {
+            root.clicked();
+        }
+    }
+
+    function show-tip(shown: bool) {
+        if shown && root.tip != "" {
+            Tip.show(root.tip, root.absolute-position, root.width, root.height, true);
+        } else {
+            Tip.hide(root.tip);
+        }
+    }
+
+    changed current => {
+        root.show-tip(root.current);
+    }
+
+    Icon {
+        x: root.reduced ? (parent.width - self.width) / 2 : 12px;
+        width: 20px;
+        height: 20px;
+        source: root.item.icon;
+        tint: root.open ? Theme.side-icon : Theme.side-text;
+        opacity: root.item.closed ? 0.45 : 1;
+    }
+
+    if !root.reduced: Text {
+        x: 43px;
+        width: parent.width - self.x - (root.item.menu ? 28px : 4px);
+        vertical-alignment: center;
+        overflow: elide;
+        color: root.ink;
+        opacity: root.item.closed ? 0.45 : 1;
+        font-weight: 500;
+        accessible-role: none;
+        text: root.item.text;
+    }
+
+    if root.item.menu && (!root.reduced || root.item.place == Place.files): Icon {
+        x: parent.width - (root.reduced ? 7px : 24px);
+        width: root.reduced ? 8px : 12px;
+        height: self.width;
+        source: Icons.chevron-right;
+        tint: root.ink;
+    }
+
+    if root.current: FocusRing {
+        x: -2px;
+        y: -2px;
+        width: parent.width + 4px;
+        height: parent.height + 4px;
+        radius: 6px;
+        ink: Theme.side-focus;
+    }
+
+    touch := TouchArea {
+        enabled: !root.item.closed;
+        mouse-cursor: root.item.closed ? default : pointer;
+        clicked => {
+            Tip.hide(root.tip);
+            root.clicked();
+        }
+        changed has-hover => {
+            root.show-tip(self.has-hover);
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    /// Icônes seules.
+    in property <bool> reduced;
+    /// La fenêtre a la place de la barre avec les noms.
+    in property <bool> room;
+    /// Aucun scan en cours.
+    in property <bool> idle;
+    /// Un scan est fini : ses adresses libres et ses partages peuvent être listés.
+    in property <bool> scanned;
+
+    callback toggle();
+    /// Entrée choisie, et sa hauteur dans la barre.
+    callback choose(Place, length);
+    /// Échap : le clavier revient à la page.
+    callback leave();
+
+    out property <bool> has-keyboard: keys.has-focus;
+
+    public function take-keyboard() {
+        keys.focus();
+    }
+
+    property <[SideItem]> pages: [
+        { place: Place.devices, icon: Icons.devices, text: @tr("Appareils") },
+        { place: Place.watch, icon: Icons.watch, text: @tr("Surveillance") },
+        { place: Place.history, icon: Icons.history, text: @tr("Historique"), keys: "Ctrl+H" },
+        { place: Place.free, icon: Icons.free, text: @tr("Adresses libres"), closed: !root.scanned },
+        { place: Place.shares, icon: Icons.shares, text: @tr("Partages"), closed: !root.scanned },
+        { place: Place.network, icon: Icons.network, text: @tr("Réseau du client") },
+        { place: Place.dhcp, icon: Icons.dhcp, text: @tr("Serveurs DHCP") },
+        { place: Place.diagnose, icon: Icons.diagnose, text: @tr("Diagnostic") },
+        { place: Place.ports, icon: Icons.ports, text: @tr("Scan de ports") },
+        { place: Place.speed, icon: Icons.speed, text: @tr("Test de débit") },
+    ];
+    // Importer, exporter et rapport : trois entrées, ou une seule si la hauteur manque.
+    property <[SideItem]> all-files: [
+        { place: Place.import, icon: Icons.download, text: @tr("Importer une liste…"), name: @tr("Importer une liste d'adresses"), keys: "Ctrl+O" },
+        { place: Place.export, icon: Icons.export, text: @tr("Exporter le tableau…"), name: @tr("Exporter le tableau"), keys: "Ctrl+E" },
+        { place: Place.report, icon: Icons.report, text: @tr("Rapport de réseau…"), name: @tr("Rapport de réseau (PDF, HTML, CSV)"), closed: !root.idle },
+    ];
+    property <[SideItem]> one-file: [
+        { place: Place.files, icon: Icons.files, text: @tr("Importer / Exporter"), menu: true },
+    ];
+    property <bool> grouped: root.height < root.top + 36px + (root.toggle-below ? root.step + 2px : 0px) + (root.pages.length + root.all-files.length) * root.step + (root.reduced ? 13px : 24px) + 5px + root.short-foot.length * root.step + 8px;
+    property <[SideItem]> files: root.grouped ? root.one-file : root.all-files;
+    property <SideItem> settings: { place: Place.settings, icon: Icons.settings, text: @tr("Réglages") };
+    property <[SideItem]> full-foot: [
+        { place: Place.news, icon: Icons.news, text: @tr("Nouveautés") },
+        { place: Place.about, icon: Icons.info, text: @tr("À propos") },
+        root.settings,
+        { place: Place.quit, icon: Icons.quit, text: @tr("Quitter"), keys: "Ctrl+Q" },
+    ];
+    property <[SideItem]> short-foot: [
+        { place: Place.more, icon: Icons.more, text: @tr("Plus"), menu: true },
+        root.settings,
+    ];
+    property <[SideItem]> foot: root.reduced || !root.roomy ? root.short-foot : root.full-foot;
+
+    // Assez de hauteur pour des entrées de 32 ; sinon 28, et le bas se regroupe sous « Plus ».
+    property <bool> roomy: root.height >= 66px + (root.toggle-below ? 36px : 0px) + (root.pages.length + root.all-files.length) * 34px + (root.reduced ? 13px : 33px) + 12px + (root.reduced ? root.short-foot.length : root.full-foot.length) * 34px + 10px;
+    property <bool> toggle-below: root.reduced && root.room;
+    property <length> entry-height: root.roomy ? 32px : 28px;
+    property <length> step: root.roomy ? 34px : 28px;
+    property <length> top: root.roomy ? 20px : 12px;
+    property <length> head: root.top + 30px + (root.roomy ? 16px : 6px) + (root.toggle-below ? root.step + 2px : 0px);
+    /// Titre des fichiers, ou trait quand la barre est réduite.
+    property <length> files-gap: root.grouped ? 0px : root.reduced ? 13px : root.roomy ? 33px : 24px;
+    property <length> foot-y: root.height - (root.roomy ? 10px : 8px) - root.foot.length * root.step;
+
+    width: root.reduced ? 64px : 204px;
+    background: Theme.side;
+    accessible-role: navigation;
+
+    Image {
+        x: root.reduced ? 17px : 20px;
+        y: root.top;
+        width: 30px;
+        height: 30px;
+        source: @image-url("../../../packaging/org.netscout.NetScout.svg");
+    }
+
+    if !root.reduced: Text {
+        x: 61px;
+        y: root.top;
+        height: 30px;
+        vertical-alignment: center;
+        color: #ffffff;
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: -0.2px;
+        text: "NetScout";
+    }
+
+    if root.room: Rectangle {
+        property <string> name: root.reduced ? @tr("Agrandir la barre") : @tr("Réduire la barre");
+
+        x: root.reduced ? 14px : 157px;
+        y: root.reduced ? root.top + 30px + (root.roomy ? 14px : 4px) : root.top - 3px;
+        width: 36px;
+        height: root.reduced ? root.entry-height : 36px;
+        border-radius: 8px;
+        background: toggle-touch.has-hover ? Theme.side-hover : transparent;
+        accessible-role: button;
+        accessible-label: self.name;
+        accessible-action-default => {
+            root.toggle();
+        }
+
+        Icon {
+            width: 20px;
+            height: 20px;
+            source: Icons.sidebar;
+            tint: Theme.side-text;
+        }
+
+        if keys.has-focus && keys.current == -1: FocusRing {
+            x: -2px;
+            y: -2px;
+            width: parent.width + 4px;
+            height: parent.height + 4px;
+            radius: 6px;
+            ink: Theme.side-focus;
+        }
+
+        toggle-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                Tip.hide(parent.name);
+                root.toggle();
+            }
+            changed has-hover => {
+                if self.has-hover {
+                    Tip.show(parent.name, parent.absolute-position, parent.width, parent.height, true);
+                } else {
+                    Tip.hide(parent.name);
+                }
+            }
+        }
+    }
+
+    // Une barre trop longue défile : le bas reste visible.
+    scroll := Flickable {
+        x: 0;
+        y: root.head;
+        width: 100%;
+        height: min(self.content-height, root.foot-y - 5px - self.y);
+        content-width: self.width;
+        content-height: (root.pages.length + root.files.length) * root.step + root.files-gap;
+
+        for item[index] in root.pages: SideEntry {
+            x: 12px;
+            y: index * root.step;
+            width: root.width - 24px;
+            height: root.entry-height;
+            item: item;
+            open: item.place == Place.devices;
+            reduced: root.reduced;
+            current: keys.has-focus && keys.current == index;
+            clicked => {
+                root.choose(item.place, scroll.y + scroll.content-y + self.y);
+            }
+        }
+
+        if !root.grouped && !root.reduced: Text {
+            x: 24px;
+            y: root.pages.length * root.step;
+            height: root.files-gap;
+            vertical-alignment: center;
+            color: Theme.side-muted;
+            font-size: 12px;
+            text: @tr("Importer / Exporter");
+        }
+
+        if !root.grouped && root.reduced: Rectangle {
+            x: 14px;
+            y: root.pages.length * root.step + 5px;
+            width: 36px;
+            height: 1px;
+            background: Theme.side-line;
+        }
+
+        for item[index] in root.files: SideEntry {
+            x: 12px;
+            y: (root.pages.length + index) * root.step + root.files-gap;
+            width: root.width - 24px;
+            height: root.entry-height;
+            item: item;
+            reduced: root.reduced;
+            current: keys.has-focus && keys.current == root.pages.length + index;
+            clicked => {
+                root.choose(item.place, scroll.y + scroll.content-y + self.y);
+            }
+        }
+    }
+
+    if scroll.height < scroll.content-height: Rectangle {
+        x: parent.width - 5px;
+        y: scroll.y - scroll.content-y * scroll.height / scroll.content-height;
+        width: 3px;
+        height: scroll.height * scroll.height / scroll.content-height;
+        border-radius: 1.5px;
+        background: #ffffff50;
+    }
+
+    if !root.roomy: Rectangle {
+        x: 12px;
+        y: root.foot-y - 5px;
+        width: parent.width - 24px;
+        height: 1px;
+        background: Theme.side-line;
+    }
+
+    for item[index] in root.foot: SideEntry {
+        x: 12px;
+        y: root.foot-y + index * root.step;
+        width: root.width - 24px;
+        height: root.entry-height;
+        item: item;
+        reduced: root.reduced;
+        current: keys.has-focus && keys.current == root.pages.length + root.files.length + index;
+        clicked => {
+            root.choose(item.place, self.y);
+        }
+    }
+
+    // Un seul arrêt de Tab : les flèches parcourent la barre, Entrée ou Espace ouvre.
+    keys := FocusScope {
+        /// Rang de l'entrée, -1 pour le bouton qui agrandit la barre.
+        property <int> current;
+        property <int> upper: root.pages.length + root.files.length;
+        property <int> last: self.upper + root.foot.length - 1;
+        /// Place de l'entrée choisie parmi celles qui défilent.
+        property <length> at: self.current * root.step + (self.current >= root.pages.length ? root.files-gap : 0px);
+
+        function go(index: int) {
+            self.current = max(root.room ? -1 : 0, min(self.last, index));
+            if self.current >= 0 && self.current < self.upper {
+                scroll.content-y = max(-self.at, min(scroll.content-y, scroll.height - self.at - root.step));
+            }
+        }
+
+        function open(item: SideItem, y: length) {
+            if !item.closed {
+                root.choose(item.place, y);
+            }
+        }
+
+        x: 0;
+        width: 0;
+        focus-gained => {
+            self.go(self.current);
+        }
+        key-pressed(event) => {
+            if event.text == Key.UpArrow {
+                self.go(self.current - 1);
+                return accept;
+            }
+            if event.text == Key.DownArrow {
+                self.go(self.current + 1);
+                return accept;
+            }
+            if event.text == Key.Home {
+                self.go(-1);
+                return accept;
+            }
+            if event.text == Key.End {
+                self.go(self.last);
+                return accept;
+            }
+            if event.text == Key.Escape {
+                root.leave();
+                return accept;
+            }
+            if event.text == Key.Return || event.text == Key.Space {
+                if self.current < 0 {
+                    root.toggle();
+                } else if self.current < root.pages.length {
+                    self.open(root.pages[self.current], scroll.y + scroll.content-y + self.at);
+                } else if self.current < self.upper {
+                    self.open(root.files[self.current - root.pages.length], scroll.y + scroll.content-y + self.at);
+                } else {
+                    self.open(root.foot[self.current - self.upper], root.foot-y + (self.current - self.upper) * root.step);
+                }
+                return accept;
+            }
+            return reject;
+        }
+    }
+}

@@ -116,9 +116,6 @@ impl App {
         select_renderer();
         let window = AppWindow::new().context(tr("impossible de créer la fenêtre"))?;
         apply_language(i18n::system());
-        if !cfg!(windows) {
-            window.set_font_family(SharedString::new());
-        }
         // Après la création de la fenêtre (Slint n'a pas de plateforme avant) mais avant son
         // affichage : KWin relie la fenêtre à son .desktop, donc à son icône, par cet identifiant.
         if let Err(error) = slint::set_xdg_app_id(APP_ID) {
@@ -153,6 +150,7 @@ impl App {
         window.set_online_only(settings.online_only);
         window.set_columns(library::column_visibility(&settings.hidden_columns));
         window.set_progress_at_bottom(settings.progress_at_bottom);
+        window.set_sidebar_reduced(settings.sidebar_reduced);
         if let Some(range) = &settings.last_range {
             window.set_range_text(range.as_str().into());
         }
@@ -559,6 +557,16 @@ fn connect_library(window: &AppWindow, state: &Rc<RefCell<UiState>>) {
                 state.settings.zoom_percent = next;
                 library::save_settings_file(window, state);
             }
+        });
+    });
+
+    let call = with_state(window, state);
+    window.on_toggle_sidebar(move || {
+        call(&|window, state| {
+            let reduced = !state.settings.sidebar_reduced;
+            state.settings.sidebar_reduced = reduced;
+            window.set_sidebar_reduced(reduced);
+            library::save_settings_file(window, state);
         });
     });
 
