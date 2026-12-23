@@ -16,6 +16,7 @@ tar -C "$root/.." \
     --exclude="$(basename "$root")/target" \
     --exclude="$(basename "$root")/dist" \
     --exclude="$(basename "$root")/.git" \
+    --exclude="$(basename "$root")/docs/images" \
     --exclude="$(basename "$root")/packaging/arch/src" \
     --exclude="$(basename "$root")/packaging/arch/pkg" \
     --exclude="$(basename "$root")/packaging/arch/*.tar.*" \
